@@ -30,8 +30,11 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
     public var breakDue: WorkloadKindRecord
     /// "Done for today": mutes every nudge until the work day ends.
     public var doneForTodayAt: Date?
-    /// "Plan a day off": dismisses the week nudge until the local week ends.
+    /// "Plan a day off": dismisses the week nudge until the local week ends, unless a new concern appears.
     public var dayOffPlannedAt: Date?
+    /// The week concerns present when the day off was planned. `nil` in state stored before concerns were
+    /// recorded, read as over-limit and rest day.
+    public var dayOffConcerns: Set<WorkloadWeekConcern>?
     /// Start of the block a break notification was last delivered for.
     public var notifiedBreakBlockStart: Date?
 
@@ -41,6 +44,7 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
         breakDue: WorkloadKindRecord = .init(),
         doneForTodayAt: Date? = nil,
         dayOffPlannedAt: Date? = nil,
+        dayOffConcerns: Set<WorkloadWeekConcern>? = nil,
         notifiedBreakBlockStart: Date? = nil
     ) {
         self.week = week
@@ -48,6 +52,7 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
         self.breakDue = breakDue
         self.doneForTodayAt = doneForTodayAt
         self.dayOffPlannedAt = dayOffPlannedAt
+        self.dayOffConcerns = dayOffConcerns
         self.notifiedBreakBlockStart = notifiedBreakBlockStart
     }
 
@@ -98,23 +103,25 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
         doneForTodayAt = now
     }
 
-    /// Plan a day off.
-    public mutating func planDayOff(now: Date) {
+    /// Plan a day off, dismissing the week's current concerns.
+    public mutating func planDayOff(now: Date, concerns: Set<WorkloadWeekConcern>) {
         dayOffPlannedAt = now
+        dayOffConcerns = concerns
     }
 
-    /// Applies the single action a nudge of `kind` offers.
-    public mutating func applyAction(for kind: WorkloadNudgeKind, now: Date, calendar: Calendar) {
-        switch kind {
+    /// Applies the single action the nudge offers.
+    public mutating func applyAction(for nudge: WorkloadNudgeReason, now: Date, calendar: Calendar) {
+        switch nudge.kind {
         case .breakDue: snooze(.breakDue, now: now, calendar: calendar)
         case .late: finishForToday(now: now)
-        case .week: planDayOff(now: now)
+        case .week: planDayOff(now: now, concerns: nudge.weekConcerns)
         }
     }
 
     // MARK: Reading
 
-    public func isMuted(_ kind: WorkloadNudgeKind, now: Date, calendar: Calendar) -> Bool {
+    public func isMuted(_ nudge: WorkloadNudgeReason, now: Date, calendar: Calendar) -> Bool {
+        let kind = nudge.kind
         if let done = doneForTodayAt, done <= now,
            now < WorkloadMeasures.workDayEnd(containing: done, calendar: calendar) {
             return true
@@ -124,7 +131,8 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
                of: .weekOfYear,
                for: WorkloadMeasures.workDayStart(containing: planned, calendar: calendar)
            ),
-           week.contains(WorkloadMeasures.workDayStart(containing: now, calendar: calendar)) {
+           week.contains(WorkloadMeasures.workDayStart(containing: now, calendar: calendar)),
+           nudge.weekConcerns.isSubset(of: dayOffConcerns ?? [.overLimit, .restDay]) {
             return true
         }
         if let until = self[kind].snoozedUntil, now < until { return true }
@@ -171,6 +179,7 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
             breakDue: record(breakDue),
             doneForTodayAt: past(doneForTodayAt),
             dayOffPlannedAt: past(dayOffPlannedAt),
+            dayOffConcerns: dayOffConcerns,
             notifiedBreakBlockStart: past(notifiedBreakBlockStart)
         )
     }

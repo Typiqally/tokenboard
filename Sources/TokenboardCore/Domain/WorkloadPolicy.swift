@@ -59,6 +59,14 @@ public enum WorkloadNudgeKind: String, CaseIterable, Codable, Sendable {
     case breakDue = "break"
 }
 
+/// What makes a week heavy. "Plan a day off" dismisses the concerns present when it was chosen; a new one
+/// (crossing 55h, or losing the rest day) brings the week nudge back.
+public enum WorkloadWeekConcern: String, CaseIterable, Codable, Sendable {
+    case overLimit
+    case restDay
+    case hardWarning
+}
+
 /// The user's workload choices from ⚙︎ → Workload.
 public struct WorkloadSettings: Equatable, Codable, Sendable {
     public static let dailyLimitChoices = [6, 7, 8, 9, 10]

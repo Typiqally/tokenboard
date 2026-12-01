@@ -188,11 +188,39 @@ final class WorkloadGuardTests: XCTestCase {
             loadMinutes: 49 * 60, limitMinutes: 48 * 60, consecutiveWorkDays: 5, lacksRestDay: false
         ))
 
-        fixture.state.planDayOff(now: now)
+        fixture.state.applyAction(for: try XCTUnwrap(fixture.evaluate(now: now).nudge), now: now, calendar: fixture.calendar)
         XCTAssertEqual(try fixture.evaluate(now: now).nudge, .breakDue(blockMinutes: 300))
         // Plan a day off holds until the local week ends: Sunday 6 Dec, 24:00.
         fixture.work("2026-12-06", "23:00", "23:55")
         XCTAssertEqual(try fixture.evaluate(now: fixture.at("2026-12-06", "23:55")).nudge?.kind, .late)
+    }
+
+    func testAPlannedDayOffComesBackWhenTheWeekReachesFiftyFiveHoursOrLosesItsRestDay() throws {
+        var fixture = WorkloadFixture()
+        fixture.settings.breakReminders = false
+        fixture.settings.eveningWindDown = false
+        fixture.settings.dailyLimitHours = 10
+        for day in ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"] {
+            fixture.work(day, "08:00", "17:50") // 9h 50m a day
+        }
+        let friday = fixture.at("2026-12-04", "17:50")
+        let heavy = try XCTUnwrap(fixture.evaluate(now: friday).nudge)
+        XCTAssertEqual(heavy.weekConcerns, [.overLimit])
+        fixture.state.applyAction(for: heavy, now: friday, calendar: fixture.calendar)
+        XCTAssertNil(try fixture.evaluate(now: friday).nudge)
+
+        // Saturday, a rest day: still muted at 51h, back once the week crosses 55h.
+        fixture.work("2026-12-05", "09:00", "10:30")
+        XCTAssertNil(try fixture.evaluate(now: fixture.at("2026-12-05", "10:30")).nudge)
+        fixture.work("2026-12-05", "10:30", "15:00")
+        let hard = try XCTUnwrap(fixture.evaluate(now: fixture.at("2026-12-05", "15:00")).nudge)
+        XCTAssertEqual(hard.weekConcerns, [.overLimit, .hardWarning])
+
+        // Dismissed again at 55h; working Sunday too loses the rest day and brings it back once more.
+        fixture.state.applyAction(for: hard, now: fixture.at("2026-12-05", "15:00"), calendar: fixture.calendar)
+        fixture.work("2026-12-06", "10:00", "11:00")
+        let noRest = try XCTUnwrap(fixture.evaluate(now: fixture.at("2026-12-06", "11:00")).nudge)
+        XCTAssertEqual(noRest.weekConcerns, [.overLimit, .hardWarning, .restDay])
     }
 
     func testWeeklyLimitFollowsTheUsersChoice() throws {
@@ -373,9 +401,10 @@ final class WorkloadGuardTests: XCTestCase {
         fixture.calendar.firstWeekday = 1
         XCTAssertEqual(try fixture.evaluate(now: now).week.loadMinutes, 240, "Sunday-first week starts 29 Nov")
 
-        fixture.state.planDayOff(now: fixture.at("2026-12-01", "10:00"))
-        XCTAssertTrue(fixture.state.isMuted(.week, now: fixture.at("2026-12-05", "23:00"), calendar: fixture.calendar))
-        XCTAssertFalse(fixture.state.isMuted(.week, now: fixture.at("2026-12-06", "09:00"), calendar: fixture.calendar))
+        let rest = WorkloadNudgeReason.restDay(consecutiveWorkDays: 7)
+        fixture.state.planDayOff(now: fixture.at("2026-12-01", "10:00"), concerns: rest.weekConcerns)
+        XCTAssertTrue(fixture.state.isMuted(rest, now: fixture.at("2026-12-05", "23:00"), calendar: fixture.calendar))
+        XCTAssertFalse(fixture.state.isMuted(rest, now: fixture.at("2026-12-06", "09:00"), calendar: fixture.calendar))
     }
 
     func testDaylightSavingDaysAreTwentyThreeAndTwentyFiveHoursAndSpansUseRealTime() throws {
@@ -423,8 +452,9 @@ final class WorkloadGuardTests: XCTestCase {
         var state = WorkloadNudgeState()
         state.finishForToday(now: fixture.instant("2026-12-01T09:00:00Z"))
         let later = fixture.instant("2026-12-01T20:00:00Z")
-        XCTAssertTrue(state.isMuted(.late, now: later, calendar: fixture.calendar))
-        XCTAssertFalse(state.isMuted(.late, now: later, calendar: WorkloadFixture.calendar("Asia/Tokyo")))
+        let late = WorkloadNudgeReason.lateEvening(usualFinishMinute: nil, overTypicalMinutes: nil)
+        XCTAssertTrue(state.isMuted(late, now: later, calendar: fixture.calendar))
+        XCTAssertFalse(state.isMuted(late, now: later, calendar: WorkloadFixture.calendar("Asia/Tokyo")))
     }
 
     func testHalfAndQuarterHourZonesCutDaysAndLateAtTheirOwnLocalClock() throws {

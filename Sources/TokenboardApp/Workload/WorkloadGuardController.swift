@@ -113,7 +113,9 @@ final class WorkloadGuardController: ObservableObject {
 
     /// The single action of the nudge on screen.
     func performAction(for kind: WorkloadNudgeKind) async {
-        state.applyAction(for: kind, now: now(), calendar: calendar)
+        let date = now()
+        guard let nudge = assessment(at: date)?.active.first(where: { $0.kind == kind }) else { return }
+        state.applyAction(for: nudge, now: date, calendar: calendar)
         preferences.setWorkloadState(state)
         invalidate()
         await evaluate()

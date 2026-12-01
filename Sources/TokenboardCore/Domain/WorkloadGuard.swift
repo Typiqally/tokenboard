@@ -57,6 +57,21 @@ public enum WorkloadNudgeReason: Equatable, Sendable {
     case heavyWeek(loadMinutes: Int, limitMinutes: Int, consecutiveWorkDays: Int, lacksRestDay: Bool)
     case restDay(consecutiveWorkDays: Int)
 
+    /// The week concerns this nudge raises; empty for day nudges.
+    public var weekConcerns: Set<WorkloadWeekConcern> {
+        switch self {
+        case let .heavyWeek(load, _, _, lacksRest):
+            var concerns: Set<WorkloadWeekConcern> = [.overLimit]
+            if lacksRest { concerns.insert(.restDay) }
+            if load >= WorkloadResearch.weeklyHardWarningMinutes { concerns.insert(.hardWarning) }
+            return concerns
+        case .restDay:
+            return [.restDay]
+        case .breakDue, .lateEvening, .longDay:
+            return []
+        }
+    }
+
     public var kind: WorkloadNudgeKind {
         switch self {
         case .breakDue: .breakDue
@@ -71,8 +86,11 @@ public struct WorkloadAssessment: Equatable, Sendable {
     public let baseline: WorkloadBaseline
     public let today: WorkloadToday
     public let week: WorkloadWeek
-    /// The single nudge to show, or `nil`: the highest-priority triggered kind that is not muted.
-    public let nudge: WorkloadNudgeReason?
+    /// Every triggered nudge that is not muted, in priority order. Notifications are decided per kind from
+    /// this list; the popover shows only the first.
+    public let active: [WorkloadNudgeReason]
+    /// The single nudge to show, or `nil`.
+    public var nudge: WorkloadNudgeReason? { active.first }
     /// When the outcome can next change without new data; `nil` while no block is in progress.
     public let nextEvaluation: Date?
 
@@ -118,13 +136,13 @@ public enum WorkloadGuard {
             now: now,
             calendar: calendar
         )
-        let nudge = triggered.first { !state.isMuted($0.kind, now: now, calendar: calendar) }
+        let active = triggered.filter { !state.isMuted($0, now: now, calendar: calendar) }
         return WorkloadAssessment(
             days: days,
             baseline: baseline,
             today: today,
             week: week,
-            nudge: nudge,
+            active: active,
             nextEvaluation: nextEvaluation(today: today, state: state, settings: settings, now: now, calendar: calendar)
         )
     }
