@@ -1,0 +1,277 @@
+import Foundation
+import TokenboardCore
+
+/// The pace meter under the hero: the selected day's estimated focus against the user's typical band.
+struct WorkloadPacePresentation: Equatable, Sendable {
+    enum Standing: Equatable, Sendable {
+        case learning(days: Int, of: Int)
+        case lighter
+        case within
+        case above
+        case heavy
+    }
+
+    let standing: Standing
+    let fillFraction: Double
+    /// The typical band, as fractions of the meter; `nil` while learning.
+    let bandFractions: ClosedRange<Double>?
+    let limitFraction: Double
+    /// Whether the fill and the leading word carry the warning colour.
+    let isAboveTypical: Bool
+    let label: String
+    /// The word of `label` drawn in the warning colour, if any.
+    let emphasis: String?
+    let detail: String
+    let accessibilityLabel: String
+}
+
+struct WorkloadBannerPresentation: Equatable, Sendable {
+    let kind: WorkloadNudgeKind
+    let symbol: String
+    let title: String
+    let message: String
+    let actionTitle: String
+
+    var accessibilityLabel: String { "\(title). \(message)" }
+}
+
+/// The quiet line shown on today when there is no nudge: the block in progress and when a break is due.
+struct WorkloadBlockLinePresentation: Equatable, Sendable {
+    let text: String
+    let accessibilityLabel: String
+}
+
+/// "This week" load: work span so far against the usual week and the weekly limit.
+struct WorkloadWeekPresentation: Equatable, Sendable {
+    let value: String
+    let lacksRestDay: Bool
+    let detail: String
+    /// `detail` without the usual week, for when the full line does not fit; the meter keeps the usual tick.
+    let compactDetail: String
+    let fillFraction: Double
+    let usualFraction: Double?
+    let limitFraction: Double
+    let isOverLimit: Bool
+    let accessibilityLabel: String
+}
+
+struct WorkloadPresentation: Equatable, Sendable {
+    let pace: WorkloadPacePresentation
+    let banner: WorkloadBannerPresentation?
+    let blockLine: WorkloadBlockLinePresentation?
+    let week: WorkloadWeekPresentation
+
+    /// - Parameters:
+    ///   - selectedDay: start of the local day the popover shows. The nudge and block line appear only on today.
+    static func make(
+        assessment: WorkloadAssessment,
+        settings: WorkloadSettings,
+        selectedDay: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> WorkloadPresentation {
+        let isToday = calendar.isDate(selectedDay, inSameDayAs: now)
+        let focus = assessment.day(containing: selectedDay)?.focusMinutes ?? 0
+        let banner = isToday ? assessment.nudge.map { banner($0, settings: settings) } : nil
+        return WorkloadPresentation(
+            pace: pace(focusMinutes: focus, baseline: assessment.baseline, settings: settings),
+            banner: banner,
+            blockLine: isToday && banner == nil ? blockLine(assessment.today, baseline: assessment.baseline, settings: settings) : nil,
+            week: week(assessment.week, baseline: assessment.baseline, settings: settings)
+        )
+    }
+
+    // MARK: Pace
+
+    static func pace(
+        focusMinutes focus: Int,
+        baseline: WorkloadBaseline,
+        settings: WorkloadSettings
+    ) -> WorkloadPacePresentation {
+        let limit = settings.dailyLimitMinutes
+        let band = baseline.typicalFocusMinutes
+        let scale = Double(max(limit * 5 / 4, (band?.upperBound ?? 0) * 5 / 4, focus * 21 / 20, 1))
+        func fraction(_ minutes: Int) -> Double { min(Double(minutes) / scale, 1) }
+        let limitTitle = "limit \(hours(limit))"
+        let spokenFocus = "Estimated focus \(WorkdayPopoverPresentation.spokenDuration(focus))"
+        let spokenLimit = "Daily limit \(WorkdayPopoverPresentation.spokenDuration(limit)) of work"
+
+        guard let band, !baseline.isLearning else {
+            let days = min(baseline.sampleDayCount, WorkloadPolicy.learningDayCount)
+            let label = "Learning your rhythm · \(days) of \(WorkloadPolicy.learningDayCount) days"
+            return WorkloadPacePresentation(
+                standing: .learning(days: days, of: WorkloadPolicy.learningDayCount),
+                fillFraction: fraction(focus),
+                bandFractions: nil,
+                limitFraction: fraction(limit),
+                isAboveTypical: false,
+                label: label,
+                emphasis: nil,
+                detail: limitTitle,
+                accessibilityLabel: "\(spokenFocus). \(label). \(spokenLimit)."
+            )
+        }
+        let standing: WorkloadPacePresentation.Standing
+        let label: String
+        let emphasis: String?
+        if let heavy = baseline.heavyFocusMinutes, focus > heavy {
+            (standing, label, emphasis) = (.heavy, "Heavy day for you", "Heavy")
+        } else if focus > band.upperBound {
+            (standing, label, emphasis) = (.above, "Above your typical day", "Above")
+        } else if focus < band.lowerBound {
+            (standing, label, emphasis) = (.lighter, "Lighter than usual", nil)
+        } else {
+            (standing, label, emphasis) = (.within, "Within your typical day", nil)
+        }
+        let bandTitle = "\(ValueFormatter.duration(minutes: band.lowerBound))–\(ValueFormatter.duration(minutes: band.upperBound))"
+        let spokenBand = "your typical day is \(WorkdayPopoverPresentation.spokenDuration(band.lowerBound)) to \(WorkdayPopoverPresentation.spokenDuration(band.upperBound))"
+        return WorkloadPacePresentation(
+            standing: standing,
+            fillFraction: fraction(focus),
+            bandFractions: fraction(band.lowerBound)...fraction(band.upperBound),
+            limitFraction: fraction(limit),
+            isAboveTypical: emphasis != nil,
+            label: label,
+            emphasis: emphasis,
+            detail: "\(bandTitle) · \(limitTitle)",
+            accessibilityLabel: "\(spokenFocus). \(label); \(spokenBand). \(spokenLimit)."
+        )
+    }
+
+    // MARK: Nudge
+
+    static func banner(_ reason: WorkloadNudgeReason, settings: WorkloadSettings) -> WorkloadBannerPresentation {
+        switch reason {
+        case let .breakDue(minutes):
+            return WorkloadBannerPresentation(
+                kind: .breakDue,
+                symbol: "cup.and.saucer",
+                title: "Time for a short break",
+                message: "\(ValueFormatter.duration(minutes: minutes)) without a pause. Step away for 5–10 min.",
+                actionTitle: "Snooze 30m"
+            )
+        case let .lateEvening(usual, over):
+            let message: String
+            if let usual {
+                let overText = over.map { " Over your typical day by \(ValueFormatter.duration(minutes: $0))." } ?? ""
+                message = "You usually stop around \(clock(usual)).\(overText)"
+            } else {
+                message = "It's past 22:00. Winding down now helps you recover for tomorrow."
+            }
+            return WorkloadBannerPresentation(
+                kind: .late,
+                symbol: "moon",
+                title: usual == nil ? "Time to wind down" : "Past your usual finish",
+                message: message,
+                actionTitle: "Done for today"
+            )
+        case let .longDay(span, limit):
+            return WorkloadBannerPresentation(
+                kind: .late,
+                symbol: "moon",
+                title: "Long day",
+                message: "\(ValueFormatter.duration(minutes: span)) of work today, past your \(hours(limit)) daily limit.",
+                actionTitle: "Done for today"
+            )
+        case let .heavyWeek(load, limit, consecutive, lacksRest):
+            let hardWarning = load >= WorkloadResearch.weeklyHardWarningMinutes
+            let title = lacksRest ? "Heavy week, no rest day" : hardWarning ? "Very long week" : "Heavy week"
+            let lead: String
+            if lacksRest, consecutive >= WorkloadResearch.consecutiveWorkDaysForRest {
+                lead = "\(consecutive) days in a row and "
+            } else if lacksRest {
+                lead = "No day off yet and "
+            } else {
+                lead = ""
+            }
+            let reason: String
+            if hardWarning {
+                reason = "at the 55h where health risks rise"
+            } else if limit == WorkloadResearch.weeklyLimitMinutes {
+                reason = "above the 48h where extra hours stop paying off"
+            } else {
+                reason = "above your \(hours(limit)) weekly limit"
+            }
+            let loadTitle = "\(load / 60)h"
+            return WorkloadBannerPresentation(
+                kind: .week,
+                symbol: "flag",
+                title: title,
+                message: "\(lead)\(loadTitle) this week — \(reason).",
+                actionTitle: "Plan a day off"
+            )
+        case let .restDay(consecutive):
+            return WorkloadBannerPresentation(
+                kind: .week,
+                symbol: "flag",
+                title: "Time for a rest day",
+                message: consecutive >= WorkloadResearch.consecutiveWorkDaysForRest
+                    ? "\(consecutive) days in a row. A full day off helps you recover."
+                    : "You worked through your days off this week. A full day off helps you recover.",
+                actionTitle: "Plan a day off"
+            )
+        }
+    }
+
+    static func blockLine(
+        _ today: WorkloadToday,
+        baseline: WorkloadBaseline,
+        settings: WorkloadSettings
+    ) -> WorkloadBlockLinePresentation? {
+        guard let minutes = today.blockMinutes else { return nil }
+        let block = "\(ValueFormatter.duration(minutes: minutes)) in this block"
+        let spokenBlock = "\(WorkdayPopoverPresentation.spokenDuration(minutes)) in this block"
+        guard settings.breakReminders else {
+            return WorkloadBlockLinePresentation(text: block, accessibilityLabel: spokenBlock)
+        }
+        let threshold = today.breakThresholdMinutes
+        let source = baseline.isBreakRhythmPersonal ? " (your rhythm)" : ""
+        return WorkloadBlockLinePresentation(
+            text: "\(block) · break suggested at \(ValueFormatter.duration(minutes: threshold))\(source)",
+            accessibilityLabel: "\(spokenBlock). Break suggested at \(WorkdayPopoverPresentation.spokenDuration(threshold))\(source)."
+        )
+    }
+
+    // MARK: Week
+
+    static func week(
+        _ week: WorkloadWeek,
+        baseline: WorkloadBaseline,
+        settings: WorkloadSettings
+    ) -> WorkloadWeekPresentation {
+        let limit = settings.weeklyLimitMinutes
+        let load = week.loadMinutes
+        let scale = Double(max(max(limit, WorkloadResearch.weeklyHardWarningMinutes), load) * 103 / 100)
+        func fraction(_ minutes: Int) -> Double { min(Double(minutes) / scale, 1) }
+        let usual = baseline.usualWeekMinutes
+        let detail = [usual.map { "usual \(hours($0))" }, "limit \(hours(limit))"].compactMap { $0 }.joined(separator: " · ")
+        var spoken = ["This week, \(WorkdayPopoverPresentation.spokenDuration(load)) of work"]
+        if let usual { spoken.append("Your usual week is \(WorkdayPopoverPresentation.spokenDuration(Int((Double(usual) / 60).rounded()) * 60))") }
+        spoken.append("Weekly limit \(WorkdayPopoverPresentation.spokenDuration(limit))")
+        if week.lacksRestDay { spoken.append("No rest day yet") }
+        return WorkloadWeekPresentation(
+            value: ValueFormatter.duration(minutes: load),
+            lacksRestDay: week.lacksRestDay,
+            detail: detail,
+            compactDetail: "limit \(hours(limit))",
+            fillFraction: fraction(load),
+            usualFraction: usual.map(fraction),
+            limitFraction: fraction(limit),
+            isOverLimit: load >= limit,
+            accessibilityLabel: spoken.joined(separator: ". ") + "."
+        )
+    }
+
+    // MARK: Helpers
+
+    /// Whole hours, rounded for display ("8h", "28h").
+    static func hours(_ minutes: Int) -> String {
+        "\(Int((Double(minutes) / 60).rounded()))h"
+    }
+
+    /// A schedule minute as a local clock time; minutes past 24:00 wrap to the next morning.
+    static func clock(_ minute: Int) -> String {
+        let wrapped = ((minute % 1_440) + 1_440) % 1_440
+        return String(format: "%02d:%02d", wrapped / 60, wrapped % 60)
+    }
+}

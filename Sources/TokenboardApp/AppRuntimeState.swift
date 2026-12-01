@@ -56,11 +56,13 @@ protocol AppUsageQuerying: Sendable {
         provider: Provider?,
         tokenScope: UsageTokenScope
     ) async throws -> [UsageHistoryRange: UsageHistorySnapshot]
+    func workloadHistory(now: Date, calendar: Calendar) async throws -> WorkloadHistory
 }
 
 struct AppHistoryQueryResult: Sendable {
     let snapshots: [UsageHistoryRange: UsageHistorySnapshot]
     let allTokenToday: UsageHistorySnapshot?
+    var workload: WorkloadHistory?
 }
 
 enum AppUsageQueryError: Error {
@@ -95,6 +97,10 @@ extension AppUsageQuerying {
         provider: Provider?,
         tokenScope: UsageTokenScope
     ) async throws -> UsageHistorySnapshot {
+        throw AppUsageQueryError.historyUnavailable
+    }
+
+    func workloadHistory(now: Date, calendar: Calendar) async throws -> WorkloadHistory {
         throw AppUsageQueryError.historyUnavailable
     }
 }

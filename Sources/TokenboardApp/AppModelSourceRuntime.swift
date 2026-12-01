@@ -844,7 +844,11 @@ extension AppModel {
                     range: .today, now: requestedAt, calendar: calendar,
                     provider: nil, tokenScope: .all
                 )
-                return .success(AppHistoryQueryResult(snapshots: snapshots, allTokenToday: allTokenToday))
+                return .success(AppHistoryQueryResult(
+                    snapshots: snapshots,
+                    allTokenToday: allTokenToday,
+                    workload: await Self.queryWorkloadHistory(queryService, now: requestedAt, calendar: calendar)
+                ))
             } catch {
                 return .failure(error)
             }
@@ -870,6 +874,9 @@ extension AppModel {
             }
         }
         commitState(next)
+        if case let .success(result) = result {
+            await workload.historyDidLoad(result.workload, calendar: calendar)
+        }
         await reconcileDiscordPresence()
     }
 
