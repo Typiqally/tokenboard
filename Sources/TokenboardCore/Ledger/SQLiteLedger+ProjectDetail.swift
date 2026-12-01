@@ -101,8 +101,13 @@ extension SQLiteLedger: ProjectDetailStore {
         }
     }
 
+    /// Deletes every project label, bucket and replay checkpoint, including the web start page build's detail,
+    /// so that no label survives on disk: `secure_delete` zeroes the freed cells and pages, and a truncating WAL
+    /// checkpoint writes them into the main file and empties the `-wal` file that still held the old pages.
     public func deleteProjectDetail() throws {
         let connection = try requiredConnection()
+        try connection.execute("PRAGMA secure_delete = ON;")
+        defer { try? connection.execute("PRAGMA secure_delete = OFF;") }
         try connection.transaction {
             try connection.execute(
                 """
@@ -114,6 +119,19 @@ extension SQLiteLedger: ProjectDetailStore {
                 """
             )
         }
+        try connection.checkpointWAL()
+    }
+
+    /// Whether any project detail is stored, from this build or the web start page build.
+    public func hasProjectDetail() throws -> Bool {
+        let connection = try requiredConnection()
+        return try connection.queryStrings(
+            """
+            SELECT EXISTS(SELECT 1 FROM project_labels) OR EXISTS(SELECT 1 FROM project_usage_buckets)
+                OR EXISTS(SELECT 1 FROM project_detail_checkpoints) OR EXISTS(SELECT 1 FROM web_usage)
+                OR EXISTS(SELECT 1 FROM web_detail_checkpoints);
+            """
+        ) == ["1"]
     }
 
     /// Tokens per project and UTC quarter hour inside `interval`, with the labels of the projects that appear.

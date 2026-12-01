@@ -24,10 +24,12 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
             }
         }
         guard let last = parts.last else { return nil }
-        // Counted in Unicode scalars, as SQLite's `length` counts them.
+        // Counted in Unicode scalars, as SQLite's `length` counts them. Line and paragraph separators (U+2028,
+        // U+2029) are removed with the control and format characters, so a label is always one line.
+        let removed = CharacterSet.controlCharacters.union(.newlines)
         let label = String(String.UnicodeScalarView(
             last.unicodeScalars
-                .filter { !CharacterSet.controlCharacters.contains($0) }
+                .filter { !removed.contains($0) }
                 .prefix(Self.maximumLabelLength)
         ))
         guard !label.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }

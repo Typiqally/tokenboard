@@ -77,6 +77,8 @@ final class ProjectDetailTests: XCTestCase {
         XCTAssertNil(ProjectWorkingDirectory("/a/.."))
         XCTAssertNil(ProjectWorkingDirectory("/a/\u{7}\u{1B}"))
         XCTAssertEqual(ProjectWorkingDirectory("/a/x\u{0}y")?.label, "xy")
+        XCTAssertEqual(ProjectWorkingDirectory("/a/one\u{2028}two\u{2029}three\u{85}")?.label, "onetwothree")
+        XCTAssertNil(ProjectWorkingDirectory("/a/\u{2028}\u{2029}"))
         XCTAssertEqual(ProjectWorkingDirectory("/a/" + String(repeating: "é", count: 200))?.label.unicodeScalars.count, 80)
         XCTAssertNil(ProjectWorkingDirectory("/" + String(repeating: "a", count: 5000)))
     }
@@ -203,6 +205,48 @@ final class ProjectDetailTests: XCTestCase {
         _ = try await scanner.scan(file: file, provider: .claudeCode)
         XCTAssertEqual(try fixture.strings("SELECT COUNT(*) FROM project_usage_buckets;"), ["0"], "off stays off")
         XCTAssertEqual(try fixture.usageTotalTokens(), 1_203 * 11)
+    }
+
+    func testDeleteLeavesNoLabelBytesInTheDatabaseOrItsWAL() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.cleanup() }
+        let sentinel = "zqxlabelsentinel"
+        let file = try fixture.write("claude.jsonl", (0..<40).map { index in
+            Self.claude(id: "s\(index)", cwd: "/synthetic/work/\(sentinel)\(index % 4)",
+                        at: "2026-08-05T10:\(String(format: "%02d", index)):00.000Z", input: 10, output: 1)
+        })
+        await fixture.scanner.setProjectDetailCollectionEnabled(true)
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        let wal = URL(fileURLWithPath: fixture.database.path + "-wal")
+        func containsSentinel() throws -> Bool {
+            let needle = Data(sentinel.utf8)
+            for url in [fixture.database, wal] where FileManager.default.fileExists(atPath: url.path) {
+                if try Data(contentsOf: url).range(of: needle) != nil { return true }
+            }
+            return false
+        }
+        XCTAssertTrue(try containsSentinel(), "the fixture must put label bytes on disk")
+
+        await fixture.scanner.setProjectDetailCollectionEnabled(false)
+        try await fixture.ledger.deleteProjectDetail()
+
+        XCTAssertFalse(try containsSentinel(), "deleted labels must not survive in freed pages or the WAL")
+        XCTAssertEqual(try Data(contentsOf: wal).count, 0, "the WAL is truncated")
+        let hasDetail = try await fixture.ledger.hasProjectDetail()
+        XCTAssertFalse(hasDetail)
+        XCTAssertEqual(try fixture.usageTotalTokens(), 440)
+    }
+
+    func testHasProjectDetailSeesThisBuildsAndTheWebBuildsRows() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.cleanup() }
+        let empty = try await fixture.ledger.hasProjectDetail()
+        XCTAssertFalse(empty)
+        let connection = try SQLiteConnection(url: fixture.database)
+        try connection.execute("INSERT INTO web_detail_checkpoints VALUES('legacy', '{}');")
+        try connection.close()
+        let legacy = try await fixture.ledger.hasProjectDetail()
+        XCTAssertTrue(legacy)
     }
 
     func testDeleteAlsoRemovesTheWebStartPageDetailButNoUsage() async throws {

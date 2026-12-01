@@ -300,8 +300,8 @@ public enum Migrations {
 
     /// Opt-in project detail at the same UTC quarter-hour grain as `usage_buckets`, so a project's day is cut in
     /// the viewing zone like every other number. v8's `web_usage` keyed hours in the zone a line was scanned in,
-    /// which misplaces day edges for viewers in :30 and :45 zones; it is left untouched for rollback and no longer
-    /// written. A project is an opaque salted hash of its working directory plus that directory's last path
+    /// which misplaces day edges for viewers in :30 and :45 zones; its tables stay for rollback but are no longer
+    /// written, and their rows are deleted with project detail. A project is an opaque salted hash of its working directory plus that directory's last path
     /// component; full paths are never stored. Detail has its own resumable checkpoints because v8's describe
     /// how far `web_usage` was filled, not these tables.
     public static let v10 = Migration(
