@@ -201,6 +201,7 @@ final class WorkloadGuardAppTests: XCTestCase {
 
     func testRemindersWaitWhileTheScreenIsLockedAndAFailedDeliveryIsRetried() async throws {
         let harness = try GuardHarness(scenario: .late, notificationsOn: true)
+        await harness.controller.apply(.toggleBreakReminders) // only the late reminder is due
         harness.lock.isLocked = true
         await harness.load()
         XCTAssertEqual(harness.notifier.delivered, [])
@@ -220,6 +221,18 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertNotNil(harness.controller.state.late.lastNotifiedAt)
         await harness.controller.evaluate()
         XCTAssertEqual(harness.notifier.delivered.count, 2, "once per work day")
+    }
+
+    func testEachKindNotifiesOnItsOwnSoAHigherNudgeNeverHoldsBackALowerOne() async throws {
+        let harness = try GuardHarness(scenario: .late, notificationsOn: true)
+        await harness.load()
+        // Late outranks the 1h 40m block in the popover, but both reminders are due.
+        XCTAssertEqual(harness.controller.assessment(at: harness.clock.now)?.active.map(\.kind), [.late, .breakDue])
+        XCTAssertEqual(harness.notifier.delivered.map(\.title), ["Past your usual finish", "Time for a short break"])
+
+        harness.clock.now = harness.clock.now.addingTimeInterval(5 * 60)
+        await harness.controller.evaluate()
+        XCTAssertEqual(harness.notifier.delivered.count, 2, "each kind once")
     }
 
     func testTheTimerRunsOnlyWhileABlockIsInProgress() async throws {

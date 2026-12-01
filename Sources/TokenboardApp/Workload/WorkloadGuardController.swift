@@ -165,23 +165,28 @@ final class WorkloadGuardController: ObservableObject {
         await notifyIfDue(assessment, at: date)
     }
 
+    /// Eligibility is per kind: a week reminder already sent (or a dismissed week nudge) never holds back the
+    /// day's break or late reminder, even though the popover shows only the top nudge.
     private func notifyIfDue(_ assessment: WorkloadAssessment, at date: Date) async {
-        guard settings.notifications, !isEvaluating, !screenLock.isLocked,
-              let nudge = assessment.nudge else { return }
+        guard settings.notifications, !isEvaluating, !screenLock.isLocked, let notifier else { return }
         let blockStart = assessment.today.block?.start
-        guard !state.hasNotified(nudge.kind, blockStart: blockStart, now: date, calendar: calendar),
-              let notifier else { return }
+        let due = assessment.active.filter {
+            !state.hasNotified($0.kind, blockStart: blockStart, now: date, calendar: calendar)
+        }
+        guard !due.isEmpty else { return }
         isEvaluating = true
         defer { isEvaluating = false }
-        let banner = WorkloadPresentation.banner(nudge, settings: settings)
-        let delivered = await notifier.deliver(WorkloadNotificationContent(
-            identifier: "workload.\(nudge.kind.rawValue)",
-            title: banner.title,
-            body: banner.message
-        ))
-        guard delivered else { return }
-        state.recordNotification(nudge.kind, blockStart: blockStart, at: date)
-        preferences.setWorkloadState(state)
+        for nudge in due {
+            let banner = WorkloadPresentation.banner(nudge, settings: settings)
+            let delivered = await notifier.deliver(WorkloadNotificationContent(
+                identifier: "workload.\(nudge.kind.rawValue)",
+                title: banner.title,
+                body: banner.message
+            ))
+            guard delivered else { continue }
+            state.recordNotification(nudge.kind, blockStart: blockStart, at: date)
+            preferences.setWorkloadState(state)
+        }
     }
 
     /// One one-shot timer at the next moment the outcome can change, armed only while a block is in progress.
