@@ -74,11 +74,15 @@ struct WorkloadPresentation: Equatable, Sendable {
         // The guard counts workdays (04:00 to 04:00); today is the workday in progress.
         let workday = isToday ? assessment.days.last : assessment.day(on: selectedDay, calendar: calendar)
         let focus = workday?.focusMinutes ?? 0
-        let banner = isToday ? assessment.nudge.map { banner($0, settings: settings) } : nil
+        let banner: WorkloadBannerPresentation? = isToday
+            ? assessment.nudge.map { Self.banner($0, settings: settings) }
+            : nil
         return WorkloadPresentation(
             pace: pace(focusMinutes: focus, baseline: assessment.baseline, settings: settings),
             banner: banner,
-            blockLine: isToday && banner == nil ? blockLine(assessment.today, baseline: assessment.baseline, settings: settings) : nil,
+            blockLine: isToday && banner == nil
+                ? Self.blockLine(assessment.today, baseline: assessment.baseline, settings: settings)
+                : nil,
             week: week(assessment.week, baseline: assessment.baseline, settings: settings)
         )
     }

@@ -115,7 +115,7 @@ final class ProjectDetailTests: XCTestCase {
         _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
 
         XCTAssertEqual(try fixture.strings("SELECT * FROM usage_buckets ORDER BY 1, 2, 3, 4;"), usageBefore)
-        XCTAssertEqual(try fixture.projectTotals(), ["p0": 401 * 11, "p1": 401 * 11, "p2": 401 * 11])
+        XCTAssertEqual(try fixture.projectTotals(), ["p0": 401 * 11, "p1": 401 * 11, "p2": 401 * 11] as [String: Int64])
         XCTAssertEqual(try fixture.projectTotalTokens(), try fixture.usageTotalTokens())
 
         try fixture.append(file, [
@@ -149,7 +149,7 @@ final class ProjectDetailTests: XCTestCase {
         _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
 
         XCTAssertEqual(try fixture.projectTotalTokens(), try fixture.usageTotalTokens())
-        XCTAssertEqual(try fixture.projectTotals(), ["p0": 602 * 11, "p1": 601 * 11])
+        XCTAssertEqual(try fixture.projectTotals(), ["p0": 602 * 11, "p1": 601 * 11] as [String: Int64])
     }
 
     func testAStaleBatchIsRejectedInsteadOfCountedTwice() async throws {
