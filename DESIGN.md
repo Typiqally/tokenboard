@@ -22,7 +22,7 @@ The approved direction is **B — Workday** (design session `work-performance`, 
 - **Timeline:** the day's focus blocks on a 06–24 track (00–24 when work started before 06:00), hour marks every three hours (six on the full day), and a `now` marker on today. A block that runs past midnight is clipped to each day. Blocks are neutral until per-project detail exists; then they take the project colour.
 - **Stats row:** three divider-separated cells — `TASKS` (tool calls), `LINES` (+added in green, −removed in orange), `BLOCKS` (longest block).
 - **Projects:** name, focus, tasks per project with a colour swatch. Hidden until per-project detail is collected.
-- **This week:** seven bars of focus per day, oldest to today, with single-letter weekdays; the selected day is emphasised and clicking a bar opens that day.
+- **This week:** seven bars of focus per day, oldest to today, with single-letter weekdays; the selected day is emphasised and clicking a bar opens that day. Below them, the workload guard's week load line (see Workload guard).
 - No footer. Quit lives in the ⚙︎ menu (`⌘Q`).
 
 ### ⚙︎ menu
@@ -34,6 +34,7 @@ A native `NSMenu` anchored to the ⚙︎ button. It replaces the Settings window
 - **Currency ▸** USD, EUR, JPY, GBP, CNY. A currency without an approved exchange rate stays visible but disabled.
 - **Pricing ▸** the active catalog status (disabled info line), unpriced models when present, and Copy Pricing Update Prompt.
 - **Log Folders ▸** per provider: its folder, Choose … Folder…, Revoke … Access (when granted); then Show Local Data in Finder.
+- **Workload ▸** Break Reminders ✓ · Evening Wind-Down ✓ · Daily Limit ▸ Auto (8h) / 6–10h · Weekly Limit ▸ 40 / 45 / 48 / 55h · Working Days ▸ (weekday checkmarks, from the locale's first weekday) · Notifications (off by default; disabled outside the app bundle; a disabled hint appears when macOS denied permission).
 - **Launch at Login** (checkmark).
 - **Share Activity on Discord** (checkmark). The first enable shows a native alert with the exact preview, the Tokenboard mark, and the disclosure; Cancel leaves it off. While enabled, a disabled status line shows the connection state and `Retry Discord` appears for recoverable failures. Disabled with a tooltip in builds without a Discord application ID.
 - **Database Recovery…** only when the ledger needs recovery; it opens a small standalone window with Reveal Data, Restore Latest Backup, Retry Preservation and Quit.
@@ -87,6 +88,20 @@ System appearance, increased contrast, reduced motion, Dynamic Type behaviour, k
 - `WorkPatternCalculator` derives focus blocks (`WorkPatternSnapshot.focusBlocks`), per-day focus, and block counts on demand from activity slices without storing sessions or scores.
 - `FSEventWatcher` uses native file events as the fast path, with bounded read-only metadata reconciliation for missed appends. Neither path reads source contents beyond the incremental scan.
 - `DiscordPresenceCoordinator` owns opt-in state and serializes lifecycle reconciliation; `DiscordIPCClient` implements Discord's framed same-user Unix-socket protocol and serializes only the allowlisted fields.
+
+## Workload guard
+
+Prevents overwork without scores or streaks. Limits come from research; what is normal is learned from the user's own history. Everything is computed on-device from the activity slices already stored.
+
+- **Measures.** Estimated focus is the day's focus blocks. A *continuous block* runs until an idle gap of 10 minutes or more (a real break); it is not cut at midnight. *Work span* is first to last activity minus idle gaps of 60 minutes or more. *Finish* is the last activity; work before 04:00 counts as the evening before (00:30 reads as 24:30), and "Done for today" holds until 04:00.
+- **Baselines** use the last 28 work days (days with at least 30 minutes of estimated focus), never today: typical band = 25th–75th percentile of focus; heavy = median + 2 × 1.4826 × MAD; usual finish = 75th percentile; break rhythm = median focus-block length clamped to 50–90 minutes (60 until five blocks exist); usual week = median of the last four complete weeks. Days before activity coverage are unknown, not light. Until 10 work days exist the meter reads `Learning your rhythm · n of 10 days` and only research limits apply.
+- **Research limits** (never relaxed automatically): break after the rhythm (HSE: 5–10 minutes after 50–60 minutes of screen work; micro-breaks raise vigour and lower fatigue, Albulescu et al. 2022); daily work span 8h (Auto); weekly 48h, where output stops rising with hours (Pencavel), with a fixed warning at 55h (WHO/ILO, Pega et al. 2021); a rest day after 7 work days in a row, or when every non-working day this week was worked (Pencavel); late = 60 minutes past the usual finish or after 22:00, since detachment after work aids recovery (Wendsche & Lohmann-Haislah 2017). A long day past the daily limit uses the late nudge's slot and action.
+- **One nudge** at most, by priority: week / rest day → late / long day → break. Actions: Snooze 30m (break), Done for today (mutes every nudge for the work day), Plan a day off (dismisses the week nudge until the locale's week ends). Snoozing one kind on three consecutive days raises its personal threshold 10%, capped at the research limit. The nudge shows only on Today.
+- **Surfaces.** Pace meter under the hero (band, fill, orange daily-limit tick; `Within / Above your typical day`, `Heavy day for you`, `Lighter than usual`); the nudge banner (orange tint) or the quiet `25m in this block · break suggested at 1h 5m (your rhythm)` line; `This week 31h 20m · no rest day` with the usual-week tick and the orange limit tick. Orange marks only past-a-limit or above-typical.
+- **Notifications** are opt-in. Permission is requested only when turned on. Each kind fires at most once per work day (a break once per block), never while the screen is locked (`com.apple.screenIsLocked` / `…Unlocked`), and macOS applies Focus. Evaluation runs with each snapshot refresh plus one one-shot timer, armed only while a block is in progress, at the next moment the outcome can change (break due, block ending, late threshold, snooze end; at least 30 s away). No timer runs while idle.
+- **Implementation.** `WorkloadGuard` (core) is pure over history, settings, state, `now` and one calendar; `UsageQueryService.workloadHistory` reads 35 local days in one bounded query (≈16 ms release on a dense synthetic year). `WorkloadGuardController` owns preferences, the timer and notifications; `WorkloadPresentation` and `WorkloadViews` render it.
+
+Sources: HSE, *Display screen equipment (DSE) workstation FAQ — breaks*; Albulescu P. et al. (2022) "Give me a break!" micro-breaks meta-analysis, *PLOS ONE* 17(8): e0272460; Pencavel J. (2014) *The Productivity of Working Hours*, IZA DP No. 8129; Pega F. et al. (2021) WHO/ILO joint estimates of heart disease and stroke from long working hours, *Environment International* 154: 106595; Wendsche J. & Lohmann-Haislah A. (2017) A meta-analysis on antecedents and outcomes of detachment from work, *Frontiers in Psychology* 7: 2072.
 
 ## Guardrails
 
