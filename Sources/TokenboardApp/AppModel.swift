@@ -78,6 +78,7 @@ final class AppModel: ObservableObject {
     let visibleHistoryRefreshInterval: Duration
     let hiddenHistoryRefreshInterval: Duration
     let discordPresence: DiscordPresenceCoordinator
+    let workload: WorkloadGuardController
     var activeGrants: [Provider: ActiveSourceGrant] = [:]
     var lastSummary: UsageSummary?
     var lifecycleGeneration: UInt64 = 0
@@ -165,6 +166,7 @@ final class AppModel: ObservableObject {
             configuration: nil,
             client: DiscordIPCClient()
         )
+        workload = WorkloadGuardController(preferences: preferences, now: now, calendar: calendar)
         discordPresenceEnabled = preferences.discordPresenceEnabled
         projectTrackingEnabled = preferences.projectTrackingEnabled
         state = .initial(

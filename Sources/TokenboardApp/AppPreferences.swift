@@ -28,7 +28,7 @@ final class AppPreferences {
         ]
     }
 
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

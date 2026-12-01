@@ -70,6 +70,7 @@ protocol AppUsageQuerying: Sendable {
         provider: Provider?,
         tokenScope: UsageTokenScope
     ) async throws -> [UsageHistoryRange: UsageHistorySnapshot]
+    func workloadHistory(now: Date, calendar: Calendar) async throws -> WorkloadHistory
 }
 
 struct AppHistoryQueryResult: Sendable {
@@ -79,6 +80,7 @@ struct AppHistoryQueryResult: Sendable {
     let projectUsage: ProjectUsageSnapshot?
     /// Whether any adapter has ever counted agent activity; `nil` when the read failed.
     let agentActivityCounted: Bool?
+    var workload: WorkloadHistory?
 }
 
 enum AppUsageQueryError: Error {
@@ -113,6 +115,10 @@ extension AppUsageQuerying {
         provider: Provider?,
         tokenScope: UsageTokenScope
     ) async throws -> UsageHistorySnapshot {
+        throw AppUsageQueryError.historyUnavailable
+    }
+
+    func workloadHistory(now: Date, calendar: Calendar) async throws -> WorkloadHistory {
         throw AppUsageQueryError.historyUnavailable
     }
 }

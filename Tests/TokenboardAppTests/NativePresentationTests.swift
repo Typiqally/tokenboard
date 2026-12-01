@@ -203,7 +203,7 @@ final class NativePresentationTests: XCTestCase {
         let menu = builder.makeMenu(state)
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders",
+            "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders", "Workload",
             "Launch at Login", "Track projects", "Delete project detail…",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])

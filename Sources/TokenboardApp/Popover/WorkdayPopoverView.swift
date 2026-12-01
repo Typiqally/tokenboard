@@ -36,20 +36,23 @@ struct WorkdayPopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var visibility: PopoverVisibility
     let showSettingsMenu: (NSView) -> Void
+    /// Pins the clock for snapshot renders; the app follows `TimelineView`.
+    var fixedNow: Date?
     @State private var dayOffset = 0
     @State private var isRefreshPending = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = fixedNow ?? context.date
             let presentation = WorkdayPopoverPresentation.make(
                 state: model.state,
                 dayOffset: dayOffset,
-                now: context.date,
+                now: now,
                 calendar: model.calendar
             )
             let refresh = RefreshPresentation.make(
                 lastUpdated: model.state.lastUpdated,
-                relativeTo: context.date,
+                relativeTo: now,
                 isRefreshPending: isRefreshPending,
                 isImporting: model.state.isImporting
             )
@@ -63,6 +66,7 @@ struct WorkdayPopoverView: View {
             .frame(width: WorkdayPopoverMetrics.width, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .background(.ultraThinMaterial)
+            .environment(\.workloadNow, now)
         }
         .onChange(of: visibility.isPresented) { _, isPresented in
             if !isPresented { dayOffset = 0 }
@@ -162,6 +166,7 @@ struct WorkdayPopoverView: View {
             hero(day)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.bottom, 14)
+            WorkloadDaySection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
             WorkdayTimelineView(timeline: day.timeline)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.bottom, 14)
@@ -341,6 +346,7 @@ struct WorkdayPopoverView: View {
                     .accessibilityAddTraits(day.isSelected ? .isSelected : [])
                 }
             }
+            WorkloadWeekLine(workload: model.workload)
         }
     }
 

@@ -226,6 +226,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         case .openDatabaseRecovery:
             popover.performClose(nil)
             model.openDatabaseRecovery()
+        case let .workload(command):
+            Task { await model.workload.apply(command) }
         case .about:
             popover.performClose(nil)
             NSApplication.shared.activate()

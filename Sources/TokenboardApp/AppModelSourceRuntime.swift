@@ -873,7 +873,8 @@ extension AppModel {
                     snapshots: snapshots,
                     allTokenToday: allTokenToday,
                     projectUsage: projectUsage,
-                    agentActivityCounted: agentActivityCounted
+                    agentActivityCounted: agentActivityCounted,
+                    workload: await Self.queryWorkloadHistory(queryService, now: requestedAt, calendar: calendar)
                 ))
             } catch {
                 return .failure(error)
@@ -902,6 +903,9 @@ extension AppModel {
             }
         }
         commitState(next)
+        if case let .success(result) = result {
+            await workload.historyDidLoad(result.workload, calendar: calendar)
+        }
         await reconcileDiscordPresence()
     }
 

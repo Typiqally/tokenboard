@@ -1,0 +1,666 @@
+import AppKit
+import Foundation
+import SwiftUI
+import XCTest
+@testable import TokenboardApp
+import TokenboardCore
+
+/// The workload guard in the app: preferences, presentation copy, the ⚙︎ submenu, notifications and the five
+/// approved popover states. Synthetic activity only.
+@MainActor
+final class WorkloadGuardAppTests: XCTestCase {
+    // MARK: Preferences
+
+    func testWorkloadPreferencesUseVersionedKeysAndFallBackWhenUnreadableOrOutOfRange() throws {
+        let (preferences, defaults, cleanup) = makePreferences()
+        defer { cleanup() }
+        XCTAssertEqual(preferences.workloadSettings, .default)
+        XCTAssertFalse(preferences.workloadSettings.notifications, "notifications are opt-in")
+
+        var settings = WorkloadSettings.default
+        settings.dailyLimitHours = 7
+        settings.workingDays = [.sunday, .monday, .tuesday, .wednesday, .thursday]
+        preferences.workloadSettings = settings
+        XCTAssertEqual(AppPreferences(defaults: defaults).workloadSettings, settings)
+        XCTAssertNotNil(defaults.data(forKey: "workload.settings.v1"))
+
+        defaults.set(Data("not json".utf8), forKey: "workload.settings.v1")
+        XCTAssertEqual(preferences.workloadSettings, .default)
+        defaults.set(try JSONEncoder().encode(WorkloadSettings(dailyLimitHours: 30, weeklyLimitHours: 70)), forKey: "workload.settings.v1")
+        XCTAssertNil(preferences.workloadSettings.dailyLimitHours)
+        XCTAssertEqual(preferences.workloadSettings.weeklyLimitHours, 48)
+
+        let now = GuardScenario.calendarNow
+        var state = WorkloadNudgeState()
+        state.snooze(.breakDue, now: now, calendar: GuardScenario.calendar)
+        preferences.setWorkloadState(state)
+        XCTAssertEqual(preferences.workloadState(now: now), state)
+        XCTAssertNotNil(defaults.data(forKey: "workload.state.v1"))
+        XCTAssertNil(preferences.workloadState(now: now.addingTimeInterval(-3600)).breakDue.snoozedUntil, "no snooze from the future")
+    }
+
+    // MARK: Presentation
+
+    func testTheFiveApprovedStatesReadLikeTheMockup() throws {
+        let steady = try GuardScenario.steady.presentation()
+        XCTAssertEqual(steady.pace.label, "Within your typical day")
+        XCTAssertTrue(steady.pace.detail.hasSuffix(" · limit 8h"), steady.pace.detail)
+        XCTAssertNil(steady.banner)
+        XCTAssertEqual(steady.blockLine?.text, "25m in this block · break suggested at 1h 5m (your rhythm)")
+        XCTAssertFalse(steady.week.lacksRestDay)
+        XCTAssertNotNil(steady.week.usualFraction)
+
+        let breakDue = try XCTUnwrap(GuardScenario.breakDue.presentation().banner)
+        XCTAssertEqual(breakDue.title, "Time for a short break")
+        XCTAssertEqual(breakDue.message, "1h 35m without a pause. Step away for 5–10 min.")
+        XCTAssertEqual(breakDue.actionTitle, "Snooze 30m")
+
+        let late = try GuardScenario.late.presentation()
+        XCTAssertEqual(late.banner?.title, "Past your usual finish")
+        XCTAssertEqual(late.banner?.actionTitle, "Done for today")
+        XCTAssertTrue(late.banner?.message.hasPrefix("You usually stop around 17:") == true, late.banner?.message ?? "")
+        XCTAssertEqual(late.pace.emphasis.map { ["Above", "Heavy"].contains($0) }, true)
+
+        let week = try GuardScenario.week.presentation()
+        XCTAssertEqual(week.banner?.title, "Heavy week, no rest day")
+        XCTAssertEqual(
+            week.banner?.message,
+            "7 days in a row and 49h this week — above the 48h where extra hours stop paying off."
+        )
+        XCTAssertEqual(week.banner?.actionTitle, "Plan a day off")
+        XCTAssertTrue(week.week.lacksRestDay)
+        XCTAssertTrue(week.week.isOverLimit)
+
+        let learning = try GuardScenario.learning.presentation()
+        XCTAssertEqual(learning.pace.label, "Learning your rhythm · 4 of 10 days")
+        XCTAssertNil(learning.pace.bandFractions)
+        XCTAssertNil(learning.week.usualFraction)
+        XCTAssertEqual(learning.blockLine?.text, "25m in this block · break suggested at 1h")
+    }
+
+    func testTheNudgeAndBlockLineShowOnlyOnToday() throws {
+        let scenario = GuardScenario.breakDue
+        let assessment = try scenario.assessment()
+        let yesterday = WorkdayPopoverPresentation.dayStart(offset: 1, now: scenario.now, calendar: GuardScenario.calendar)
+        let past = WorkloadPresentation.make(
+            assessment: assessment,
+            settings: .default,
+            selectedDay: yesterday,
+            now: scenario.now,
+            calendar: GuardScenario.calendar
+        )
+        XCTAssertNil(past.banner)
+        XCTAssertNil(past.blockLine)
+        XCTAssertEqual(past.week, try scenario.presentation().week, "the week line does not depend on the day")
+    }
+
+    func testWordingSaysEstimatedAndNeverScoresStreaksOrProductivity() throws {
+        let reasons: [WorkloadNudgeReason] = [
+            .breakDue(blockMinutes: 95),
+            .lateEvening(usualFinishMinute: 18 * 60 + 30, overTypicalMinutes: 120),
+            .lateEvening(usualFinishMinute: nil, overTypicalMinutes: nil),
+            .longDay(spanMinutes: 500, limitMinutes: 480),
+            .heavyWeek(loadMinutes: 49 * 60, limitMinutes: 48 * 60, consecutiveWorkDays: 7, lacksRestDay: true),
+            .heavyWeek(loadMinutes: 56 * 60, limitMinutes: 55 * 60, consecutiveWorkDays: 3, lacksRestDay: false),
+            .heavyWeek(loadMinutes: 41 * 60, limitMinutes: 40 * 60, consecutiveWorkDays: 3, lacksRestDay: true),
+            .restDay(consecutiveWorkDays: 7),
+            .restDay(consecutiveWorkDays: 2),
+        ]
+        var texts = reasons.flatMap { reason -> [String] in
+            let banner = WorkloadPresentation.banner(reason, settings: .default)
+            return [banner.title, banner.message, banner.actionTitle, banner.accessibilityLabel]
+        }
+        for scenario in GuardScenario.allCases {
+            let presentation = try scenario.presentation()
+            XCTAssertTrue(presentation.pace.accessibilityLabel.hasPrefix("Estimated focus "), scenario.rawValue)
+            texts += [presentation.pace.label, presentation.pace.detail, presentation.pace.accessibilityLabel,
+                      presentation.week.detail, presentation.week.accessibilityLabel]
+            texts += [presentation.blockLine?.text, presentation.blockLine?.accessibilityLabel].compactMap { $0 }
+        }
+        for text in texts {
+            for banned in ["productiv", "score", "streak"] {
+                XCTAssertFalse(text.lowercased().contains(banned), "\(banned) in: \(text)")
+            }
+        }
+    }
+
+    // MARK: Menu
+
+    func testWorkloadSubmenuOffersTheApprovedChoicesWithCheckmarks() throws {
+        var settings = WorkloadSettings.default
+        settings.dailyLimitHours = 9
+        settings.eveningWindDown = false
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let item = builder.workloadSubmenu(WorkloadMenuState(
+            settings: settings,
+            notificationsAvailable: false,
+            notificationsDenied: false
+        ))
+        let menu = try XCTUnwrap(item.submenu)
+        XCTAssertEqual(item.title, "Workload")
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
+            "Break Reminders", "Evening Wind-Down", "Daily Limit", "Weekly Limit", "Working Days", "Notifications",
+        ])
+        XCTAssertEqual(menu.item(withTitle: "Break Reminders")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Evening Wind-Down")?.state, .off)
+        let daily = try XCTUnwrap(menu.item(withTitle: "Daily Limit")?.submenu)
+        XCTAssertEqual(daily.items.map(\.title), ["Auto (8h)", "6h", "7h", "8h", "9h", "10h"])
+        XCTAssertEqual(daily.items.filter { $0.state == .on }.map(\.title), ["9h"])
+        let weekly = try XCTUnwrap(menu.item(withTitle: "Weekly Limit")?.submenu)
+        XCTAssertEqual(weekly.items.map(\.title), ["40h", "45h", "48h", "55h"])
+        XCTAssertEqual(weekly.items.filter { $0.state == .on }.map(\.title), ["48h"])
+        let days = try XCTUnwrap(menu.item(withTitle: "Working Days")?.submenu)
+        XCTAssertEqual(days.items.count, 7)
+        XCTAssertEqual(days.items.filter { $0.state == .on }.count, 5)
+        let notifications = try XCTUnwrap(menu.item(withTitle: "Notifications"))
+        XCTAssertEqual(notifications.state, .off)
+        XCTAssertFalse(notifications.isEnabled, "a bare binary cannot post notifications")
+
+        let fiftyFive = try XCTUnwrap(weekly.item(withTitle: "55h"))
+        _ = (fiftyFive.target as? NSObject)?.perform(fiftyFive.action, with: fiftyFive)
+        XCTAssertEqual(commands, [.workload(.weeklyLimit(55))])
+        withExtendedLifetime(builder) {}
+    }
+
+    // MARK: Notifications and timer
+
+    func testNotificationsAreOptInAskOnceAndFireOncePerBlock() async throws {
+        let harness = try GuardHarness(scenario: .breakDue)
+        await harness.load()
+        XCTAssertEqual(harness.notifier.delivered, [], "off by default")
+        XCTAssertEqual(harness.notifier.authorizationRequests, 0)
+
+        await harness.controller.apply(.toggleNotifications)
+        XCTAssertTrue(harness.controller.settings.notifications)
+        XCTAssertEqual(harness.notifier.authorizationRequests, 1)
+        XCTAssertEqual(harness.notifier.delivered.map(\.title), ["Time for a short break"])
+        XCTAssertTrue(harness.lock.isStarted)
+
+        harness.clock.now = harness.clock.now.addingTimeInterval(60)
+        await harness.controller.evaluate()
+        XCTAssertEqual(harness.notifier.delivered.count, 1, "at most once per block")
+        XCTAssertNotNil(harness.preferences.workloadState(now: harness.clock.now).notifiedBreakBlockStart)
+
+        await harness.controller.apply(.toggleNotifications)
+        XCTAssertFalse(harness.controller.settings.notifications)
+        XCTAssertFalse(harness.lock.isStarted)
+    }
+
+    func testDeniedPermissionLeavesNotificationsOffAndSaysWhere() async throws {
+        let harness = try GuardHarness(scenario: .breakDue)
+        harness.notifier.grants = false
+        await harness.load()
+        await harness.controller.apply(.toggleNotifications)
+        XCTAssertFalse(harness.controller.settings.notifications)
+        XCTAssertTrue(harness.controller.notificationsDenied)
+        let menu = try XCTUnwrap(SettingsMenuBuilder { _ in }
+            .workloadSubmenu(WorkloadMenuState.make(harness.controller)).submenu)
+        XCTAssertNotNil(menu.item(withTitle: "  Allow Tokenboard in System Settings → Notifications"))
+    }
+
+    func testRemindersWaitWhileTheScreenIsLockedAndAFailedDeliveryIsRetried() async throws {
+        let harness = try GuardHarness(scenario: .late, notificationsOn: true)
+        harness.lock.isLocked = true
+        await harness.load()
+        XCTAssertEqual(harness.notifier.delivered, [])
+
+        harness.notifier.accepts = false
+        harness.lock.isLocked = false
+        await harness.controller.evaluate()
+        XCTAssertEqual(harness.notifier.delivered.count, 1)
+        XCTAssertNil(harness.controller.state.late.lastNotifiedAt, "not marked when the system refused it")
+
+        harness.notifier.accepts = true
+        harness.lock.onChange?(false)
+        for _ in 0..<50 where harness.controller.state.late.lastNotifiedAt == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(harness.notifier.delivered.map(\.title), ["Past your usual finish", "Past your usual finish"])
+        XCTAssertNotNil(harness.controller.state.late.lastNotifiedAt)
+        await harness.controller.evaluate()
+        XCTAssertEqual(harness.notifier.delivered.count, 2, "once per work day")
+    }
+
+    func testTheTimerRunsOnlyWhileABlockIsInProgress() async throws {
+        let harness = try GuardHarness(scenario: .steady)
+        await harness.load()
+        // 25 minutes into a block at 14:30: the block could end in a real break at 14:40.
+        XCTAssertEqual(harness.controller.scheduledEvaluation, GuardScenario.at("2026-12-01", "14:40"))
+
+        harness.clock.now = GuardScenario.at("2026-12-01", "16:00")
+        await harness.controller.evaluate()
+        XCTAssertNil(harness.controller.scheduledEvaluation, "no polling while idle")
+    }
+
+    func testTheBannerActionSnoozesAndPersists() async throws {
+        let harness = try GuardHarness(scenario: .breakDue)
+        await harness.load()
+        XCTAssertEqual(harness.controller.assessment(at: harness.clock.now)?.nudge?.kind, .breakDue)
+        await harness.controller.performAction(for: .breakDue)
+        XCTAssertNil(harness.controller.assessment(at: harness.clock.now)?.nudge)
+        XCTAssertNotNil(harness.preferences.workloadState(now: harness.clock.now).breakDue.snoozedUntil)
+    }
+
+    // MARK: Rendering
+
+    /// Renders the real popover in the five approved states for comparison with the mockup.
+    /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
+    func testRenderWorkloadGuardStatesForDesignReview() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
+        }
+        for scenario in GuardScenario.allCases {
+            let harness = try GuardHarness(scenario: scenario)
+            await harness.load()
+            for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+                let view = NSHostingView(rootView: WorkdayPopoverView(
+                    model: harness.model,
+                    visibility: PopoverVisibility(),
+                    showSettingsMenu: { _ in },
+                    fixedNow: scenario.now
+                ))
+                view.appearance = NSAppearance(named: appearance)
+                view.frame = NSRect(origin: .zero, size: view.fittingSize)
+                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: appearance)
+                window.backgroundColor = appearance == .darkAqua
+                    ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+                window.contentView = view
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: representation)
+                let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+                let suffix = appearance == .darkAqua ? "dark" : "light"
+                try data.write(to: URL(fileURLWithPath: directory).appending(path: "guard-\(scenario.rawValue)-\(suffix).png"))
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private func makePreferences() -> (AppPreferences, UserDefaults, () -> Void) {
+        let suite = "WorkloadGuardAppTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        return (AppPreferences(defaults: defaults), defaults, { defaults.removePersistentDomain(forName: suite) })
+    }
+}
+
+// MARK: - Scenarios
+
+/// The mockup's five data states, as synthetic activity in Amsterdam.
+enum GuardScenario: String, CaseIterable {
+    case steady
+    case breakDue = "break"
+    case late
+    case week
+    case learning
+
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+        calendar.locale = Locale(identifier: "en_GB")
+        calendar.firstWeekday = 2
+        return calendar
+    }()
+
+    static let calendarNow = at("2026-12-01", "14:30")
+
+    var now: Date {
+        switch self {
+        case .steady, .breakDue, .learning: Self.calendarNow
+        case .late: Self.at("2026-12-01", "19:45")
+        case .week: Self.at("2026-12-06", "14:30")
+        }
+    }
+
+    var slices: [Date] {
+        var slices: [Date] = []
+        switch self {
+        case .steady:
+            Self.typicalWeekdays(12, before: "2026-12-01", into: &slices)
+            Self.work("2026-12-01", "08:30", "10:55", into: &slices)
+            Self.work("2026-12-01", "11:15", "13:40", into: &slices)
+            Self.work("2026-12-01", "14:05", "14:30", into: &slices)
+        case .breakDue:
+            Self.typicalWeekdays(12, before: "2026-12-01", into: &slices)
+            Self.work("2026-12-01", "08:40", "10:55", into: &slices)
+            Self.work("2026-12-01", "12:55", "14:30", into: &slices)
+        case .late:
+            Self.typicalWeekdays(12, before: "2026-12-01", into: &slices)
+            Self.work("2026-12-01", "08:30", "12:00", into: &slices)
+            Self.work("2026-12-01", "12:30", "17:00", into: &slices)
+            Self.work("2026-12-01", "18:05", "19:45", into: &slices)
+        case .week:
+            Self.typicalWeekdays(12, before: "2026-11-30", into: &slices)
+            for day in ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"] {
+                Self.work(day, "08:30", "12:30", into: &slices)
+                Self.work(day, "12:45", "16:30", into: &slices)
+            }
+            Self.work("2026-12-06", "13:25", "14:30", into: &slices)
+        case .learning:
+            Self.typicalWeekdays(4, before: "2026-12-01", into: &slices)
+            Self.work("2026-12-01", "08:40", "10:55", into: &slices)
+            Self.work("2026-12-01", "11:25", "13:05", into: &slices)
+            Self.work("2026-12-01", "14:05", "14:30", into: &slices)
+        }
+        return slices.filter { $0 < now }
+    }
+
+    var activity: [ActivitySliceRow] {
+        slices.map {
+            ActivitySliceRow(sliceStart: $0, localDay: LocalDay(date: $0, calendar: Self.calendar), provider: .claudeCode)
+        }
+    }
+
+    func history() throws -> WorkloadHistory {
+        let interval = try WorkloadHistory.interval(endingAt: now, calendar: Self.calendar)
+        return try WorkloadHistory(
+            interval: interval,
+            coverageStart: interval.start,
+            activity: activity,
+            calendar: Self.calendar
+        )
+    }
+
+    func assessment() throws -> WorkloadAssessment {
+        try WorkloadGuard.evaluate(
+            history: history(),
+            settings: .default,
+            state: WorkloadNudgeState(),
+            now: now,
+            calendar: Self.calendar
+        )
+    }
+
+    func presentation() throws -> WorkloadPresentation {
+        WorkloadPresentation.make(
+            assessment: try assessment(),
+            settings: .default,
+            selectedDay: Self.calendar.startOfDay(for: now),
+            now: now,
+            calendar: Self.calendar
+        )
+    }
+
+    /// The popover's own Today and 7-day snapshots, built from the same slices.
+    func publishedState() throws -> AppPublishedState {
+        let calendar = Self.calendar
+        let todayStart = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -6, to: todayStart)!
+        let end = calendar.date(byAdding: .day, value: 1, to: todayStart)!
+        let current = DateInterval(start: start, end: end)
+        let previous = DateInterval(start: calendar.date(byAdding: .day, value: -7, to: start)!, end: start)
+        let activity = self.activity.filter { $0.sliceStart >= start }
+        func patterns(_ interval: DateInterval) throws -> WorkPatternSnapshot {
+            try WorkPatternCalculator().make(
+                currentRows: [],
+                currentActivity: activity.filter { interval.contains($0.sliceStart) },
+                previousActivity: [],
+                currentInterval: interval,
+                previousInterval: previous,
+                coverageStart: previous.start,
+                now: now,
+                calendar: calendar
+            )
+        }
+        let points = try (0..<7).map { index -> UsageHistoryPoint in
+            let dayStart = calendar.date(byAdding: .day, value: index, to: start)!
+            let localDay = LocalDay(date: dayStart, calendar: calendar)
+            let tokens: Int64 = index == 6 ? 412_640_118 : 180_000_000 + Int64(index) * 21_000_000
+            let rows: [AgentActivityRow] = [
+                AgentActivityRow(localDay: localDay, provider: .claudeCode, observedModelID: "claude-opus-5-5", counter: .tasks, quantity: 46),
+                AgentActivityRow(localDay: localDay, provider: .claudeCode, observedModelID: "claude-opus-5-5", counter: .toolCalls, quantity: 1_284),
+                AgentActivityRow(localDay: localDay, provider: .claudeCode, observedModelID: "claude-opus-5-5", counter: .linesAdded, quantity: 3_214),
+                AgentActivityRow(localDay: localDay, provider: .claudeCode, observedModelID: "claude-opus-5-5", counter: .linesRemoved, quantity: 1_087),
+            ]
+            return UsageHistoryPoint(
+                localDay: localDay,
+                tokenTotal: tokens,
+                breakdown: UsageBreakdown(
+                    tokenTotal: tokens,
+                    knownAPIEquivalentUSD: Decimal(string: "98.40")!,
+                    unpricedTokens: 0,
+                    exchangeRates: nil,
+                    providers: [],
+                    models: [],
+                    tokenTypes: []
+                ),
+                agentActivity: AgentActivitySummary(
+                    totals: try AgentActivityTotals(rows: rows),
+                    models: [],
+                    coverage: AgentActivityCoverage(tokenTotal: tokens, activityTokens: tokens)
+                )
+            )
+        }
+        let breakdown = UsageBreakdown(
+            tokenTotal: 412_640_118, knownAPIEquivalentUSD: Decimal(string: "98.40")!, unpricedTokens: 0,
+            exchangeRates: nil, providers: [], models: [], tokenTypes: []
+        )
+        let comparison = UsageComparison(currentTokenTotal: 0, previousTokenTotal: 0, tokenDelta: 0, percentChange: nil)
+        let week = UsageHistorySnapshot(
+            range: .sevenDays, provider: nil, currentInterval: current, previousInterval: previous,
+            points: points, comparison: comparison, breakdown: breakdown, workPatterns: try patterns(current)
+        )
+        let todayInterval = DateInterval(start: todayStart, end: end)
+        let today = UsageHistorySnapshot(
+            range: .today, provider: nil, currentInterval: todayInterval,
+            previousInterval: DateInterval(start: start, end: todayStart),
+            points: [], comparison: comparison, breakdown: breakdown, workPatterns: try patterns(todayInterval)
+        )
+        var state = AppPublishedState.initial()
+        state.lifecycle = .ready
+        state.presentation = MenuPresentation(
+            summary: UsageSummary(period: .today, tokenTotal: 412_640_118, knownAPIEquivalentUSD: Decimal(string: "98.40")!, unpricedTokens: 0),
+            displayMetric: .tokens
+        )
+        state.historyState = .loaded([.today: today, .sevenDays: week])
+        state.lastUpdated = now
+        return state
+    }
+
+    // MARK: Activity
+
+    static func at(_ day: String, _ time: String) -> Date {
+        let d = day.split(separator: "-").map { Int($0)! }
+        let t = time.split(separator: ":").map { Int($0)! }
+        return calendar.date(from: DateComponents(
+            timeZone: calendar.timeZone, year: d[0], month: d[1], day: d[2], hour: t[0], minute: t[1]
+        ))!
+    }
+
+    static func work(_ day: String, _ from: String, _ to: String, into slices: inout [Date]) {
+        var slice = at(day, from)
+        let end = at(day, to)
+        while slice < end {
+            slices.append(slice)
+            slice.addTimeInterval(300)
+        }
+    }
+
+    /// Weekdays before `day`, from 09:30, in blocks of about an hour with 20-minute breaks. Daily estimated
+    /// focus cycles between 4h 10m and 6h 20m.
+    static func typicalWeekdays(_ count: Int, before day: String, into slices: inout [Date]) {
+        let focusTargets = [260, 300, 340, 380, 290, 330, 360, 250, 310, 350, 280, 370]
+        let blockLengths = [65, 60, 70, 65, 60, 70]
+        var date = at(day, "12:00")
+        var placed = 0
+        while placed < count {
+            date = calendar.date(byAdding: .day, value: -1, to: date)!
+            let weekday = calendar.component(.weekday, from: date)
+            guard weekday != 1, weekday != 7 else { continue }
+            var cursor = calendar.date(bySettingHour: 9, minute: 30, second: 0, of: date)!
+            var remaining = focusTargets[placed % focusTargets.count]
+            var block = 0
+            while remaining > 0 {
+                let length = min(blockLengths[block % blockLengths.count], remaining)
+                let end = cursor.addingTimeInterval(TimeInterval(length * 60))
+                var slice = cursor
+                while slice < end {
+                    slices.append(slice)
+                    slice.addTimeInterval(300)
+                }
+                remaining -= length
+                cursor = end.addingTimeInterval(20 * 60)
+                block += 1
+            }
+            placed += 1
+        }
+    }
+}
+
+// MARK: - Harness
+
+final class GuardClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
+@MainActor
+final class FakeWorkloadNotifier: WorkloadNotifying {
+    var grants = true
+    var accepts = true
+    var authorizationRequests = 0
+    var delivered: [WorkloadNotificationContent] = []
+
+    func requestAuthorization() async -> Bool {
+        authorizationRequests += 1
+        return grants
+    }
+
+    func deliver(_ content: WorkloadNotificationContent) async -> Bool {
+        delivered.append(content)
+        return accepts
+    }
+}
+
+@MainActor
+final class FakeScreenLock: ScreenLockMonitoring {
+    var isLocked = false
+    var isStarted = false
+    var onChange: (@MainActor (Bool) -> Void)?
+
+    func start(onChange: @escaping @MainActor (Bool) -> Void) {
+        isStarted = true
+        self.onChange = onChange
+    }
+
+    func stop() {
+        isStarted = false
+        onChange = nil
+    }
+}
+
+@MainActor
+final class GuardHarness {
+    let scenario: GuardScenario
+    let clock: GuardClock
+    let notifier = FakeWorkloadNotifier()
+    let lock = FakeScreenLock()
+    let defaults: UserDefaults
+    let suite: String
+    let preferences: AppPreferences
+    let controller: WorkloadGuardController
+    let model: AppModel
+
+    init(scenario: GuardScenario, notificationsOn: Bool = false) throws {
+        self.scenario = scenario
+        clock = GuardClock(scenario.now)
+        suite = "GuardHarness.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)!
+        preferences = AppPreferences(defaults: defaults)
+        if notificationsOn {
+            var settings = WorkloadSettings.default
+            settings.notifications = true
+            preferences.workloadSettings = settings
+        }
+        let clock = clock
+        let notifier = notifier
+        controller = WorkloadGuardController(
+            preferences: preferences,
+            now: { clock.now },
+            calendar: GuardScenario.calendar,
+            makeNotifier: { notifier },
+            screenLock: lock
+        )
+        model = AppModel(
+            ledger: GuardLedger(),
+            queryService: GuardQuery(),
+            coordinator: GuardCoordinator(),
+            pricingInbox: GuardInbox(),
+            grantStore: SourceGrantStore(defaults: defaults, bookmarkAccess: GuardBookmarkAccess()),
+            preferences: preferences,
+            bundledCatalogData: Data(),
+            applicationPaths: ApplicationPaths(root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)),
+            now: { clock.now },
+            calendar: GuardScenario.calendar
+        )
+        model.commitState(try scenario.publishedState())
+    }
+
+    deinit {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    }
+
+    func load() async {
+        let history = try? scenario.history()
+        await controller.historyDidLoad(history, calendar: GuardScenario.calendar)
+        await model.workload.historyDidLoad(history, calendar: GuardScenario.calendar)
+    }
+}
+
+private actor GuardLedger: AppLedgerRuntime {
+    func migrate() {}
+    func integrityCheck() {}
+    func latestAppliedPricingCatalogJSON() -> Data? { Data() }
+    func applyPricingCatalog(_ catalog: ValidatedPricingCatalog, canonicalJSON: Data, origin: String, validationSummary: String) {}
+    func pricingSnapshot() -> PricingSnapshot { PricingSnapshot(catalogIDs: [], rates: [], aliases: []) }
+    func usageRows(in interval: DateInterval?, calendar: Calendar) -> [DailyUsageRow] { [] }
+    func skippedRecordCount() -> Int { 0 }
+}
+
+private actor GuardQuery: AppUsageQuerying {
+    func summary(period: CalendarPeriod, now: Date, calendar: Calendar, tokenScope: UsageTokenScope) -> UsageSummary {
+        UsageSummary(period: period, tokenTotal: 0, knownAPIEquivalentUSD: 0, unpricedTokens: 0)
+    }
+}
+
+private actor GuardCoordinator: AppIngestionCoordinating {
+    func results() -> AsyncStream<IngestionBatchResult> { AsyncStream { _ in } }
+    func startMonitoring(roots: [Provider: URL]) -> IngestionBatchResult {
+        IngestionBatchResult(runID: 1, sequence: 1, scope: .inventory, providers: [:])
+    }
+    func refreshAll() -> IngestionBatchResult {
+        IngestionBatchResult(runID: 1, sequence: 2, scope: .inventory, providers: [:])
+    }
+    func backfillActivityHistory() -> IngestionBatchResult {
+        IngestionBatchResult(runID: 1, sequence: 2, scope: .activityBackfill, providers: [:])
+    }
+    func backfillAgentActivity() -> IngestionBatchResult {
+        IngestionBatchResult(runID: 1, sequence: 2, scope: .agentActivityBackfill, providers: [:])
+    }
+    func replaceSource(_ provider: Provider, with root: URL, roots: [Provider: URL]) -> IngestionBatchResult {
+        IngestionBatchResult(runID: 2, sequence: 1, scope: .inventory, providers: [:])
+    }
+    func revokeSource(_ provider: Provider, remainingRoots: [Provider: URL]) -> UInt64? { nil }
+    func stop() {}
+}
+
+private actor GuardInbox: AppPricingInboxWatching {
+    func start() {}
+    func quiesce() {}
+    func stop() {}
+    func status() -> PricingCatalogStatus? { nil }
+    func updates() -> AsyncStream<PricingCatalogStatus> { AsyncStream { $0.finish() } }
+    func exportCurrentSnapshot() {}
+}
+
+private final class GuardBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
+    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data() }
+    func resolveBookmark(_ data: Data, options: URL.BookmarkResolutionOptions) -> ResolvedSourceBookmark {
+        ResolvedSourceBookmark(url: URL(fileURLWithPath: "/tmp"), isStale: false)
+    }
+    func startAccessing(_ url: URL) -> Bool { true }
+    func stopAccessing(_ url: URL) {}
+}

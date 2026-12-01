@@ -32,6 +32,7 @@ struct SettingsMenuState: Equatable {
     let offersDiscordRetry: Bool
     let needsDatabaseRecovery: Bool
     let isLocked: Bool
+    var workload = WorkloadMenuState(settings: .default, notificationsAvailable: false, notificationsDenied: false)
 
     @MainActor
     static func make(model: AppModel, launchAtLogin: Bool) -> SettingsMenuState {
@@ -78,7 +79,8 @@ struct SettingsMenuState: Equatable {
             offersDiscordRetry: model.discordPresenceEnabled
                 && (discordStatus == .failed || discordStatus == .discordNotRunning),
             needsDatabaseRecovery: needsRecovery,
-            isLocked: locked
+            isLocked: locked,
+            workload: WorkloadMenuState.make(model.workload)
         )
     }
 
@@ -110,6 +112,7 @@ enum SettingsMenuCommand: Equatable {
     case toggleDiscord
     case retryDiscord
     case openDatabaseRecovery
+    case workload(WorkloadMenuCommand)
     case about
     case quit
 }
@@ -174,6 +177,8 @@ final class SettingsMenuBuilder: NSObject {
         menu.addItem(submenu("Log Folders", items: sourceItems))
         menu.addItem(.separator())
 
+        menu.addItem(workloadSubmenu(state.workload))
+
         menu.addItem(item("Launch at Login", .toggleLaunchAtLogin, checked: state.launchAtLogin))
         menu.addItem(item(
             "Track projects",
@@ -214,7 +219,7 @@ final class SettingsMenuBuilder: NSObject {
         perform(box.command)
     }
 
-    private func item(
+    func item(
         _ title: String,
         _ command: SettingsMenuCommand,
         checked: Bool = false,
@@ -228,13 +233,13 @@ final class SettingsMenuBuilder: NSObject {
         return item
     }
 
-    private func info(_ title: String) -> NSMenuItem {
+    func info(_ title: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         return item
     }
 
-    private func submenu(_ title: String, detail: String? = nil, items: [NSMenuItem]) -> NSMenuItem {
+    func submenu(_ title: String, detail: String? = nil, items: [NSMenuItem]) -> NSMenuItem {
         let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         if let detail {
             parent.badge = NSMenuItemBadge(string: detail)
