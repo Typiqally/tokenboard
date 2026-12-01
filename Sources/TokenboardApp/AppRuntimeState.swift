@@ -22,6 +22,7 @@ protocol AppLedgerRuntime: Sendable {
     @discardableResult
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int
     func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot
+    func hasProjectDetail() async throws -> Bool
     func deleteProjectDetail() async throws
     func shutdown() async throws
 }
@@ -39,6 +40,8 @@ extension AppLedgerRuntime {
     func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot {
         ProjectUsageSnapshot(interval: interval, tokenScope: tokenScope, buckets: [], labels: [:])
     }
+
+    func hasProjectDetail() async throws -> Bool { false }
 
     func deleteProjectDetail() async throws {}
 }

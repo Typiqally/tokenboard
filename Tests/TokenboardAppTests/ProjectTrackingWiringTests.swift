@@ -53,11 +53,15 @@ final class ProjectTrackingWiringTests: XCTestCase {
         XCTAssertEqual(afterEnabling, imported, "an inventory pass replays logs whose usage was already imported")
         let labels = try await ledger.projectUsage(in: interval, tokenScope: .all).labels.values.sorted()
         XCTAssertEqual(labels, ["alpha", "beta"])
+        let stored = try await ledger.hasProjectDetail()
+        XCTAssertTrue(stored)
 
         await coordinator.setProjectDetailCollectionEnabled(false)
         try await ledger.deleteProjectDetail()
         let afterDelete = try await projectTokens()
         XCTAssertEqual(afterDelete, 0)
+        let stillStored = try await ledger.hasProjectDetail()
+        XCTAssertFalse(stillStored, "the real ledger answers, not the protocol default")
         let retained = try await ledger.usageRows(in: interval, calendar: Calendar(identifier: .gregorian))
             .filter { $0.metric.countsTowardTokenTotal }
             .reduce(Int64(0)) { $0 + $1.quantity }

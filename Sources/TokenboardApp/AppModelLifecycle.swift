@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TokenboardCore
 
 @MainActor
@@ -63,6 +64,8 @@ extension AppModel {
             return
         }
         guard accepts(generation) else { return }
+        await purgeUntrackedProjectDetail()
+        guard accepts(generation) else { return }
 
         do {
             try await installBundledCatalogIfNeeded()
@@ -123,6 +126,22 @@ extension AppModel {
                 message: "Startup paused: \(Self.errorDescription(error))"
             )
             commitState(next)
+        }
+    }
+
+    /// With Track projects off, no project detail may stay: a restored backup or the web start page build can
+    /// bring some back. It is securely deleted before anything reads or scans. A failure is logged and retried on
+    /// the next launch; it never blocks startup.
+    func purgeUntrackedProjectDetail() async {
+        guard !preferences.projectTrackingEnabled else { return }
+        do {
+            guard try await ledger.hasProjectDetail() else { return }
+            try await ledger.deleteProjectDetail()
+            Self.projectLogger.notice("Deleted project detail stored while Track projects is off")
+        } catch {
+            Self.projectLogger.error(
+                "Project detail purge failed: \(String(describing: type(of: error)), privacy: .public)"
+            )
         }
     }
 

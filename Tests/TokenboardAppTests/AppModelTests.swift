@@ -37,7 +37,9 @@ final class AppModelTests: XCTestCase {
 
         XCTAssertFalse(setup.model.projectTrackingEnabled)
         XCTAssertEqual(setup.model.state.projectDetail, .off)
-        XCTAssertEqual(setup.projectEvents.snapshot, ["coordinator.projectDetail.false", "coordinator.start"])
+        XCTAssertEqual(setup.projectEvents.snapshot, [
+            "ledger.hasProjectDetail", "coordinator.projectDetail.false", "coordinator.start",
+        ])
         await setup.model.shutdown()
     }
 
@@ -51,7 +53,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(setup.preferences.projectTrackingEnabled)
         XCTAssertTrue(setup.model.projectTrackingEnabled)
         XCTAssertEqual(setup.projectEvents.snapshot, [
-            "coordinator.projectDetail.false", "coordinator.start",
+            "ledger.hasProjectDetail", "coordinator.projectDetail.false", "coordinator.start",
             "coordinator.projectDetail.true", "coordinator.refresh", "ledger.projectUsage.all",
         ])
         guard case let .on(usage?) = setup.model.state.projectDetail else {
@@ -92,6 +94,34 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(Array(setup.projectEvents.snapshot.suffix(2)), [
             "coordinator.projectDetail.false", "ledger.deleteProjectDetail",
         ])
+        await setup.model.shutdown()
+    }
+
+    func testStartupWithTrackingOffDeletesDetailARestoredBackupBroughtBack() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        defer { setup.cleanup() }
+        await setup.ledger.storeProjectDetail()
+
+        await setup.model.start()
+
+        XCTAssertEqual(Array(setup.projectEvents.snapshot.prefix(4)), [
+            "ledger.hasProjectDetail", "ledger.deleteProjectDetail",
+            "coordinator.projectDetail.false", "coordinator.start",
+        ])
+        let remaining = await setup.ledger.isProjectDetailStored()
+        XCTAssertFalse(remaining)
+        await setup.model.shutdown()
+    }
+
+    func testStartupWithTrackingOnKeepsDetail() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        defer { setup.cleanup() }
+        await setup.ledger.storeProjectDetail()
+
+        await setup.model.start()
+
+        XCTAssertFalse(setup.projectEvents.snapshot.contains("ledger.deleteProjectDetail"))
+        XCTAssertFalse(setup.projectEvents.snapshot.contains("ledger.hasProjectDetail"))
         await setup.model.shutdown()
     }
 
@@ -815,8 +845,18 @@ private actor RuntimeLedger: AppLedgerRuntime {
         )
     }
 
+    private var storedProjectDetail = false
+    func storeProjectDetail() { storedProjectDetail = true }
+    func isProjectDetailStored() -> Bool { storedProjectDetail }
+
+    func hasProjectDetail() -> Bool {
+        projectEvents.append("ledger.hasProjectDetail")
+        return storedProjectDetail
+    }
+
     func deleteProjectDetail() {
         projectEvents.append("ledger.deleteProjectDetail")
+        storedProjectDetail = false
     }
 
     func migrate() { recorder.append("ledger.migrate") }
