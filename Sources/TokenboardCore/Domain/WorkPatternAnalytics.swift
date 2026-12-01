@@ -201,6 +201,23 @@ public struct WorkPatternMinuteRange: Equatable, Sendable {
     }
 }
 
+/// One estimated focus block: consecutive activity slices no more than 15 minutes apart.
+public struct WorkPatternFocusBlock: Equatable, Sendable {
+    /// Start of the block's first five-minute activity slice.
+    public let start: Date
+    /// End of the block's last five-minute activity slice.
+    public let end: Date
+    public let providers: Set<Provider>
+
+    public init(start: Date, end: Date, providers: Set<Provider>) {
+        self.start = start
+        self.end = end
+        self.providers = providers
+    }
+
+    public var minuteCount: Int { Int(end.timeIntervalSince(start) / 60) }
+}
+
 public struct WorkPatternSnapshot: Equatable, Sendable {
     public let coverageStart: Date
     public let isCoveragePartial: Bool
@@ -230,6 +247,8 @@ public struct WorkPatternSnapshot: Equatable, Sendable {
     public let lastActivityMinuteRange: WorkPatternMinuteRange?
     public let medianInteractionGapMinutes: Int?
     public let interactionGapCount: Int
+    /// Focus blocks in the covered interval, in start order.
+    public var focusBlocks: [WorkPatternFocusBlock] = []
 }
 
 public struct WorkPatternCalculator: Sendable {
@@ -347,7 +366,16 @@ public struct WorkPatternCalculator: Sendable {
             firstActivityMinuteRange: activityMinuteRange(schedule.firstMinutes),
             lastActivityMinuteRange: activityMinuteRange(schedule.lastMinutes),
             medianInteractionGapMinutes: median(focus.interactionGapMinutes),
-            interactionGapCount: focus.interactionGapMinutes.count
+            interactionGapCount: focus.interactionGapMinutes.count,
+            focusBlocks: focus.sessions.map {
+                WorkPatternFocusBlock(
+                    start: $0.firstSliceStart,
+                    end: $0.lastSliceStart.addingTimeInterval(
+                        TimeInterval(Self.activitySliceMinutes * 60)
+                    ),
+                    providers: $0.providers
+                )
+            }
         )
     }
 

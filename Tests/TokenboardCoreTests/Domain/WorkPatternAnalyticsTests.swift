@@ -112,6 +112,19 @@ final class WorkPatternAnalyticsTests: XCTestCase {
         XCTAssertEqual(snapshot.focusSessionCount, 2)
         XCTAssertEqual(snapshot.averageFocusSessionMinutes, 10)
         XCTAssertEqual(snapshot.longestFocusSessionMinutes, 15)
+        XCTAssertEqual(snapshot.focusBlocks, [
+            WorkPatternFocusBlock(
+                start: date("2026-08-03T07:00:00Z"),
+                end: date("2026-08-03T07:15:00Z"),
+                providers: [.codex]
+            ),
+            WorkPatternFocusBlock(
+                start: date("2026-08-03T07:30:00Z"),
+                end: date("2026-08-03T07:35:00Z"),
+                providers: [.codex]
+            ),
+        ])
+        XCTAssertEqual(snapshot.focusBlocks.map(\.minuteCount), [15, 5])
     }
 
     func testOverlappingProvidersDoNotDoubleCountTheSameActivitySlice() throws {
