@@ -44,6 +44,8 @@ public struct WorkloadToday: Equatable, Sendable {
     public let breakDueAt: Date?
     /// Schedule minute after which work is late.
     public let lateThresholdMinute: Int
+    /// Whether the threshold is the usual finish plus the margin, rather than the 22:00 research cap.
+    public let isLateThresholdPersonal: Bool
     /// Activity ended at most 30 minutes ago.
     public let isStillWorking: Bool
 }
@@ -264,12 +266,11 @@ public enum WorkloadGuard {
             Int((Double(baseline.breakRhythmMinutes) * state.adaptationFactor(.breakDue)).rounded()),
             range.upperBound
         )
-        let lateThreshold: Int = {
-            let research = WorkloadResearch.lateClockMinute
-            guard let usual = baseline.usualFinishMinute else { return research }
-            let margin = Int((Double(WorkloadPolicy.lateMarginMinutes) * state.adaptationFactor(.late)).rounded())
-            return min(usual + margin, research)
-        }()
+        let research = WorkloadResearch.lateClockMinute
+        let personalLate = baseline.usualFinishMinute.map {
+            $0 + Int((Double(WorkloadPolicy.lateMarginMinutes) * state.adaptationFactor(.late)).rounded())
+        }
+        let lateThreshold = min(personalLate ?? research, research)
         let lastEnd = history.sliceStarts.last { $0 <= now }
             .map { $0.addingTimeInterval(WorkloadMeasures.sliceSeconds) }
         let stillWorking = lastEnd.map {
@@ -283,6 +284,7 @@ public enum WorkloadGuard {
             breakThresholdMinutes: breakThreshold,
             breakDueAt: block.map { $0.start.addingTimeInterval(TimeInterval(breakThreshold * 60)) },
             lateThresholdMinute: lateThreshold,
+            isLateThresholdPersonal: personalLate.map { $0 < research } ?? false,
             isStillWorking: stillWorking
         )
     }
@@ -314,8 +316,9 @@ public enum WorkloadGuard {
             let nowMinute = WorkloadMeasures.scheduleMinute(now, calendar: calendar)
             if settings.eveningWindDown, nowMinute >= today.lateThresholdMinute {
                 let over = baseline.typicalFocusMinutes.map { today.focusMinutes - $0.upperBound }
+                // Cite the usual finish only when it set the threshold; at the 22:00 cap the copy says 22:00.
                 result.append(.lateEvening(
-                    usualFinishMinute: baseline.usualFinishMinute,
+                    usualFinishMinute: today.isLateThresholdPersonal ? baseline.usualFinishMinute : nil,
                     overTypicalMinutes: over.flatMap { $0 > 0 ? $0 : nil }
                 ))
             } else if today.spanMinutes >= settings.dailyLimitMinutes {

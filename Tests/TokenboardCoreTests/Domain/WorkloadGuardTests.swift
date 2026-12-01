@@ -348,6 +348,16 @@ final class WorkloadGuardTests: XCTestCase {
         )
     }
 
+    func testAtTheTwentyTwoHundredCapTheLateNudgeDoesNotCiteALaterUsualFinish() throws {
+        var fixture = WorkloadFixture()
+        fixture.typicalDays(count: 12, endingBefore: "2026-12-01", start: "15:30") // usual finish 21:35
+        fixture.work("2026-12-01", "21:30", "22:05")
+        let assessment = try fixture.evaluate(now: fixture.at("2026-12-01", "22:05"))
+        XCTAssertEqual(assessment.today.lateThresholdMinute, 22 * 60)
+        XCTAssertFalse(assessment.today.isLateThresholdPersonal)
+        XCTAssertEqual(assessment.nudge, .lateEvening(usualFinishMinute: nil, overTypicalMinutes: nil))
+    }
+
     func testLateAdaptationNeverPassesTwentyTwoHundred() throws {
         var fixture = WorkloadFixture()
         fixture.typicalDays(count: 12, endingBefore: "2026-12-01", start: "14:30") // usual finish 20:35
