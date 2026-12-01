@@ -43,6 +43,8 @@ final class ProjectTrackingWiringTests: XCTestCase {
             .filter { $0.metric.countsTowardTokenTotal }
             .reduce(Int64(0)) { $0 + $1.quantity }
         XCTAssertEqual(imported, 32)
+        let counted = try await ledger.hasCountedAgentActivity()
+        XCTAssertFalse(counted, "the adapters count no tasks, tool calls or lines yet")
         let beforeEnabling = try await projectTokens()
         XCTAssertEqual(beforeEnabling, 0)
 

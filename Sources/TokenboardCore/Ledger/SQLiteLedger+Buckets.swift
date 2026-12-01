@@ -96,6 +96,20 @@ extension SQLiteLedger {
         }
     }
 
+    /// Whether an adapter has ever counted a task, tool call or changed line. Request and context counters are
+    /// derived from usage and do not count: until an adapter reports activity, those values are unknown, not zero.
+    public func hasCountedAgentActivity() throws -> Bool {
+        let connection = try requiredConnection()
+        return try connection.queryStrings(
+            """
+            SELECT EXISTS(
+              SELECT 1 FROM agent_activity_buckets
+              WHERE counter IN ('tasks', 'tool_calls', 'lines_added', 'lines_removed') AND quantity > 0
+            );
+            """
+        ) == ["1"]
+    }
+
     public func activitySliceRows(in interval: DateInterval?, calendar: Calendar) async throws -> [ActivitySliceRow] {
         let connection = try requiredConnection()
         let statement: OpaquePointer

@@ -23,6 +23,7 @@ protocol AppLedgerRuntime: Sendable {
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int
     func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot
     func hasProjectDetail() async throws -> Bool
+    func hasCountedAgentActivity() async throws -> Bool
     func deleteProjectDetail() async throws
     func shutdown() async throws
 }
@@ -42,6 +43,8 @@ extension AppLedgerRuntime {
     }
 
     func hasProjectDetail() async throws -> Bool { false }
+
+    func hasCountedAgentActivity() async throws -> Bool { true }
 
     func deleteProjectDetail() async throws {}
 }
@@ -74,6 +77,8 @@ struct AppHistoryQueryResult: Sendable {
     let allTokenToday: UsageHistorySnapshot?
     /// Project tokens for the seven-day snapshot's interval; `nil` when tracking is off or the read failed.
     let projectUsage: ProjectUsageSnapshot?
+    /// Whether any adapter has ever counted agent activity; `nil` when the read failed.
+    let agentActivityCounted: Bool?
 }
 
 enum AppUsageQueryError: Error {
@@ -207,6 +212,8 @@ struct AppPublishedState: Equatable, Sendable {
     var selectedDisplayCurrency: DisplayCurrency
     var historyState: UsageHistoryLoadState
     var projectDetail: ProjectDetailLoadState = .off
+    /// False while no adapter has ever counted a task, tool call or line, so those read as unknown, not zero.
+    var agentActivityCounted = true
     var health: TokenboardHealth
     var isImporting: Bool
 

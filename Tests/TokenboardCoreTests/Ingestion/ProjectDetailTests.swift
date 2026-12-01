@@ -275,6 +275,23 @@ final class ProjectDetailTests: XCTestCase {
 
     // MARK: Reads
 
+    func testAgentActivityCountsOnlyOnceAnAdapterReportsTasksToolsOrLines() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            Self.claude(id: "a1", cwd: "/synthetic/work/alpha", at: "2026-08-05T10:01:00.000Z", input: 100, output: 20),
+        ])
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        let usageOnly = try await fixture.ledger.hasCountedAgentActivity()
+        XCTAssertFalse(usageOnly, "requests and context come from usage and do not count")
+
+        let connection = try SQLiteConnection(url: fixture.database)
+        try connection.execute("INSERT INTO agent_activity_buckets VALUES(1785924000, 'codex', 'gpt-test', 'tool_calls', 2);")
+        try connection.close()
+        let counted = try await fixture.ledger.hasCountedAgentActivity()
+        XCTAssertTrue(counted)
+    }
+
     func testReadsQuarterHoursWithAllScopeAttributionAndScopedDisplayTokens() async throws {
         let fixture = try await Fixture()
         defer { fixture.cleanup() }

@@ -861,10 +861,19 @@ extension AppModel {
                         )
                     }
                 }
+                var agentActivityCounted: Bool?
+                do {
+                    agentActivityCounted = try await ledger.hasCountedAgentActivity()
+                } catch {
+                    Self.projectLogger.error(
+                        "Agent activity coverage read failed: \(String(describing: type(of: error)), privacy: .public)"
+                    )
+                }
                 return .success(AppHistoryQueryResult(
                     snapshots: snapshots,
                     allTokenToday: allTokenToday,
-                    projectUsage: projectUsage
+                    projectUsage: projectUsage,
+                    agentActivityCounted: agentActivityCounted
                 ))
             } catch {
                 return .failure(error)
@@ -884,6 +893,7 @@ extension AppModel {
             next.historyState = .loaded(result.snapshots)
             next.allTokenTodaySnapshot = result.allTokenToday
             next.projectDetail = projectTrackingEnabled && tracksProjects ? .on(result.projectUsage) : next.projectDetail
+            next.agentActivityCounted = result.agentActivityCounted ?? next.agentActivityCounted
         case let .failure(error):
             if let cachedSnapshots {
                 next.historyState = .loaded(cachedSnapshots)

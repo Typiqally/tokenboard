@@ -37,6 +37,38 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertNil(day.emptyMessage)
     }
 
+    func testActivityNeverCountedShowsDashesAndACaptionInsteadOfZeros() throws {
+        var state = try Self.readyState()
+        state.agentActivityCounted = false
+        let day = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+
+        XCTAssertEqual(day.taskTitle, "—")
+        XCTAssertEqual(day.toolCallTitle, "Not counted yet")
+        XCTAssertEqual(day.linesAddedTitle, "—")
+        XCTAssertEqual(day.linesRemovedTitle, "—")
+        XCTAssertEqual(day.activityCaption, "Not counted yet")
+        XCTAssertEqual(day.blockCountTitle, "2", "blocks come from activity slices and are always known")
+        XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
+    }
+
+    func testCountedActivityShowsItsValuesEvenWhenADayIsZero() throws {
+        let state = try Self.readyState()
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 1, now: now, calendar: Self.calendar
+        )))
+
+        XCTAssertNil(today.activityCaption)
+        XCTAssertEqual(today.taskTitle, "46")
+        XCTAssertNil(yesterday.activityCaption)
+        XCTAssertEqual(yesterday.taskTitle, "0", "once activity is counted, a quiet day is a real zero")
+        XCTAssertEqual(yesterday.toolCallTitle, "0 tool calls")
+    }
+
     func testTimelineClipsABlockThatCrossesMidnightToEachDayAndStartsAtMidnightWhenNeeded() throws {
         let state = try Self.readyState()
         let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(

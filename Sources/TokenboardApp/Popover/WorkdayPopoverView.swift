@@ -220,11 +220,15 @@ struct WorkdayPopoverView: View {
         HStack(alignment: .top, spacing: 0) {
             statCell("TASKS", value: Text(day.taskTitle), detail: Text(day.toolCallTitle))
             Divider()
-            statCell(
-                "LINES",
-                value: Text(day.linesAddedTitle).foregroundStyle(Color(nsColor: .systemGreen)),
-                detail: Text("\(Text(day.linesRemovedTitle).foregroundStyle(Color(nsColor: .systemOrange))) removed")
-            )
+            if let caption = day.activityCaption {
+                statCell("LINES", value: Text(day.linesAddedTitle), detail: Text(caption))
+            } else {
+                statCell(
+                    "LINES",
+                    value: Text(day.linesAddedTitle).foregroundStyle(Color(nsColor: .systemGreen)),
+                    detail: Text("\(Text(day.linesRemovedTitle).foregroundStyle(Color(nsColor: .systemOrange))) removed")
+                )
+            }
             Divider()
             statCell("BLOCKS", value: Text(day.blockCountTitle), detail: Text(day.longestBlockTitle))
         }

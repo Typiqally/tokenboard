@@ -125,6 +125,20 @@ final class AppModelTests: XCTestCase {
         await setup.model.shutdown()
     }
 
+    func testHistoryCarriesWhetherAnyAgentActivityWasEverCounted() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        defer { setup.cleanup() }
+        await setup.ledger.setCountedAgentActivity(false)
+
+        await setup.model.start()
+        XCTAssertFalse(setup.model.state.agentActivityCounted)
+
+        await setup.ledger.setCountedAgentActivity(true)
+        await setup.model.queryUsageHistory()
+        XCTAssertTrue(setup.model.state.agentActivityCounted)
+        await setup.model.shutdown()
+    }
+
     func testProjectTrackingCannotChangeAfterShutdown() async throws {
         let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
         defer { setup.cleanup() }
@@ -848,6 +862,10 @@ private actor RuntimeLedger: AppLedgerRuntime {
     private var storedProjectDetail = false
     func storeProjectDetail() { storedProjectDetail = true }
     func isProjectDetailStored() -> Bool { storedProjectDetail }
+
+    private var countedAgentActivity = true
+    func setCountedAgentActivity(_ value: Bool) { countedAgentActivity = value }
+    func hasCountedAgentActivity() -> Bool { countedAgentActivity }
 
     func hasProjectDetail() -> Bool {
         projectEvents.append("ledger.hasProjectDetail")

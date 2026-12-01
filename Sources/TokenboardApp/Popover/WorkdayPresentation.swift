@@ -210,6 +210,9 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let toolCallTitle: String
     let linesAddedTitle: String
     let linesRemovedTitle: String
+    /// Set while no adapter has ever counted agent activity: tasks and lines then show `—` with this caption
+    /// instead of a misleading zero.
+    let activityCaption: String?
     let blockCountTitle: String
     let longestBlockTitle: String
     let projects: WorkdayProjectsPresentation
@@ -377,11 +380,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                     }
                 }
             ),
-            taskTitle: ValueFormatter.exactTokens(activity.tasks),
-            toolCallTitle: activity.toolCalls == 1
+            taskTitle: state.agentActivityCounted ? ValueFormatter.exactTokens(activity.tasks) : "—",
+            toolCallTitle: !state.agentActivityCounted ? Self.activityNotCountedCaption : activity.toolCalls == 1
                 ? "1 tool call" : "\(ValueFormatter.exactTokens(activity.toolCalls)) tool calls",
-            linesAddedTitle: "+\(ValueFormatter.compactTokens(activity.linesAdded))",
-            linesRemovedTitle: "−\(ValueFormatter.compactTokens(activity.linesRemoved))",
+            linesAddedTitle: state.agentActivityCounted ? "+\(ValueFormatter.compactTokens(activity.linesAdded))" : "—",
+            linesRemovedTitle: state.agentActivityCounted ? "−\(ValueFormatter.compactTokens(activity.linesRemoved))" : "—",
+            activityCaption: state.agentActivityCounted ? nil : Self.activityNotCountedCaption,
             blockCountTitle: "\(blockCount)",
             longestBlockTitle: blockCount == 0 ? "no blocks" : "longest \(ValueFormatter.duration(minutes: longest))",
             projects: projectsSection(
@@ -396,6 +400,8 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 : nil
         )
     }
+
+    static let activityNotCountedCaption = "Not counted yet"
 
     // MARK: - Projects
 
