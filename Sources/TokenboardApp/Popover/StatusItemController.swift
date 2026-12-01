@@ -214,6 +214,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             if let message = launchAtLogin.errorMessage {
                 showError(title: "Couldn't change Launch at Login", message: message)
             }
+        case .toggleProjectTracking:
+            let enabled = !model.projectTrackingEnabled
+            Task { await model.setProjectTracking(enabled) }
+        case .deleteProjectDetail:
+            confirmProjectDetailDeletion(model)
         case .toggleDiscord:
             toggleDiscord(model)
         case .retryDiscord:
@@ -255,6 +260,25 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         NSApplication.shared.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task { await model.confirmAndEnableDiscordPresence() }
+    }
+
+    private func confirmProjectDetailDeletion(_ model: AppModel) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = ProjectDetailDeletionPrompt.title
+        alert.informativeText = ProjectDetailDeletionPrompt.message
+        alert.addButton(withTitle: ProjectDetailDeletionPrompt.confirm)
+        alert.buttons.first?.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task {
+            guard await !model.deleteProjectDetail() else { return }
+            showError(
+                title: "Couldn't delete project detail",
+                message: "Try again once Tokenboard has finished importing."
+            )
+        }
     }
 
     private func showError(title: String, message: String) {

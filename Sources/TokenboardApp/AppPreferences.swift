@@ -12,6 +12,8 @@ final class AppPreferences {
         static let historicalImportApproved = "historicalImportApproved"
         static let discordPresenceEnabled = "discordPresenceEnabled"
         static let discordPresenceConsentVersion = "discordPresenceConsentVersion"
+        /// Opt-in per-project detail. The web start page build's `webDashboardEnabled` is deliberately not read.
+        static let projectTrackingEnabled = "projectTrackingEnabled"
         /// Removed features (companions, summary period); their stored choices are purged on launch.
         static let removedKeys = [
             "selectedPeriod",
@@ -77,6 +79,11 @@ final class AppPreferences {
     var discordPresenceEnabled: Bool {
         get { defaults.bool(forKey: Key.discordPresenceEnabled) }
         set { defaults.set(newValue, forKey: Key.discordPresenceEnabled) }
+    }
+
+    var projectTrackingEnabled: Bool {
+        get { defaults.bool(forKey: Key.projectTrackingEnabled) }
+        set { defaults.set(newValue, forKey: Key.projectTrackingEnabled) }
     }
 
     var discordPresenceConsentVersion: Int {

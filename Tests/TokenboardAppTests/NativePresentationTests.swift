@@ -204,7 +204,8 @@ final class NativePresentationTests: XCTestCase {
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders",
-            "Launch at Login", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
+            "Launch at Login", "Track projects", "Delete project detail…",
+            "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
         let menuBar = try XCTUnwrap(menu.item(withTitle: "Menu Bar Shows")?.submenu)
         XCTAssertEqual(menuBar.items.map(\.title), ["Focus Time", "Tokens", "API Equivalent"])
@@ -221,9 +222,34 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertNil(menu.item(withTitle: "Database Recovery…"))
         XCTAssertEqual(menu.item(withTitle: "Quit Tokenboard")?.keyEquivalent, "q")
 
+        XCTAssertEqual(menu.item(withTitle: "Track projects")?.state, .off, "project tracking is opt-in")
+        XCTAssertEqual(menu.item(withTitle: "Delete project detail…")?.isEnabled, true)
+
         let apiValue = try XCTUnwrap(menuBar.item(withTitle: "API Equivalent"))
         _ = (apiValue.target as? NSObject)?.perform(apiValue.action, with: apiValue)
-        XCTAssertEqual(commands, [.menuBarValue(.apiValue)])
+        for title in ["Track projects", "Delete project detail…"] {
+            let item = try XCTUnwrap(menu.item(withTitle: title))
+            _ = (item.target as? NSObject)?.perform(item.action, with: item)
+        }
+        XCTAssertEqual(commands, [.menuBarValue(.apiValue), .toggleProjectTracking, .deleteProjectDetail])
+    }
+
+    func testSettingsMenuChecksTrackProjectsAndLocksItDuringRecovery() async throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        let tracking = SettingsMenuState(
+            copying: SettingsMenuState.make(model: setup.model, launchAtLogin: false),
+            projectTracking: true,
+            isLocked: false
+        )
+        var menu = SettingsMenuBuilder { _ in }.makeMenu(tracking)
+        XCTAssertEqual(menu.item(withTitle: "Track projects")?.state, .on)
+
+        menu = SettingsMenuBuilder { _ in }.makeMenu(SettingsMenuState(copying: tracking, projectTracking: true, isLocked: true))
+        XCTAssertEqual(menu.item(withTitle: "Track projects")?.isEnabled, false)
+        XCTAssertEqual(menu.item(withTitle: "Delete project detail…")?.isEnabled, false)
+        XCTAssertTrue(ProjectDetailDeletionPrompt.message.contains("Token totals, focus, and pricing are kept"))
+        XCTAssertTrue(ProjectDetailDeletionPrompt.message.contains("Recovery backups"))
     }
 
     func testSettingsMenuOffersRecoveryOnlyWhenTheDatabaseNeedsIt() throws {
@@ -248,7 +274,11 @@ final class NativePresentationTests: XCTestCase {
         }
         let setup = try makeModel(calendar: WorkdayPopoverPresentationTests.calendar)
         defer { setup.cleanup() }
-        setup.model.commitState(try WorkdayPopoverPresentationTests.readyState())
+        for (variant, state) in [
+            ("", try WorkdayPopoverPresentationTests.readyState()),
+            ("-projects", try WorkdayPopoverPresentationTests.projectState()),
+        ] {
+        setup.model.commitState(state)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let view = NSHostingView(rootView: WorkdayPopoverView(
                 model: setup.model,
@@ -268,8 +298,9 @@ final class NativePresentationTests: XCTestCase {
             let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: representation)
             let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
-            let name = appearance == .darkAqua ? "popover-dark.png" : "popover-light.png"
+            let name = "popover\(variant)-\(appearance == .darkAqua ? "dark" : "light").png"
             try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
+        }
         }
     }
 
@@ -400,4 +431,26 @@ private final class PresentationBookmarkAccess: SecurityScopedBookmarkAccessing,
     }
     func startAccessing(_ url: URL) -> Bool { true }
     func stopAccessing(_ url: URL) {}
+}
+
+private extension SettingsMenuState {
+    init(copying state: SettingsMenuState, projectTracking: Bool, isLocked: Bool) {
+        self.init(
+            menuBarValue: state.menuBarValue,
+            tokenScope: state.tokenScope,
+            currencies: state.currencies,
+            pricingStatus: state.pricingStatus,
+            unpricedModels: state.unpricedModels,
+            sources: state.sources,
+            canChangeSources: state.canChangeSources,
+            launchAtLogin: state.launchAtLogin,
+            projectTracking: projectTracking,
+            discordEnabled: state.discordEnabled,
+            discordAvailable: state.discordAvailable,
+            discordStatus: state.discordStatus,
+            offersDiscordRetry: state.offersDiscordRetry,
+            needsDatabaseRecovery: state.needsDatabaseRecovery,
+            isLocked: isLocked
+        )
+    }
 }

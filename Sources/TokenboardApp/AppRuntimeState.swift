@@ -21,6 +21,8 @@ protocol AppLedgerRuntime: Sendable {
     func agentActivityBackfillPendingCountsByProvider() async throws -> [Provider: Int]
     @discardableResult
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int
+    func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot
+    func deleteProjectDetail() async throws
     func shutdown() async throws
 }
 
@@ -33,6 +35,12 @@ extension AppLedgerRuntime {
 
     @discardableResult
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int { 0 }
+
+    func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot {
+        ProjectUsageSnapshot(interval: interval, tokenScope: tokenScope, buckets: [], labels: [:])
+    }
+
+    func deleteProjectDetail() async throws {}
 }
 
 protocol AppUsageQuerying: Sendable {
@@ -61,6 +69,8 @@ protocol AppUsageQuerying: Sendable {
 struct AppHistoryQueryResult: Sendable {
     let snapshots: [UsageHistoryRange: UsageHistorySnapshot]
     let allTokenToday: UsageHistorySnapshot?
+    /// Project tokens for the seven-day snapshot's interval; `nil` when tracking is off or the read failed.
+    let projectUsage: ProjectUsageSnapshot?
 }
 
 enum AppUsageQueryError: Error {
@@ -100,6 +110,7 @@ extension AppUsageQuerying {
 }
 
 protocol AppIngestionCoordinating: Sendable {
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) async
     func results() async -> AsyncStream<IngestionBatchResult>
     func startMonitoring(roots: [Provider: URL]) async throws -> IngestionBatchResult
     func refreshAll() async -> IngestionBatchResult
@@ -141,6 +152,10 @@ extension AppDatabaseRecovering {
     }
 }
 
+extension AppIngestionCoordinating {
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) async {}
+}
+
 extension SQLiteLedger: AppLedgerRuntime {}
 extension UsageQueryService: AppUsageQuerying {}
 extension IngestionCoordinator: AppIngestionCoordinating {}
@@ -154,6 +169,13 @@ enum AppLifecycleState: Equatable, Sendable {
     case failed(message: String)
     case shuttingDown
     case stopped
+}
+
+/// Opt-in per-project detail as the popover sees it.
+enum ProjectDetailLoadState: Equatable, Sendable {
+    case off
+    /// On; `nil` until the first read after enabling, or when the last read failed.
+    case on(ProjectUsageSnapshot?)
 }
 
 enum UsageHistoryLoadState: Equatable, Sendable {
@@ -181,6 +203,7 @@ struct AppPublishedState: Equatable, Sendable {
     var menuBarValue: MenuBarValue
     var selectedDisplayCurrency: DisplayCurrency
     var historyState: UsageHistoryLoadState
+    var projectDetail: ProjectDetailLoadState = .off
     var health: TokenboardHealth
     var isImporting: Bool
 

@@ -32,7 +32,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(day.linesRemovedTitle, "−1.09K")
         XCTAssertEqual(day.blockCountTitle, "2", "core splits a block at local midnight, so the 00:00–00:20 tail counts today")
         XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
-        XCTAssertNil(day.projects, "per-project detail is not collected yet, so the section stays hidden")
+        XCTAssertEqual(day.projects, .offer(title: "Show time per project"), "project tracking is opt-in")
+        XCTAssertEqual(day.timeline.blocks.map(\.projectIndex), [nil, nil], "blocks stay neutral without detail")
         XCTAssertNil(day.emptyMessage)
     }
 
@@ -136,6 +137,176 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         state.menuBarValue = .apiValue
         state.presentation = MenuPresentation(summary: Self.summary, displayMetric: .apiValue)
         XCTAssertEqual(StatusItemPresentation.make(state: state, now: now).title, "$98.40")
+    }
+
+    // MARK: - Projects
+
+    private static let alpha = String(repeating: "a", count: 64)
+    private static let beta = String(repeating: "b", count: 64)
+    private static let alphaTwin = String(repeating: "c", count: 64)
+
+    func testProjectsListFocusAndTokensByFocusAndColourBlocksByTheirMajority() throws {
+        let state = try Self.projectState()
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+
+        guard case let .rows(trailing, rows) = today.projects else {
+            return XCTFail("expected project rows, got \(today.projects)")
+        }
+        XCTAssertEqual(trailing, "focus · tokens")
+        XCTAssertEqual(rows.map(\.name), ["alpha", "beta", "Unattributed"])
+        XCTAssertEqual(rows.map(\.id), [Self.alpha, Self.beta, WorkdayProjectRow.unattributedID])
+        XCTAssertEqual(rows.map(\.focusTitle), ["1h 20m", "1h", "20m"], "rows add up to the 2h 40m hero")
+        XCTAssertEqual(rows.map(\.tokenTitle), [
+            ValueFormatter.compactTokens(6_000_000),
+            ValueFormatter.compactTokens(4_000_000),
+            ValueFormatter.compactTokens(412_640_118 - 10_000_000),
+        ])
+        XCTAssertNil(rows[2].projectIndex)
+        XCTAssertEqual(rows[0].accessibilityTitle, "alpha, 1 hour 20 minutes estimated focus, 6,000,000 tokens")
+
+        // The midnight tail has no project detail; the morning block is mostly alpha.
+        XCTAssertEqual(today.timeline.blocks.map(\.projectIndex), [nil, rows[0].projectIndex])
+        XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00 · 2h 20m · alpha")
+        XCTAssertNotEqual(rows[0].projectIndex, rows[1].projectIndex)
+    }
+
+    func testAProjectKeepsItsColourOnADayWhereItRanksLower() throws {
+        let state = try Self.projectState()
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        let sunday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 2, now: now, calendar: Self.calendar
+        )))
+        guard case let .rows(_, todayRows) = today.projects, case let .rows(_, sundayRows) = sunday.projects else {
+            return XCTFail("expected rows on both days")
+        }
+
+        XCTAssertEqual(todayRows.first?.name, "alpha")
+        XCTAssertEqual(sundayRows.first?.name, "beta", "beta leads on Sunday")
+        XCTAssertEqual(
+            sundayRows.first { $0.id == Self.alpha }?.projectIndex,
+            todayRows.first { $0.id == Self.alpha }?.projectIndex
+        )
+        XCTAssertEqual(
+            sundayRows.first { $0.id == Self.beta }?.projectIndex,
+            todayRows.first { $0.id == Self.beta }?.projectIndex
+        )
+    }
+
+    func testColourSlotsDependOnIdsOnlyAndResolveCollisions() throws {
+        let slots = WorkdayPopoverPresentation.self
+        XCTAssertEqual(WorkdayProjectPalette.colors.count, slots.projectColorSlotCount)
+        let alone = slots.projectColorSlots(for: [Self.alpha], slotCount: 6)
+        XCTAssertEqual(
+            slots.projectColorSlots(for: [Self.alpha, Self.beta], slotCount: 6),
+            slots.projectColorSlots(for: [Self.beta, Self.alpha], slotCount: 6)
+        )
+        // Find another id that prefers alpha's slot: both must still get distinct slots.
+        let preferred = try XCTUnwrap(alone[Self.alpha])
+        let rival = try XCTUnwrap((0..<1_000).lazy.map { String(format: "%064x", $0) }.first {
+            $0 != Self.alpha && slots.projectColorSlots(for: [$0], slotCount: 6)[$0] == preferred
+        })
+        let shared = slots.projectColorSlots(for: [Self.alpha, rival], slotCount: 6)
+        XCTAssertNotEqual(shared[Self.alpha], shared[rival])
+        XCTAssertEqual(Set(slots.projectColorSlots(for: (0..<6).map { String(format: "%064x", $0) }, slotCount: 6).values).count, 6)
+    }
+
+    func testTwoFoldersWithTheSameNameStayTwoRows() throws {
+        var state = try Self.projectState()
+        guard case let .on(usage?) = state.projectDetail else { return XCTFail("fixture has detail") }
+        state.projectDetail = .on(ProjectUsageSnapshot(
+            interval: usage.interval,
+            tokenScope: usage.tokenScope,
+            buckets: usage.buckets + [ProjectTokenBucket(
+                bucketStart: Int64(Self.date("2026-12-01T12:00:00Z").timeIntervalSince1970),
+                projectID: Self.alphaTwin, attributionTokens: 5, scopedTokens: 5
+            )],
+            labels: usage.labels.merging([Self.alphaTwin: "alpha"]) { first, _ in first }
+        ))
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        guard case let .rows(_, rows) = today.projects else { return XCTFail("expected rows") }
+        XCTAssertEqual(rows.filter { $0.name == "alpha" }.map(\.id), [Self.alpha, Self.alphaTwin])
+    }
+
+    func testTrackingWithoutDetailForTheDayOrBeforeTheFirstReadStaysQuiet() throws {
+        var state = try Self.projectState()
+        let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 1, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(yesterday.projects, .empty(message: "No project detail for this day."))
+        XCTAssertEqual(yesterday.timeline.blocks.map(\.projectIndex), [nil])
+
+        state.isImporting = true
+        let collecting = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 1, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(collecting.projects, .empty(message: "Collecting project detail…"))
+
+        let emptyDay = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 6, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(emptyDay.projects, .hidden, "a day without work has nothing to split")
+
+        state.projectDetail = .on(nil)
+        let loading = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(loading.projects, .hidden)
+        XCTAssertEqual(loading.timeline.blocks.map(\.projectIndex), [nil, nil])
+    }
+
+    func testProjectTokensFollowTheScopeButFocusDoesNot() throws {
+        var state = try Self.projectState(scope: .output)
+        state.selectedTokenScope = .output
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        guard case let .rows(trailing, rows) = today.projects else { return XCTFail("expected rows") }
+        XCTAssertEqual(trailing, "focus · output tokens")
+        XCTAssertEqual(rows.prefix(2).map(\.focusTitle), ["1h 20m", "1h"])
+        XCTAssertEqual(rows.prefix(2).map(\.tokenTitle), ["600", "400"].map { ValueFormatter.compactTokens(Int64($0)!) })
+
+        // Detail read for another scope is not mixed into this one.
+        state.selectedTokenScope = .input
+        let mismatched = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(mismatched.projects, .hidden)
+    }
+
+    /// Today's 08:40–11:00 block (07:40–10:00Z): alpha leads every quarter to 08:45Z, beta from 09:00Z. Sunday's
+    /// 20:00–21:15 block (19:00–20:15Z): beta leads 19:00–19:45Z, alpha 20:00–20:15Z. No detail on Monday.
+    static func projectState(scope: UsageTokenScope = .all) throws -> AppPublishedState {
+        var state = try readyState()
+        var buckets: [ProjectTokenBucket] = []
+        func add(_ start: String, quarters: Int, project: String, tokens: Int64) {
+            let first = Int64(date(start).timeIntervalSince1970)
+            for quarter in 0..<quarters {
+                buckets.append(ProjectTokenBucket(
+                    bucketStart: first + Int64(quarter) * 900,
+                    projectID: project,
+                    attributionTokens: tokens,
+                    scopedTokens: scope == .all ? tokens : tokens / 10_000
+                ))
+            }
+        }
+        add("2026-12-01T07:30:00Z", quarters: 6, project: alpha, tokens: 1_000_000)
+        add("2026-12-01T09:00:00Z", quarters: 4, project: beta, tokens: 1_000_000)
+        add("2026-11-29T19:00:00Z", quarters: 4, project: beta, tokens: 1_000_000)
+        add("2026-11-29T20:00:00Z", quarters: 2, project: alpha, tokens: 1_000_000)
+        let week = try XCTUnwrap(state.historyState.snapshots?[.sevenDays])
+        state.projectDetail = .on(ProjectUsageSnapshot(
+            interval: week.currentInterval,
+            tokenScope: scope,
+            buckets: buckets,
+            labels: [alpha: "alpha", beta: "beta"]
+        ))
+        return state
     }
 
     func testMenuBarGlyphIsAnEighteenPointTemplate() {

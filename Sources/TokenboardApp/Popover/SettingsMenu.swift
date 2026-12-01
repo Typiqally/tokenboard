@@ -25,6 +25,7 @@ struct SettingsMenuState: Equatable {
     let sources: [SourceOption]
     let canChangeSources: Bool
     let launchAtLogin: Bool
+    let projectTracking: Bool
     let discordEnabled: Bool
     let discordAvailable: Bool
     let discordStatus: String?
@@ -70,6 +71,7 @@ struct SettingsMenuState: Equatable {
             },
             canChangeSources: !locked && !model.isSourceMutationInProgress,
             launchAtLogin: launchAtLogin,
+            projectTracking: model.projectTrackingEnabled,
             discordEnabled: model.discordPresenceEnabled,
             discordAvailable: model.discordPresence.isConfigured,
             discordStatus: model.discordPresenceEnabled ? discordStatus.title : nil,
@@ -103,6 +105,8 @@ enum SettingsMenuCommand: Equatable {
     case revokeSource(Provider)
     case revealLocalData
     case toggleLaunchAtLogin
+    case toggleProjectTracking
+    case deleteProjectDetail
     case toggleDiscord
     case retryDiscord
     case openDatabaseRecovery
@@ -171,6 +175,13 @@ final class SettingsMenuBuilder: NSObject {
         menu.addItem(.separator())
 
         menu.addItem(item("Launch at Login", .toggleLaunchAtLogin, checked: state.launchAtLogin))
+        menu.addItem(item(
+            "Track projects",
+            .toggleProjectTracking,
+            checked: state.projectTracking,
+            enabled: !state.isLocked
+        ))
+        menu.addItem(item("Delete project detail…", .deleteProjectDetail, enabled: !state.isLocked))
         let discord = item(
             "Share Activity on Discord",
             .toggleDiscord,
@@ -242,4 +253,16 @@ private final class CommandBox: NSObject {
     init(_ command: SettingsMenuCommand) {
         self.command = command
     }
+}
+
+/// The confirmation shown before project detail is deleted.
+enum ProjectDetailDeletionPrompt {
+    static let title = "Delete project detail?"
+    static let message = """
+    This turns off Track projects and removes every project name and per-project token count from \
+    Tokenboard's ledger. Token totals, focus, and pricing are kept.
+
+    Recovery backups made while project detail existed keep it until they are replaced by newer ones.
+    """
+    static let confirm = "Delete"
 }

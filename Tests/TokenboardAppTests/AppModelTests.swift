@@ -27,6 +27,88 @@ final class AppModelTests: XCTestCase {
         await setup.model.shutdown()
     }
 
+    // MARK: Project tracking
+
+    func testProjectTrackingIsOffUntilEnabledAndStartupTellsTheScannerFirst() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        defer { setup.cleanup() }
+
+        await setup.model.start()
+
+        XCTAssertFalse(setup.model.projectTrackingEnabled)
+        XCTAssertEqual(setup.model.state.projectDetail, .off)
+        XCTAssertEqual(setup.projectEvents.snapshot, ["coordinator.projectDetail.false", "coordinator.start"])
+        await setup.model.shutdown()
+    }
+
+    func testEnablingProjectTrackingPersistsBackfillsWithAFullInventoryAndReadsProjects() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        defer { setup.cleanup() }
+        await setup.model.start()
+
+        await setup.model.setProjectTracking(true)
+
+        XCTAssertTrue(setup.preferences.projectTrackingEnabled)
+        XCTAssertTrue(setup.model.projectTrackingEnabled)
+        XCTAssertEqual(setup.projectEvents.snapshot, [
+            "coordinator.projectDetail.false", "coordinator.start",
+            "coordinator.projectDetail.true", "coordinator.refresh", "ledger.projectUsage.all",
+        ])
+        guard case let .on(usage?) = setup.model.state.projectDetail else {
+            return XCTFail("project detail was not read: \(setup.model.state.projectDetail)")
+        }
+        XCTAssertEqual(usage.labels.values.sorted(), ["alpha"])
+        await setup.model.shutdown()
+    }
+
+    func testARelaunchWithTrackingOnResumesCollectionBeforeTheFirstScan() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        defer { setup.cleanup() }
+
+        await setup.model.start()
+
+        XCTAssertEqual(Array(setup.projectEvents.snapshot.prefix(2)), ["coordinator.projectDetail.true", "coordinator.start"])
+        XCTAssertTrue(setup.projectEvents.snapshot.contains("ledger.projectUsage.all"))
+        await setup.model.shutdown()
+    }
+
+    func testTurningTrackingOffKeepsDetailAndDeleteStopsCollectionBeforeDeleting() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        defer { setup.cleanup() }
+        await setup.model.start()
+
+        await setup.model.setProjectTracking(false)
+        XCTAssertFalse(setup.preferences.projectTrackingEnabled)
+        XCTAssertEqual(setup.model.state.projectDetail, .off)
+        XCTAssertFalse(setup.projectEvents.snapshot.contains("ledger.deleteProjectDetail"))
+
+        await setup.model.setProjectTracking(true)
+        let deleted = await setup.model.deleteProjectDetail()
+
+        XCTAssertTrue(deleted)
+        XCTAssertFalse(setup.preferences.projectTrackingEnabled)
+        XCTAssertFalse(setup.model.projectTrackingEnabled)
+        XCTAssertEqual(setup.model.state.projectDetail, .off)
+        XCTAssertEqual(Array(setup.projectEvents.snapshot.suffix(2)), [
+            "coordinator.projectDetail.false", "ledger.deleteProjectDetail",
+        ])
+        await setup.model.shutdown()
+    }
+
+    func testProjectTrackingCannotChangeAfterShutdown() async throws {
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.shutdown()
+
+        await setup.model.setProjectTracking(true)
+        let deleted = await setup.model.deleteProjectDetail()
+
+        XCTAssertFalse(setup.preferences.projectTrackingEnabled)
+        XCTAssertFalse(deleted)
+        XCTAssertFalse(setup.projectEvents.snapshot.contains("ledger.deleteProjectDetail"))
+    }
+
     func testFailedScopeChangeShowsFailureAndCanRetryWithoutOldTotals() async throws {
         let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
         defer { setup.cleanup() }
@@ -538,6 +620,7 @@ final class AppModelTests: XCTestCase {
         companionSeed: UInt64? = nil,
         historyRefreshClock: any IngestionClock = ContinuousIngestionClock(),
         discordArtworkKeys: Set<String> = [],
+        projectTracking: Bool = false,
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_775_000_000) }
     ) throws -> ModelSetup {
         let suiteName = "AppModelTests.\(UUID().uuidString)"
@@ -549,7 +632,9 @@ final class AppModelTests: XCTestCase {
         preferences.historicalImportApproved = approved
         preferences.discordPresenceEnabled = discordEnabled
         preferences.discordPresenceConsentVersion = discordConsentVersion
+        preferences.projectTrackingEnabled = projectTracking
         let recorder = OrderedRecorder()
+        let projectEvents = OrderedRecorder()
         let access = RuntimeBookmarkAccess(recorder: recorder)
         for provider in grantedProviders {
             let marker = provider == .claudeCode ? Data([1]) : Data([2])
@@ -559,8 +644,8 @@ final class AppModelTests: XCTestCase {
                 isDirectory: true
             )
         }
-        let ledger = RuntimeLedger(recorder: recorder, appliedCatalog: existingCatalogData)
-        let coordinator = RuntimeCoordinator(recorder: recorder)
+        let ledger = RuntimeLedger(recorder: recorder, appliedCatalog: existingCatalogData, projectEvents: projectEvents)
+        let coordinator = RuntimeCoordinator(recorder: recorder, projectEvents: projectEvents)
         let query = RuntimeQuery(recorder: recorder)
         let discordClient = ModelDiscordPresenceClient()
         let discordPresence = DiscordPresenceCoordinator(
@@ -595,6 +680,7 @@ final class AppModelTests: XCTestCase {
             discordClient: discordClient,
             access: access,
             recorder: recorder,
+            projectEvents: projectEvents,
             defaults: defaults,
             suiteName: suiteName,
             cleanup: { defaults.removePersistentDomain(forName: suiteName) }
@@ -663,6 +749,8 @@ private struct ModelSetup {
     let discordClient: ModelDiscordPresenceClient
     let access: RuntimeBookmarkAccess
     let recorder: OrderedRecorder
+    /// Project-tracking calls and the scans around them, kept apart so startup-order assertions stay exact.
+    let projectEvents: OrderedRecorder
     let defaults: UserDefaults
     let suiteName: String
     let cleanup: () -> Void
@@ -701,12 +789,34 @@ private final class OrderedRecorder: @unchecked Sendable {
 }
 
 private actor RuntimeLedger: AppLedgerRuntime {
+    static let projectID = String(repeating: "a", count: 64)
     let recorder: OrderedRecorder
+    let projectEvents: OrderedRecorder
     private var appliedCatalog: Data?
 
-    init(recorder: OrderedRecorder, appliedCatalog: Data? = nil) {
+    init(recorder: OrderedRecorder, appliedCatalog: Data? = nil, projectEvents: OrderedRecorder = OrderedRecorder()) {
         self.recorder = recorder
         self.appliedCatalog = appliedCatalog
+        self.projectEvents = projectEvents
+    }
+
+    func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) -> ProjectUsageSnapshot {
+        projectEvents.append("ledger.projectUsage.\(tokenScope.rawValue)")
+        return ProjectUsageSnapshot(
+            interval: interval,
+            tokenScope: tokenScope,
+            buckets: [ProjectTokenBucket(
+                bucketStart: Int64(interval.start.timeIntervalSince1970) / 900 * 900,
+                projectID: Self.projectID,
+                attributionTokens: 40,
+                scopedTokens: 40
+            )],
+            labels: [Self.projectID: "alpha"]
+        )
+    }
+
+    func deleteProjectDetail() {
+        projectEvents.append("ledger.deleteProjectDetail")
     }
 
     func migrate() { recorder.append("ledger.migrate") }
@@ -847,13 +957,23 @@ private actor RuntimeCoordinator: AppIngestionCoordinating {
     private var backfillContinuation: CheckedContinuation<Void, Never>?
     private var backfillStartWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(recorder: OrderedRecorder) { self.recorder = recorder }
+    let projectEvents: OrderedRecorder
+
+    init(recorder: OrderedRecorder, projectEvents: OrderedRecorder = OrderedRecorder()) {
+        self.recorder = recorder
+        self.projectEvents = projectEvents
+    }
+
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) {
+        projectEvents.append("coordinator.projectDetail.\(enabled)")
+    }
 
     func results() -> AsyncStream<IngestionBatchResult> {
         AsyncStream { _ in }
     }
 
     func start(roots: [Provider: URL]) -> IngestionBatchResult {
+        projectEvents.append("coordinator.start")
         startCount += 1
         runID += 1
         sequence = 0
@@ -865,6 +985,7 @@ private actor RuntimeCoordinator: AppIngestionCoordinating {
         start(roots: roots)
     }
     func refreshAll() -> IngestionBatchResult {
+        projectEvents.append("coordinator.refresh")
         refreshCount += 1
         recorder.append("coordinator.refresh")
         return result()

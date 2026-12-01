@@ -10,6 +10,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var state: AppPublishedState
     @Published private(set) var settingsState: AppSettingsState
     @Published private(set) var discordPresenceEnabled: Bool
+    @Published private(set) var projectTrackingEnabled: Bool
     @Published private(set) var isBackfillingWorkPatternHistory = false
 
     var onOpenDatabaseRecovery: (() -> Void)?
@@ -165,6 +166,7 @@ final class AppModel: ObservableObject {
             client: DiscordIPCClient()
         )
         discordPresenceEnabled = preferences.discordPresenceEnabled
+        projectTrackingEnabled = preferences.projectTrackingEnabled
         state = .initial(
             menuBarValue: preferences.menuBarValue,
             displayCurrency: preferences.selectedDisplayCurrency,
@@ -172,6 +174,7 @@ final class AppModel: ObservableObject {
             historicalImportApproved: preferences.historicalImportApproved
         )
         settingsState = .initial
+        state.projectDetail = preferences.projectTrackingEnabled ? .on(nil) : .off
     }
 
     func hasActiveGrant(for provider: Provider) -> Bool {
@@ -330,6 +333,53 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Opts in to or out of per-project detail.
+    ///
+    /// Turning it on runs a full inventory pass once any import in flight has finished, which backfills every
+    /// surviving, already-granted log from where its replay stopped; usage totals are never recounted. Turning it
+    /// off stops collection after the replay in flight and keeps what was collected.
+    func setProjectTracking(_ enabled: Bool) async {
+        guard canChangeProjectTracking, enabled != projectTrackingEnabled else { return }
+        preferences.projectTrackingEnabled = enabled
+        projectTrackingEnabled = enabled
+        var next = state
+        next.projectDetail = enabled ? .on(nil) : .off
+        commitState(next)
+        await coordinator.setProjectDetailCollectionEnabled(enabled)
+        guard enabled else { return }
+        if let activity { await activity.task.value }
+        await refresh()
+        if projectTrackingEnabled, state.projectDetail == .on(nil) {
+            await queryUsageHistory()
+        }
+    }
+
+    /// Turns tracking off, waits until no replay can write, then deletes every project label and bucket. Token
+    /// totals, focus and pricing are untouched.
+    func deleteProjectDetail() async -> Bool {
+        guard canChangeProjectTracking else { return false }
+        preferences.projectTrackingEnabled = false
+        projectTrackingEnabled = false
+        var next = state
+        next.projectDetail = .off
+        commitState(next)
+        await coordinator.setProjectDetailCollectionEnabled(false)
+        do {
+            try await ledger.deleteProjectDetail()
+            return true
+        } catch {
+            publishWarning(.applicationFailure, message: "Project detail could not be deleted: \(Self.errorDescription(error))")
+            return false
+        }
+    }
+
+    private var canChangeProjectTracking: Bool {
+        !isDatabaseRestoreInProgress
+            && !isDatabaseRecoveryActionLocked
+            && state.lifecycle != .shuttingDown
+            && state.lifecycle != .stopped
+    }
+
     func discordBecameUnavailable() async {
         await discordPresence.discordBecameUnavailable()
     }
@@ -483,6 +533,7 @@ final class AppModel: ObservableObject {
         next.lifecycle = .stopped
         next.presentation = nil
         next.historyState = .idle
+        next.projectDetail = projectTrackingEnabled ? .on(nil) : .off
         next.allTokenTodaySnapshot = nil
         next.grantedProviders = []
         next.sourceFileCounts = [:]

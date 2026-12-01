@@ -99,6 +99,9 @@ extension AppModel {
             let result: IngestionBatchResult
             switch coordinatorStatus {
             case .inactive:
+                // Set before the first inventory so a resumed backfill starts with it.
+                await coordinator.setProjectDetailCollectionEnabled(preferences.projectTrackingEnabled)
+                guard readyGeneration == generation, accepts(generation) else { return }
                 prepareForCoordinatorStart()
                 beginCoordinatorInventoryRequest()
                 do {
@@ -829,8 +832,10 @@ extension AppModel {
         }
 
         let queryService = self.queryService
+        let ledger = self.ledger
         let requestedAt = now()
         let calendar = self.calendar
+        let tracksProjects = projectTrackingEnabled
         let task = Task<Result<AppHistoryQueryResult, Error>, Never> {
             do {
                 let snapshots = try await queryService.history(
@@ -844,7 +849,17 @@ extension AppModel {
                     range: .today, now: requestedAt, calendar: calendar,
                     provider: nil, tokenScope: .all
                 )
-                return .success(AppHistoryQueryResult(snapshots: snapshots, allTokenToday: allTokenToday))
+                // Read with the same instant and calendar as the blocks it is split against. A failed read only
+                // hides the project split; it never fails the day.
+                var projectUsage: ProjectUsageSnapshot?
+                if tracksProjects, let week = snapshots[.sevenDays] {
+                    projectUsage = try? await ledger.projectUsage(in: week.currentInterval, tokenScope: tokenScope)
+                }
+                return .success(AppHistoryQueryResult(
+                    snapshots: snapshots,
+                    allTokenToday: allTokenToday,
+                    projectUsage: projectUsage
+                ))
             } catch {
                 return .failure(error)
             }
@@ -862,6 +877,7 @@ extension AppModel {
         case let .success(result):
             next.historyState = .loaded(result.snapshots)
             next.allTokenTodaySnapshot = result.allTokenToday
+            next.projectDetail = projectTrackingEnabled && tracksProjects ? .on(result.projectUsage) : next.projectDetail
         case let .failure(error):
             if let cachedSnapshots {
                 next.historyState = .loaded(cachedSnapshots)

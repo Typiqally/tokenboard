@@ -162,13 +162,29 @@ struct WorkdayTimeline: Equatable, Sendable {
     let accessibilityTitle: String
 }
 
+/// One row of the Projects section. Rows are keyed by project id: two folders with the same name are two rows.
 struct WorkdayProjectRow: Equatable, Sendable, Identifiable {
-    let name: String
-    let focusMinutes: Int
-    let taskCount: Int64
-    let projectIndex: Int
+    static let unattributedID = "unattributed"
 
-    var id: String { name }
+    let id: String
+    let name: String
+    let focusTitle: String
+    let tokenTitle: String
+    /// Colour slot; `nil` for the neutral unattributed row.
+    let projectIndex: Int?
+    let accessibilityTitle: String
+}
+
+/// The Projects section. Tokens stand in for tasks: the adapters do not count tasks yet, so a per-project task
+/// count would be a misleading zero.
+enum WorkdayProjectsPresentation: Equatable, Sendable {
+    /// Nothing to show: the day is empty, or detail is still loading.
+    case hidden
+    /// Tracking is off: one quiet row offering to turn it on.
+    case offer(title: String)
+    /// Tracking is on but this day has no project detail.
+    case empty(message: String)
+    case rows(trailingTitle: String, rows: [WorkdayProjectRow])
 }
 
 struct WorkdayStripDay: Equatable, Sendable, Identifiable {
@@ -196,7 +212,7 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let linesRemovedTitle: String
     let blockCountTitle: String
     let longestBlockTitle: String
-    let projects: [WorkdayProjectRow]?
+    let projects: WorkdayProjectsPresentation
     let emptyMessage: String?
 }
 
@@ -332,6 +348,8 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let blocks = dayBlocks(snapshot: snapshot, dayStart: dayStart, dayEnd: dayEnd)
         let longest = workDay?.longestFocusSessionMinutes ?? blocks.map(\.minuteCount).max() ?? 0
         let blockCount = workDay?.focusSessionCount ?? blocks.count
+        let isEmptyDay = tokens == 0 && focusMinutes == 0
+        let projectSplit = projectSplit(state: state, blocks: blocks, day: DateInterval(start: dayStart, end: dayEnd))
 
         return WorkdayDayPresentation(
             focusTitle: focusTitle,
@@ -347,7 +365,17 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 dayStart: dayStart,
                 dayEnd: dayEnd,
                 now: dayOffset == 0 ? now : nil,
-                calendar: calendar
+                calendar: calendar,
+                projects: projectSplit.map { split in
+                    split.split.blockProjectIDs.map { id in
+                        id.map { id in
+                            BlockProject(
+                                index: split.slots[id],
+                                label: split.split.projects.first { $0.id == id }?.label ?? ProjectDaySplit.unknownLabel
+                            )
+                        }
+                    }
+                }
             ),
             taskTitle: ValueFormatter.exactTokens(activity.tasks),
             toolCallTitle: activity.toolCalls == 1
@@ -356,11 +384,134 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             linesRemovedTitle: "−\(ValueFormatter.compactTokens(activity.linesRemoved))",
             blockCountTitle: "\(blockCount)",
             longestBlockTitle: blockCount == 0 ? "no blocks" : "longest \(ValueFormatter.duration(minutes: longest))",
-            projects: nil,
-            emptyMessage: tokens == 0 && focusMinutes == 0
+            projects: projectsSection(
+                state: state,
+                split: projectSplit,
+                dayTokens: tokens,
+                scopeLabel: scopeLabel,
+                isEmptyDay: isEmptyDay
+            ),
+            emptyMessage: isEmptyDay
                 ? (dayOffset == 0 ? "No AI work recorded yet today." : "No AI work recorded on this day.")
                 : nil
         )
+    }
+
+    // MARK: - Projects
+
+    static let projectColorSlotCount = 6
+
+    struct BlockProject: Equatable {
+        let index: Int?
+        let label: String
+    }
+
+    private struct DayProjects {
+        let split: ProjectDaySplit
+        let slots: [String: Int]
+    }
+
+    /// The day's project split, when tracking is on and detail for the selected token scope has been read.
+    private static func projectSplit(
+        state: AppPublishedState,
+        blocks: [WorkPatternFocusBlock],
+        day: DateInterval
+    ) -> DayProjects? {
+        guard case let .on(usage?) = state.projectDetail, usage.tokenScope == state.selectedTokenScope else {
+            return nil
+        }
+        let split = ProjectDaySplit.make(blocks: blocks, usage: usage, day: day)
+        return DayProjects(
+            split: split,
+            slots: projectColorSlots(for: split.projects.map(\.id), slotCount: projectColorSlotCount)
+        )
+    }
+
+    private static func projectsSection(
+        state: AppPublishedState,
+        split: DayProjects?,
+        dayTokens: Int64,
+        scopeLabel: String,
+        isEmptyDay: Bool
+    ) -> WorkdayProjectsPresentation {
+        guard case .on = state.projectDetail else { return .offer(title: "Show time per project") }
+        guard !isEmptyDay, let split else { return .hidden }
+        guard !split.split.isEmpty else {
+            return .empty(message: state.isImporting
+                ? "Collecting project detail…"
+                : "No project detail for this day.")
+        }
+        var rows = split.split.projects.map { project in
+            row(
+                id: project.id,
+                name: project.label,
+                focusMinutes: project.focusMinutes,
+                tokens: project.tokens,
+                scopeLabel: scopeLabel,
+                index: split.slots[project.id]
+            )
+        }
+        let attributedTokens = split.split.projects.reduce(Int64(0)) { total, project in
+            let (sum, overflow) = total.addingReportingOverflow(project.tokens)
+            return overflow ? .max : sum
+        }
+        let remainingTokens = max(0, dayTokens - attributedTokens)
+        if split.split.unattributedFocusMinutes > 0 || remainingTokens > 0 {
+            rows.append(row(
+                id: WorkdayProjectRow.unattributedID,
+                name: "Unattributed",
+                focusMinutes: split.split.unattributedFocusMinutes,
+                tokens: remainingTokens,
+                scopeLabel: scopeLabel,
+                index: nil
+            ))
+        }
+        return .rows(trailingTitle: "focus · \(scopeLabel)", rows: rows)
+    }
+
+    private static func row(
+        id: String,
+        name: String,
+        focusMinutes: Int,
+        tokens: Int64,
+        scopeLabel: String,
+        index: Int?
+    ) -> WorkdayProjectRow {
+        WorkdayProjectRow(
+            id: id,
+            name: name,
+            focusTitle: ValueFormatter.duration(minutes: focusMinutes),
+            tokenTitle: ValueFormatter.compactTokens(tokens),
+            projectIndex: index,
+            accessibilityTitle: "\(name), \(spokenDuration(focusMinutes)) estimated focus, "
+                + "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)"
+        )
+    }
+
+    /// A colour slot per project that depends only on the project's id, so a project keeps its colour from day to
+    /// day whatever its rank. Each id prefers the slot its stable hash picks; when two of the day's projects
+    /// prefer the same slot, the larger id moves to the next free one. Ids are visited in id order, never rank.
+    static func projectColorSlots(for ids: [String], slotCount: Int) -> [String: Int] {
+        guard slotCount > 0 else { return [:] }
+        var taken: Set<Int> = []
+        var slots: [String: Int] = [:]
+        for id in Set(ids).sorted() {
+            let preferred = Int(stableHash(id) % UInt64(slotCount))
+            var slot = preferred
+            if taken.count < slotCount {
+                while taken.contains(slot) { slot = (slot + 1) % slotCount }
+            }
+            taken.insert(slot)
+            slots[id] = slot
+        }
+        return slots
+    }
+
+    /// FNV-1a over UTF-8: unlike `hashValue`, the same in every process.
+    private static func stableHash(_ value: String) -> UInt64 {
+        value.utf8.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { hash, byte in
+            (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3
+        }
     }
 
     /// Focus blocks that overlap the local day, clipped to it. A block running past midnight appears on both days.
@@ -382,12 +533,14 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         }
     }
 
+    /// - Parameter projects: the majority project of each block, when per-project detail is known.
     static func timeline(
         blocks: [WorkPatternFocusBlock],
         dayStart: Date,
         dayEnd: Date,
         now: Date?,
-        calendar: Calendar
+        calendar: Calendar,
+        projects: [BlockProject?]? = nil
     ) -> WorkdayTimeline {
         let defaultStart = calendar.date(
             byAdding: .hour,
@@ -412,12 +565,15 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         clock.timeZone = calendar.timeZone
         clock.locale = Locale(identifier: "en_GB")
         clock.dateFormat = "HH:mm"
-        let timelineBlocks = blocks.map { block in
-            WorkdayTimelineBlock(
+        let timelineBlocks = blocks.enumerated().map { offset, block in
+            let project = projects.flatMap { offset < $0.count ? $0[offset] : nil }
+            let span = "\(clock.string(from: block.start))–\(clock.string(from: block.end))"
+                + " · \(ValueFormatter.duration(minutes: block.minuteCount))"
+            return WorkdayTimelineBlock(
                 startFraction: fraction(block.start),
                 endFraction: fraction(block.end),
-                title: "\(clock.string(from: block.start))–\(clock.string(from: block.end)) · \(ValueFormatter.duration(minutes: block.minuteCount))",
-                projectIndex: nil
+                title: project.map { "\(span) · \($0.label)" } ?? span,
+                projectIndex: project?.index
             )
         }
         let nowFraction = now.flatMap { now in

@@ -14,7 +14,8 @@ enum WorkdayPopoverMetrics {
     static let weekBarHeight: CGFloat = 44
 }
 
-/// Project colours: muted, distinguishable on both appearances, never decorative.
+/// Project colours: muted, distinguishable on both appearances, never decorative. One colour per slot of
+/// `WorkdayPopoverPresentation.projectColorSlotCount`.
 enum WorkdayProjectPalette {
     static let colors: [Color] = [
         Color(nsColor: .systemBlue),
@@ -174,11 +175,7 @@ struct WorkdayPopoverView: View {
             Divider()
             stats(day)
             Divider()
-            if let projects = day.projects, !projects.isEmpty {
-                projectList(projects)
-                    .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                    .padding(.top, 12)
-            }
+            projectsSection(day.projects)
             weekStrip(week)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.top, 12)
@@ -254,25 +251,62 @@ struct WorkdayPopoverView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func projectList(_ projects: [WorkdayProjectRow]) -> some View {
+    @ViewBuilder
+    private func projectsSection(_ projects: WorkdayProjectsPresentation) -> some View {
+        switch projects {
+        case .hidden:
+            EmptyView()
+        case let .offer(title):
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Enable") { Task { await model.setProjectTracking(true) } }
+                    .controlSize(.small)
+                    .help("Collect project names and per-project tokens from your granted logs on this Mac")
+            }
+            .padding(.horizontal, WorkdayPopoverMetrics.inset)
+            .padding(.top, 12)
+        case let .empty(message):
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("PROJECTS", trailing: "")
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, WorkdayPopoverMetrics.inset)
+            .padding(.top, 12)
+        case let .rows(trailingTitle, rows):
+            projectList(rows, trailingTitle: trailingTitle)
+                .padding(.horizontal, WorkdayPopoverMetrics.inset)
+                .padding(.top, 12)
+        }
+    }
+
+    private func projectList(_ projects: [WorkdayProjectRow], trailingTitle: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("PROJECTS", trailing: "focus · tasks")
+            sectionTitle("PROJECTS", trailing: trailingTitle)
             ForEach(projects) { project in
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(WorkdayProjectPalette.color(project.projectIndex))
                         .frame(width: 8, height: 8)
-                    Text(project.name).lineLimit(1)
+                    Text(project.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(project.projectIndex == nil ? .secondary : .primary)
                     Spacer()
-                    Text(ValueFormatter.duration(minutes: project.focusMinutes))
+                    Text(project.focusTitle)
                         .foregroundStyle(.secondary)
-                    Text("\(project.taskCount) tasks")
+                    Text(project.tokenTitle)
                         .foregroundStyle(.secondary)
                         .frame(minWidth: 56, alignment: .trailing)
                 }
                 .font(.system(size: 13))
                 .monospacedDigit()
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(project.accessibilityTitle)
             }
         }
     }
