@@ -9,7 +9,6 @@ Use macOS 14 or newer with Apple's Swift 6 toolchain. No package install is requ
 ```zsh
 swift test
 Scripts/benchmark-import.sh
-Scripts/verify-asset-rights.sh development
 Scripts/test-tooling-contracts.sh
 TOKENBOARD_DISCORD_APPLICATION_ID=<public-app-id> Scripts/build-app.sh release universal
 Scripts/verify-entitlements.sh .build/release/Tokenboard.app
@@ -25,11 +24,11 @@ Develop behavior test-first. Parser fixtures must be synthetic and content-free:
 
 Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. Do not add remote-network APIs, helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
 
-CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. Companion artwork keys must be uploaded and verified before being added to `Resources/Discord/published-assets.json`; see `Resources/Discord/README.md` for deterministic export and publication. Never mark pending branded artwork as cleared just to enable Discord images.
+CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. The `tokenboard` asset is `Resources/Discord/tokenboard-mark-1024.png`; see `Resources/Discord/README.md` to regenerate it.
 
 ## Public release packaging
 
-`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact. Asset-manifest coverage remains part of development builds and CI. Run `Scripts/verify-asset-rights.sh release` explicitly when a strict rights-clearance check is needed; tagged release packaging does not invoke it automatically.
+`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact.
 
 ## Agent-owned release acceptance
 

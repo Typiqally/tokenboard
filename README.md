@@ -4,10 +4,10 @@
 
 <h1 align="center">Tokenboard</h1>
 
-<p align="center"><strong>Native, local-only token usage for Claude Code and Codex.</strong></p>
+<p align="center"><strong>A native, local-only read of your working day with Claude Code and Codex.</strong></p>
 
 <p align="center">
-  See exact totals, recent trends, API-equivalent estimates, provider shares, and private work patterns from the macOS menu bar.
+  Estimated focus, tasks, lines changed, exact tokens and API-equivalent cost for any of the last seven days, from the macOS menu bar.
 </p>
 
 <p align="center">
@@ -26,9 +26,9 @@
   <a href="https://github.com/Typiqally/tokenboard/issues">Issues</a>
 </p>
 
-![Tokenboard's current native macOS experience, with sample local usage data.](.github/assets/tokenboard-hero.svg)
+<p align="center"><img src="docs/design/work-popover-dark.png" width="350" alt="Tokenboard's popover with sample data: 2h 40m estimated focus, 412,640,118 tokens, a focus timeline, 46 tasks, lines changed, focus blocks and a seven-day focus strip."></p>
 
-<p align="center"><em>One glance in the menu bar, one click for the complete local picture.</em></p>
+<p align="center"><em>One glance in the menu bar, one click for the whole day.</em></p>
 
 ## Current release — 0.9.5
 
@@ -52,22 +52,18 @@ There is no account, cloud service, telemetry endpoint, or background helper. Th
 
 | Surface | What it answers |
 | --- | --- |
-| **Menu bar** | How many tokens, or how much API-equivalent value, have I used in the selected period? |
-| **Popover** | What is the exact total, how is it trending, when am I active, and how is usage split between Claude Code and Codex? |
-| **History** | Which providers, models, and token categories produced the total? What are my recurring work patterns? |
-| **Companions** | Can today's progress inhabit a quiet visual world without turning usage into a streak or score? |
-| **Discord Activity** | Can I optionally share today's compact total and estimated focus time with friends? |
+| **Menu bar** | How long have I been in focus today? (Or: how many tokens, or how much API-equivalent value.) |
+| **Popover** | How did a given day go: focus blocks, tasks, tool calls, lines changed, exact tokens and their API-equivalent value? |
+| **⚙︎ menu** | Menu bar value, token scope, currency, pricing, log folders, launch at login, Discord, quit. |
+| **Discord Activity** | Can I optionally share today's focus, task count and tokens with friends? |
 
 Highlights:
 
-- Exact totals for Today, This Week, This Month, This Year, and All Time.
-- A remembered All / Input / Output selection in the popover, History, and Settings. It filters token totals, charts, breakdowns, and API-equivalent estimates. Input includes cache reads and writes; companion growth and Discord continue using all of today’s tokens.
-- Independent `TODAY`, `7D`, `30D`, and `90D` charts with hover, scrub, and click-to-pin values.
-- Effective-dated API-equivalent estimates that leave unknown prices visibly unpriced instead of guessing.
-- Provider, model, Input, Cache, and Output breakdowns without double-counting reasoning output.
-- Local Work Patterns: conservative focus-time estimates, neutral rhythm and AI-interaction observations, focus-block profiles, activity consistency, schedule ranges, and estimate makeup.
-- Event-driven updates backed by read-only metadata reconciliation, with an explicit full Refresh action when you want one immediately.
-- Optional companion panoramas for Pokémon, Forest, Village, Old School RuneScape, Age of Empires II, Minecraft, Banished, and Frostpunk.
+- One local day at a time — today or any of the six before it — with `‹ ›` or the seven-day focus strip.
+- A day timeline of estimated focus blocks with a "now" marker.
+- Tasks, tool calls and lines added/removed from local agent activity.
+- Exact token totals with a remembered All / Input / Output scope, and effective-dated API-equivalent estimates that leave unknown prices visibly unpriced.
+- Event-driven updates backed by read-only metadata reconciliation, with an explicit Refresh.
 - Optional Discord Rich Presence with a static **View on GitHub** action.
 
 ## Install
@@ -108,41 +104,23 @@ confirm the installed version. Do not grant access to any folders for me.
 
 When it opens, tell me to choose my Claude Code and Codex source folders in the
 native onboarding screen. Explain that unknown or outdated model prices stay
-unpriced until I use Settings > Pricing > Copy Pricing Update Prompt and give
+unpriced until I use the ⚙︎ menu > Pricing > Copy Pricing Update Prompt and give
 that prompt to an agent. Never invent or guess model prices.
 ```
 
 </details>
 
-## The native experience
+## The popover
 
-![Tokenboard's current companion popover beside its native History window, showing sample local usage data.](docs/design/rich-popover-family.svg)
+The menu bar shows the Tokenboard dial and one value. Opening it shows a single local day:
 
-### Popover
+- **Header** — `‹ Today ›` steps back through the last seven days; the recency label refreshes local usage; ⚙︎ opens the native settings menu.
+- **Estimated focus** — the day's focus time, then exact tokens and the API-equivalent estimate. A warning triangle appears when some models are unpriced.
+- **Timeline** — the day's focus blocks from 06:00 (or midnight when work started earlier) to 24:00. A block that runs past midnight is split across both days.
+- **Tasks · Lines · Blocks** — prompts that got a response and the tool calls behind them, lines added and removed by agent edits, and the number and longest length of focus blocks.
+- **This week** — focus per day for the last seven days; click a day to open it.
 
-The menu-bar value stays deliberately small. Opening it reveals the exact total, API-equivalent estimate, update recency, trend, comparison, Work Patterns preview, and Claude Code/Codex shares.
-
-The standard popover is `350 × 560`. Enabling a companion keeps the complete surface at `350 × 656` and turns the top `350 × 224` into a full-bleed panorama. The native period, refresh, quit, total, and API-value label sit over a dark-to-clear scrim; the chart and breakdown remain on the solid data surface below. Selecting `None` restores the original compact layout exactly.
-
-- The header period controls the headline total.
-- The segmented range controls the chart, comparison, Work Patterns preview, and provider shares.
-- Hovering or scrubbing shows an exact hour or day; clicking pins the callout.
-- Provider rows open History with that provider and range already selected.
-- History and Settings remain one click away in the footer.
-
-### History and Work Patterns
-
-History uses the same typography, chart language, range control, and provider identity at working-window scale. Expand providers, models, and token categories, or switch to Work Patterns for hourly and weekday structure.
-
-Focus time is a conservative estimate of AI-assisted work, not continuous time tracking. Tokenboard records provider-only five-minute activity slices when additive usage occurs. Slices up to 15 minutes apart form one focus block; larger gaps start another block. One isolated interaction therefore counts as five minutes, not a full hour. Work without Claude Code or Codex activity is not measured, and earlier token totals remain available even when focus timing does not.
-
-For 7D, 30D, and 90D ranges, Work Patterns presents three stable, neutral observations: recurring local-time rhythm, focus-block shape, and Claude/Codex interaction mix. Sparse history stays visibly in a learning state instead of producing an unstable conclusion. The supporting view includes a focus-time heatmap, 5–10/15–25/30–55/60+ minute block bands, the middle 50% of first and last activity times, and an explicit split between activity-backed five-minute slices and time bridged between interactions. These are descriptive patterns, never productivity or efficiency scores.
-
-### Companion journeys
-
-Companions are optional and visual-only. Each theme is a twelve-stage day driven by the existing `TODAY` total, resets at local midnight, and uses a deterministic local seed so one installation remains coherent across launches. No art or journey state is downloaded at runtime.
-
-Scenes animate only while genuinely visible. Settings thumbnails stay still, and Reduced Motion uses a deliberately composed resting frame rather than freezing an arbitrary animation instant. `None` keeps the original undecorated tool.
+Focus time is a conservative estimate of AI-assisted work, not time tracking. Tokenboard records provider-only five-minute activity slices when usage occurs. Slices up to 15 minutes apart form one focus block; larger gaps start another. One isolated interaction counts as five minutes. Work without Claude Code or Codex activity is not measured. Focus and tasks are descriptive, never productivity scores.
 
 ## Private by construction
 
@@ -153,7 +131,7 @@ Local parsers
       ↓ content-safe token aggregates + five-minute activity slices
 Local SQLite ledger
       ↓
-Menu bar · Popover · History
+Menu bar · Popover
 ```
 
 Tokenboard stores token aggregates, provider-only five-minute activity slices, exact content-safe model IDs, price history, opaque salted bookkeeping hashes, the two selected-root bookmarks, and explicit preferences. It does **not** store prompts, responses, tool content, project metadata, paths beneath the granted roots, raw session IDs, or per-session totals.
@@ -162,7 +140,6 @@ Tokenboard stores token aggregates, provider-only five-minute activity slices, e
 - No source-log edits or deletions.
 - Native filesystem events backed by a periodic, read-only comparison of JSONL paths, sizes, and modification dates.
 - One unsandboxed process with no privilege entitlements. The unsandboxed boundary exists for Discord's same-user local Unix socket.
-- Companions are bundled and stay offline.
 - Discord Activity is off by default and requires an exact first-use preview and confirmation.
 
 Read the full [privacy and retention model](PRIVACY.md), including source revocation, local-data deletion, recovery backups, and Discord's narrow payload.
@@ -173,19 +150,19 @@ API-equivalent value estimates what recorded token categories would cost at stan
 
 Rates are effective-dated, so old usage keeps the price that covered its day. Exact zero means known-free; missing coverage stays unpriced. USD is canonical, while optional display currencies use the latest locally approved conversion snapshot.
 
-Tokenboard never fetches pricing itself. Settings can copy a constrained pricing-update prompt for Claude Code or Codex; the external agent researches approved first-party sources and writes a local candidate. Tokenboard validates and applies that candidate atomically, retaining an auditable price history.
+Tokenboard never fetches pricing itself. The ⚙︎ menu can copy a constrained pricing-update prompt for Claude Code or Codex; the external agent researches approved first-party sources and writes a local candidate. Tokenboard validates and applies that candidate atomically, retaining an auditable price history.
 
 ## Discord Activity
 
-Discord sharing is deliberately narrow and disabled by default. When enabled, Tokenboard sends only:
+Discord sharing is deliberately narrow and disabled by default. When enabled from the ⚙︎ menu (after an exact preview and confirmation), Tokenboard sends only:
 
 - `Playing Tokenboard`
-- today's compact token total
 - today's estimated focus duration
-- a still of the selected companion’s daily stage, when its Discord artwork is available
+- today's task count and compact token total
+- the fixed Tokenboard mark
 - a static **View on GitHub** action
 
-It does not send provider, model, project, path, conversation, cost, timestamps, party data, or secrets. The image shares the companion’s theme, daily starter family, and token stage using a fixed scene; private layouts and animation stay local. Selecting `None` restores the Tokenboard icon. Settings shows the resolved image before sharing. Communication goes only to the running Discord desktop client's same-user local IPC socket. Discord hides Rich Presence buttons from the account publishing the activity, so the GitHub action is visible to other users rather than in your own Current Activity card.
+It does not send provider, model, project, path, conversation, cost, timestamps, party data, or secrets. Communication goes only to the running Discord desktop client's same-user local IPC socket. Discord hides Rich Presence buttons from the account publishing the activity, so the GitHub action is visible to other users rather than in your own Current Activity card.
 
 ## Build from source
 
@@ -209,7 +186,6 @@ For the complete release-quality gate:
 ```zsh
 swift test
 Scripts/benchmark-import.sh
-Scripts/verify-asset-rights.sh development
 Scripts/test-tooling-contracts.sh
 TOKENBOARD_DISCORD_APPLICATION_ID=1543692689571192862 Scripts/build-app.sh release universal
 Scripts/verify-entitlements.sh .build/release/Tokenboard.app
@@ -217,7 +193,7 @@ Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
 git diff --check
 ```
 
-The shared public Discord application ID is required only for release builds. The Discord application should have a Rich Presence image asset with the exact key `tokenboard`. All eight companion themes have twelve published stages that follow today's token total, including all twelve daily Pokémon starter families. Companion images use verified, pre-uploaded assets from the same application; unavailable artwork falls back to this icon. See the [artwork export and publication workflow](Resources/Discord/README.md).
+The shared public Discord application ID is required only for release builds. The Discord application needs one Rich Presence image asset with the exact key `tokenboard`; upload [`Resources/Discord/tokenboard-mark-1024.png`](Resources/Discord/tokenboard-mark-1024.png). See [Resources/Discord/README.md](Resources/Discord/README.md).
 
 ## Repository map
 
@@ -225,16 +201,16 @@ The shared public Discord application ID is required only for release builds. Th
 | --- | --- |
 | [`Sources/TokenboardCore`](Sources/TokenboardCore) | Parsing, aggregation, pricing, local SQLite ledger, and filesystem monitoring |
 | [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI application and presentation logic |
-| [`Resources`](Resources) | App metadata, pricing catalog, icon, and bundled companion artwork |
+| [`Resources`](Resources) | App metadata, pricing catalog, app icon, and the Discord mark |
 | [`Tests`](Tests) | Core, lifecycle, UI-presentation, migration, privacy, and release-contract coverage |
-| [`Scripts`](Scripts) | Building, packaging, asset verification, benchmarks, and runtime gates |
+| [`Scripts`](Scripts) | Building, packaging, benchmarks, and runtime gates |
 | [`docs/design`](docs/design) | Product visualization used by this README |
 
 ## Contributing
 
 Contributions are welcome when they preserve Tokenboard's core boundaries: native macOS behavior, explicit read-only grants, content-free persistence, honest estimates, and low idle resource use.
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md). It documents the automated gate, synthetic-fixture rules, security constraints, companion asset clearance, and release acceptance process. For product and interface decisions, see [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md).
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). It documents the automated gate, synthetic-fixture rules, security constraints, and release acceptance process. For product and interface decisions, see [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md).
 
 Found a bug or have a focused proposal? [Open an issue](https://github.com/Typiqally/tokenboard/issues).
 
