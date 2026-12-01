@@ -92,6 +92,30 @@ final class WorkloadGuardTests: XCTestCase {
         XCTAssertTrue(baseline.isBreakRhythmPersonal)
     }
 
+    func testATwoDayAWeekWorkerFillsTheBaselineFromTheLastTwentyEightWorkDays() throws {
+        var fixture = WorkloadFixture()
+        var date = fixture.at("2026-11-30", "12:00")
+        var placed = 0
+        while placed < 30 {
+            let weekday = WorkWeekday.of(date, calendar: fixture.calendar)
+            if weekday == .tuesday || weekday == .thursday {
+                let day = fixture.day(offset: 0, from: fixture.isoDay(date))
+                fixture.work(day, "09:00", fixture.clock(9 * 60 + 200 + 10 * placed))
+                placed += 1
+            }
+            date = fixture.calendar.date(byAdding: .day, value: -1, to: date)!
+        }
+        let baseline = try fixture.evaluate(now: fixture.at("2026-12-01", "08:00")).baseline
+        XCTAssertEqual(baseline.sampleDayCount, 28, "15 weeks back, beyond a 35-day window")
+        XCTAssertFalse(baseline.isLearning)
+        // Focus 200…470 in steps of 10 over the newest 28 work days.
+        XCTAssertEqual(baseline.medianFocusMinutes, 335)
+
+        var newcomer = WorkloadFixture()
+        newcomer.typicalDays(count: 4, endingBefore: "2026-12-01")
+        XCTAssertEqual(try newcomer.evaluate(now: newcomer.at("2026-12-01", "08:00")).baseline.sampleDayCount, 4)
+    }
+
     func testShortBlocksClampTheBreakRhythmToFiftyMinutes() throws {
         var fixture = WorkloadFixture()
         for offset in 1...10 {
@@ -132,7 +156,7 @@ final class WorkloadGuardTests: XCTestCase {
                 fixture.work(day, "09:00", fixture.clock(9 * 60 + hours * 12))
             }
         }
-        fixture.work("2026-10-28", "09:00", "09:40") // before the window's first full week: ignored
+        fixture.work("2026-10-28", "09:00", "09:40") // an older week: only the last four complete weeks count
         let baseline = try fixture.evaluate(now: fixture.at("2026-12-01", "08:00")).baseline
         XCTAssertEqual(baseline.usualWeekMinutes, 25 * 60)
     }
@@ -431,7 +455,7 @@ final class WorkloadGuardTests: XCTestCase {
 
     // MARK: Query
 
-    func testWorkloadQueryReadsTheLastThirtyFiveLocalDaysOfSlices() async throws {
+    func testWorkloadQueryReadsTheLast120LocalDaysOfSlices() async throws {
         let directory = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -441,8 +465,8 @@ final class WorkloadGuardTests: XCTestCase {
         )
         try await ledger.migrate()
         let fixture = WorkloadFixture()
-        let inside = fixture.at("2026-10-28", "09:00")
-        let outside = fixture.at("2026-10-27", "23:55")
+        let inside = fixture.at("2026-08-04", "09:00")
+        let outside = fixture.at("2026-08-03", "23:55")
         try await ledger.backfillActivitySlices([
             ActivityObservation(timestamp: outside, provider: .codex),
             ActivityObservation(timestamp: inside, provider: .codex),
@@ -454,7 +478,7 @@ final class WorkloadGuardTests: XCTestCase {
             now: fixture.at("2026-12-01", "12:00"),
             calendar: fixture.calendar
         )
-        XCTAssertEqual(history.interval.start, fixture.at("2026-10-28", "00:00"))
+        XCTAssertEqual(history.interval.start, fixture.at("2026-08-04", "00:00"), "120 workdays")
         XCTAssertEqual(history.sliceStarts, [inside, fixture.at("2026-12-01", "09:00")])
         XCTAssertEqual(history.focusBlocks.map(\.start), [inside, fixture.at("2026-12-01", "09:00")])
         XCTAssertEqual(history.focusBlocks.first?.providers, [.codex, .claudeCode])
@@ -493,6 +517,11 @@ struct WorkloadFixture {
 
     func instant(_ value: String) -> Date {
         ISO8601DateFormatter().date(from: value)!
+    }
+
+    func isoDay(_ date: Date) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
     func day(offset: Int, from day: String) -> String {

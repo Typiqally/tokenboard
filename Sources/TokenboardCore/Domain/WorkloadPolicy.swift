@@ -21,8 +21,9 @@ public enum WorkloadResearch {
 
 /// Tunables of the guard that are product decisions rather than research limits.
 public enum WorkloadPolicy {
-    /// Days the workload query reads: 28 for baselines plus up to six days of the current week.
-    public static let historyDayCount = 35
+    /// Workdays the workload query reads. Baselines take the last 28 *work* days inside it, so a part-time
+    /// rhythm (two days a week) still fills its sample; the window keeps the read bounded.
+    public static let historyDayCount = 120
     public static let baselineDayCount = 28
     public static let learningDayCount = 10
     /// A day with less estimated focus than this is neither a baseline sample nor a work day.

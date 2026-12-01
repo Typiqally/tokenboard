@@ -2,10 +2,10 @@ import Foundation
 import XCTest
 @testable import TokenboardCore
 
-/// The workload query runs with every popover snapshot refresh and the evaluation at most once a minute while
+/// The 120-day workload query runs with every popover snapshot refresh and the evaluation at most once a minute while
 /// the popover is open, so both must stay cheap on a heavy ledger. Run with TOKENBOARD_RUN_BENCHMARK=1.
 final class WorkloadQueryBenchmarkTests: XCTestCase {
-    func testThirtyFiveDayWorkloadReadAndEvaluationOverAYearOfHeavyActivity() async throws {
+    func testWorkloadWindowReadAndEvaluationOverAYearOfHeavyActivity() async throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["TOKENBOARD_RUN_BENCHMARK"] == "1",
             "Set TOKENBOARD_RUN_BENCHMARK=1 to run the workload query benchmark"
@@ -61,7 +61,7 @@ final class WorkloadQueryBenchmarkTests: XCTestCase {
         }
         print("workload benchmark: \(rowCount.first ?? "?") rows, \(loaded.sliceStarts.count) slices in window, query \(query), evaluation \(evaluation / 10)")
         XCTAssertGreaterThan(loaded.sliceStarts.count, 5_000)
-        XCTAssertLessThan(query, .milliseconds(250))
+        XCTAssertLessThan(query, .milliseconds(400))
         XCTAssertLessThan(evaluation / 10, .milliseconds(50))
         try await ledger.shutdown()
     }
