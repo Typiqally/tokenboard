@@ -53,6 +53,64 @@ final class InstantBucketMigrationTests: XCTestCase {
         try await reopened.shutdown()
     }
 
+    func testUpgradeKeepsNegativeHourlyRowsConsistentWithTheirDailyResidual() async throws {
+        let (database, backups, root) = try makeLegacyLedger()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let connection = try SQLiteConnection(url: database)
+        try connection.execute("""
+        INSERT INTO daily_usage VALUES('1969-12-31', 'UTC', 'codex', 'gpt-test', 'output', 'additive', 11);
+        INSERT INTO hourly_usage VALUES(-3600, '1969-12-31', 'UTC', 'codex', 'gpt-test', 'output', 'additive', 11);
+        """)
+        try connection.close()
+
+        let ledger = try SQLiteLedger(databaseURL: database, backupDirectory: backups)
+        try await ledger.migrate()
+        try await ledger.shutdown()
+
+        let reopened = try SQLiteConnection(url: database)
+        defer { try? reopened.close() }
+        XCTAssertEqual(try reopened.queryStrings("SELECT SUM(quantity) FROM usage_buckets;"), ["11"])
+    }
+
+    func testUpgradeWithAnUnknownStoredZonePlacesTheDayAtUTCNoonInsteadOfFailing() async throws {
+        let (database, backups, root) = try makeLegacyLedger()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let connection = try SQLiteConnection(url: database)
+        try connection.execute("""
+        INSERT INTO daily_usage VALUES('2026-07-20', 'Mars/Olympus_Mons', 'codex', 'gpt-test', 'output', 'additive', 13);
+        INSERT INTO daily_agent_activity VALUES('2026-07-20', 'Mars/Olympus_Mons', 'codex', 'gpt-test', 'tasks', 2);
+        """)
+        try connection.close()
+
+        let ledger = try SQLiteLedger(databaseURL: database, backupDirectory: backups)
+        try await ledger.migrate()
+        try await ledger.shutdown()
+
+        let reopened = try SQLiteConnection(url: database)
+        defer { try? reopened.close() }
+        let utcNoon = epoch("2026-07-20T12:00:00Z")
+        XCTAssertEqual(try reopened.queryStrings("SELECT bucket_start || ':' || quantity FROM usage_buckets;"), ["\(utcNoon):13"])
+        XCTAssertEqual(try reopened.queryStrings("SELECT bucket_start || ':' || quantity FROM agent_activity_buckets;"), ["\(utcNoon):2"])
+    }
+
+    func testDayOnlyHistoryDoesNotCountAsHourlyCoverage() async throws {
+        let (database, backups, root) = try makeLegacyLedger()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let connection = try SQLiteConnection(url: database)
+        try connection.execute("""
+        INSERT INTO daily_usage VALUES('2026-07-20', 'Europe/Amsterdam', 'codex', 'gpt-test', 'output', 'additive', 17);
+        INSERT INTO daily_usage VALUES('2026-08-02', 'Europe/Amsterdam', 'codex', 'gpt-test', 'output', 'additive', 40);
+        INSERT INTO hourly_usage VALUES(\(epoch("2026-08-01T22:00:00Z")), '2026-08-02', 'Europe/Amsterdam', 'codex', 'gpt-test', 'output', 'additive', 40);
+        """)
+        try connection.close()
+
+        let ledger = try SQLiteLedger(databaseURL: database, backupDirectory: backups)
+        try await ledger.migrate()
+        let coverage = try await ledger.hourlyUsageCoverageStart()
+        XCTAssertEqual(coverage, ISO8601DateFormatter().date(from: "2026-08-01T22:00:00Z"))
+        try await ledger.shutdown()
+    }
+
     // MARK: - Helpers
 
     private func makeLegacyLedger() throws -> (database: URL, backups: URL, root: URL) {

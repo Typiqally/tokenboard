@@ -58,18 +58,30 @@ final class TimeZoneTravelTests: XCTestCase {
     func testEveryKnownZoneKeepsChartsAndTotalsEqualToTheUsageInsideItsOwnDays() async throws {
         let (ledger, directory) = try await makeLedger()
         defer { try? FileManager.default.removeItem(at: directory) }
-        // Irregular instants over four days, so every zone sees some usage cross its midnight.
-        let start = instant("2026-03-27T00:07:00Z")
-        let usages = try (0..<40).map { index in
-            try usage(
-                at: start.addingTimeInterval(TimeInterval(index) * (2 * 3_600 + 23 * 60)),
-                quantity: Int64(index + 1)
-            )
+        // Irregular instants over the days before each "now", so every zone sees usage cross its midnight, and
+        // the windows hold the northern spring-forward, the southern fall-back (Sydney, Lord Howe, Santiago),
+        // the European fall-back and the North American fall-back.
+        let windows = [
+            (start: "2026-03-27T00:07:00Z", now: "2026-03-29T13:00:00Z"),
+            (start: "2026-04-02T00:07:00Z", now: "2026-04-05T09:00:00Z"),
+            (start: "2026-10-22T00:07:00Z", now: "2026-10-25T13:00:00Z"),
+            (start: "2026-10-29T00:07:00Z", now: "2026-11-01T13:00:00Z")
+        ]
+        var usages: [NormalizedUsage] = []
+        for (window, bounds) in windows.enumerated() {
+            let start = instant(bounds.start)
+            for index in 0..<40 {
+                usages.append(try usage(
+                    at: start.addingTimeInterval(TimeInterval(index) * (2 * 3_600 + 23 * 60)),
+                    quantity: Int64(index + 1),
+                    session: "window-\(window)"
+                ))
+            }
         }
         try await commit(ledger, usages, ingestedIn: "Europe/Amsterdam")
-        let now = instant("2026-03-29T13:00:00Z")
         let service = UsageQueryService(ledger: ledger)
 
+        for now in windows.map({ instant($0.now) }) {
         for identifier in TimeZone.knownTimeZoneIdentifiers {
             let local = calendar(identifier)
             let snapshots = try await service.history(ranges: [.today, .sevenDays], now: now, calendar: local)
@@ -91,35 +103,46 @@ final class TimeZoneTravelTests: XCTestCase {
             let summary = try await service.summary(period: .today, now: now, calendar: local)
             XCTAssertEqual(summary.tokenTotal, expectedToday, identifier)
         }
+        }
     }
 
     func testDaylightSavingDaysAndSkippedMidnightsKeepEveryHour() async throws {
-        let (ledger, directory) = try await makeLedger()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let cases: [(zone: String, day: String, hours: Int)] = [
+        // Lord Howe shifts by 30 minutes, so one of its periods is a half hour; its counts are not fixed here.
+        let cases: [(zone: String, day: String, hours: Int?)] = [
             ("Europe/Amsterdam", "2026-03-29T10:00:00Z", 23),
             ("Europe/Amsterdam", "2026-10-25T10:00:00Z", 25),
             ("America/Santiago", "2026-09-06T15:00:00Z", 23),
+            ("America/Santiago", "2026-04-04T15:00:00Z", 25),
+            ("Australia/Sydney", "2026-04-05T03:00:00Z", 25),
+            ("Australia/Lord_Howe", "2026-04-05T03:00:00Z", nil),
+            ("Australia/Lord_Howe", "2026-10-04T03:00:00Z", nil),
             ("America/Havana", "2026-03-08T15:00:00Z", 23)
         ]
-        var committed: [NormalizedUsage] = []
-        for (index, testCase) in cases.enumerated() {
+        for testCase in cases {
+            let label = "\(testCase.zone) \(testCase.day)"
+            let (ledger, directory) = try await makeLedger()
+            defer { try? FileManager.default.removeItem(at: directory) }
             let local = calendar(testCase.zone)
             let day = try XCTUnwrap(local.dateInterval(of: .day, for: instant(testCase.day)))
-            // One token at the first and last minute of the local day.
-            committed.append(try usage(at: day.start, quantity: 1, session: "dst-\(index)-start"))
-            committed.append(try usage(at: day.end.addingTimeInterval(-60), quantity: 2, session: "dst-\(index)-end"))
-        }
-        try await commit(ledger, committed, ingestedIn: "UTC")
+            // One token at the first and two at the last minute of the local day.
+            try await commit(ledger, [
+                try usage(at: day.start, quantity: 1, session: "start"),
+                try usage(at: day.end.addingTimeInterval(-60), quantity: 2, session: "end")
+            ], ingestedIn: "UTC")
 
-        let service = UsageQueryService(ledger: ledger)
-        for testCase in cases {
-            let local = calendar(testCase.zone)
-            let history = try await service.history(range: .today, now: instant(testCase.day), calendar: local)
-            XCTAssertEqual(history.points.count, testCase.hours, "\(testCase.zone) \(testCase.day)")
-            XCTAssertEqual(history.breakdown.tokenTotal, 3, "\(testCase.zone) \(testCase.day)")
-            XCTAssertEqual(history.points.first?.tokenTotal, 1, "\(testCase.zone) \(testCase.day)")
-            XCTAssertEqual(history.points.last?.tokenTotal, 2, "\(testCase.zone) \(testCase.day)")
+            let history = try await UsageQueryService(ledger: ledger)
+                .history(range: .today, now: instant(testCase.day), calendar: local)
+            if let hours = testCase.hours {
+                XCTAssertEqual(history.points.count, hours, label)
+            }
+            let starts = history.points.compactMap(\.hourStart)
+            XCTAssertEqual(starts.first, day.start, label)
+            XCTAssertEqual(starts, starts.sorted(), label)
+            XCTAssertEqual(Set(starts).count, starts.count, label)
+            XCTAssertEqual(history.breakdown.tokenTotal, 3, label)
+            XCTAssertEqual(history.points.reduce(0) { $0 + $1.tokenTotal }, 3, label)
+            XCTAssertEqual(history.points.first?.tokenTotal, 1, label)
+            XCTAssertEqual(history.points.last?.tokenTotal, 2, label)
         }
     }
 
