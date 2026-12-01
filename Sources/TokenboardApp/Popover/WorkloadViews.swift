@@ -90,6 +90,7 @@ struct WorkloadPaceMeter: View {
             .font(.system(size: 11.5))
             .lineLimit(1)
         }
+        .help(pace.accessibilityLabel)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pace.accessibilityLabel)
     }

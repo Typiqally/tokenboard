@@ -45,6 +45,8 @@ final class WorkloadGuardAppTests: XCTestCase {
         let steady = try GuardScenario.steady.presentation()
         XCTAssertEqual(steady.pace.label, "Within your typical day")
         XCTAssertTrue(steady.pace.detail.hasSuffix(" · limit 8h"), steady.pace.detail)
+        XCTAssertTrue(steady.pace.accessibilityLabel.hasPrefix("Estimated focus 5 hours 15 minutes."), steady.pace.accessibilityLabel)
+        XCTAssertTrue(steady.pace.accessibilityLabel.contains("your typical estimated focus is 4 hours 48 minutes"))
         XCTAssertNil(steady.banner)
         XCTAssertEqual(steady.blockLine?.text, "25m in this block · break suggested at 1h 5m (your rhythm)")
         XCTAssertFalse(steady.week.lacksRestDay)
@@ -233,6 +235,15 @@ final class WorkloadGuardAppTests: XCTestCase {
         harness.clock.now = harness.clock.now.addingTimeInterval(5 * 60)
         await harness.controller.evaluate()
         XCTAssertEqual(harness.notifier.delivered.count, 2, "each kind once")
+    }
+
+    func testTheScreenLockMonitorStartsFromTheSessionsRealState() {
+        let monitor = DistributedScreenLockMonitor(readLockedState: { true })
+        XCTAssertFalse(monitor.isLocked, "not read until observation starts")
+        monitor.start { _ in }
+        XCTAssertTrue(monitor.isLocked, "a Mac locked before notifications were turned on is still locked")
+        monitor.stop()
+        XCTAssertFalse(DistributedScreenLockMonitor(readLockedState: { false }).isLocked)
     }
 
     func testTheTimerRunsOnlyWhileABlockIsInProgress() async throws {

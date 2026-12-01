@@ -126,7 +126,7 @@ struct WorkloadPresentation: Equatable, Sendable {
             (standing, label, emphasis) = (.within, "Within your typical day", nil)
         }
         let bandTitle = "\(ValueFormatter.duration(minutes: band.lowerBound))–\(ValueFormatter.duration(minutes: band.upperBound))"
-        let spokenBand = "your typical day is \(WorkdayPopoverPresentation.spokenDuration(band.lowerBound)) to \(WorkdayPopoverPresentation.spokenDuration(band.upperBound))"
+        let spokenBand = "your typical estimated focus is \(WorkdayPopoverPresentation.spokenDuration(band.lowerBound)) to \(WorkdayPopoverPresentation.spokenDuration(band.upperBound))"
         return WorkloadPacePresentation(
             standing: standing,
             fillFraction: fraction(focus),
