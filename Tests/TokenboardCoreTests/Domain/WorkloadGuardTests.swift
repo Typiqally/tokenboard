@@ -30,8 +30,29 @@ final class WorkloadGuardTests: XCTestCase {
         let sunday = try XCTUnwrap(assessment.day(containing: fixture.at("2026-11-29", "12:00")))
         let monday = try XCTUnwrap(assessment.day(containing: fixture.at("2026-11-30", "12:00")))
         XCTAssertEqual(sunday.finishMinute, 24 * 60 + 45, "00:45 counts as 24:45 on Sunday")
+        XCTAssertEqual(sunday.focusMinutes, 210 + 45, "the night's tail is Sunday's workday")
+        XCTAssertEqual(sunday.spanMinutes, 285, "the 30-minute pause stays in the span")
         XCTAssertEqual(monday.finishMinute, 17 * 60, "the night's tail is not Monday's finish")
-        XCTAssertEqual(monday.focusMinutes, 45 + 480, "focus is still cut at local midnight, like the popover")
+        XCTAssertEqual(monday.focusMinutes, 480)
+    }
+
+    func testANightPastMidnightBeforeASundayOffKeepsTheRestDay() throws {
+        var fixture = WorkloadFixture()
+        for day in ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"] {
+            fixture.work(day, "09:00", "10:00")
+        }
+        fixture.work("2026-11-28", "20:00", "23:55") // Saturday evening …
+        fixture.work("2026-11-29", "00:00", "00:45") // … into Sunday night, then Sunday off
+        fixture.settings.breakReminders = false
+        let assessment = try fixture.evaluate(now: fixture.at("2026-11-29", "15:00"))
+
+        let sunday = try XCTUnwrap(assessment.days.last)
+        XCTAssertEqual(sunday.weekday, .sunday)
+        XCTAssertFalse(sunday.isWorkDay, "00:00–00:45 belongs to Saturday's workday")
+        XCTAssertEqual(assessment.day(containing: fixture.at("2026-11-28", "21:00"))?.focusMinutes, 285, "one block from 20:00 to 00:45")
+        XCTAssertEqual(assessment.week.consecutiveWorkDays, 6)
+        XCTAssertFalse(assessment.week.lacksRestDay)
+        XCTAssertNil(assessment.nudge)
     }
 
     func testAGapOfTenMinutesIsARealBreakAndEndsTheBlock() throws {
@@ -335,19 +356,21 @@ final class WorkloadGuardTests: XCTestCase {
 
     func testDaylightSavingDaysAreTwentyThreeAndTwentyFiveHoursAndSpansUseRealTime() throws {
         var spring = WorkloadFixture()
-        // 01:30–03:30 on 29 March is one real hour: the clock jumps from 02:00 to 03:00.
+        // 01:30–03:30 on 29 March is one real hour: the clock jumps from 02:00 to 03:00. It is the night of the
+        // workday that began at 04:00 on 28 March, which is 23 hours long.
         spring.work(instant: "2026-03-29T00:30:00Z", until: "2026-03-29T01:30:00Z")
-        let springDay = try XCTUnwrap(spring.evaluate(now: spring.instant("2026-03-29T12:00:00Z")).days.last)
+        let springDays = try spring.evaluate(now: spring.instant("2026-03-29T12:00:00Z")).days
+        XCTAssertEqual(springDays.last?.focusMinutes, 0)
+        let springDay = try XCTUnwrap(springDays.dropLast().last)
         XCTAssertEqual(springDay.end.timeIntervalSince(springDay.start), 23 * 3600)
         XCTAssertEqual(springDay.spanMinutes, 60)
         XCTAssertEqual(springDay.focusMinutes, 60)
-        XCTAssertNil(springDay.finishMinute, "all before 04:00: the evening before finished at 27:30")
-        XCTAssertEqual(try spring.evaluate(now: spring.instant("2026-03-29T12:00:00Z")).days.dropLast().last?.finishMinute, 27 * 60 + 30)
+        XCTAssertEqual(springDay.finishMinute, 27 * 60 + 30)
 
         var autumn = WorkloadFixture()
-        // 01:30 CEST to 02:30 CET on 25 October is two real hours.
+        // 01:30 CEST to 02:30 CET on 25 October is two real hours, in the 25-hour workday of 24 October.
         autumn.work(instant: "2026-10-24T23:30:00Z", until: "2026-10-25T01:30:00Z")
-        let autumnDay = try XCTUnwrap(autumn.evaluate(now: autumn.instant("2026-10-25T12:00:00Z")).days.last)
+        let autumnDay = try XCTUnwrap(autumn.evaluate(now: autumn.instant("2026-10-25T12:00:00Z")).days.dropLast().last)
         XCTAssertEqual(autumnDay.end.timeIntervalSince(autumnDay.start), 25 * 3600)
         XCTAssertEqual(autumnDay.spanMinutes, 120)
         XCTAssertEqual(autumnDay.focusMinutes, 120)
@@ -355,8 +378,8 @@ final class WorkloadGuardTests: XCTestCase {
 
     func testAZoneChangeMidDayReCutsDaysAndDismissals() throws {
         var fixture = WorkloadFixture()
-        // 00:30–01:30 on 1 Dec in Amsterdam is 18:30–19:30 on 30 Nov in New York.
-        fixture.work("2026-12-01", "00:30", "01:30")
+        // 05:00–06:00 on 1 Dec in Amsterdam is 23:00–24:00 on 30 Nov in New York.
+        fixture.work("2026-12-01", "05:00", "06:00")
         let now = fixture.instant("2026-12-01T13:32:00Z")
         XCTAssertEqual(try fixture.evaluate(now: now).today.focusMinutes, 60)
 
@@ -369,7 +392,7 @@ final class WorkloadGuardTests: XCTestCase {
             calendar: WorkloadFixture.calendar("America/New_York")
         )
         XCTAssertEqual(newYork.today.focusMinutes, 0)
-        XCTAssertEqual(newYork.day(containing: fixture.instant("2026-12-01T00:00:00Z"))?.focusMinutes, 60)
+        XCTAssertEqual(newYork.day(containing: fixture.instant("2026-12-01T04:30:00Z"))?.focusMinutes, 60)
 
         // Done for today at 10:00 in Amsterdam (09:00Z). Its work day ends at 04:00 local: 03:00Z in Amsterdam,
         // 19:00Z after a move to Tokyo. At 20:00Z only Tokyo has started a new day.
@@ -387,7 +410,7 @@ final class WorkloadGuardTests: XCTestCase {
             fixture.work("2026-12-01", "23:50", "23:55")
             let assessment = try fixture.evaluate(now: fixture.at("2026-12-01", "23:55"))
             XCTAssertEqual(assessment.today.focusMinutes, 35, zone)
-            XCTAssertEqual(assessment.days.last?.start, fixture.at("2026-12-01", "00:00"), zone)
+            XCTAssertEqual(assessment.days.last?.start, fixture.at("2026-12-01", "04:00"), zone)
             XCTAssertEqual(assessment.days.last?.finishMinute, 23 * 60 + 55, zone)
 
             let late = try fixture.evaluate(now: fixture.at("2026-12-01", "22:10"))

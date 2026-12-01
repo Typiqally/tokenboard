@@ -120,7 +120,11 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
             return true
         }
         if kind == .week, let planned = dayOffPlannedAt, planned <= now,
-           let week = calendar.dateInterval(of: .weekOfYear, for: planned), week.contains(now) {
+           let week = calendar.dateInterval(
+               of: .weekOfYear,
+               for: WorkloadMeasures.workDayStart(containing: planned, calendar: calendar)
+           ),
+           week.contains(WorkloadMeasures.workDayStart(containing: now, calendar: calendar)) {
             return true
         }
         if let until = self[kind].snoozedUntil, now < until { return true }

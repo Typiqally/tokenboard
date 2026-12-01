@@ -76,8 +76,15 @@ public struct WorkloadAssessment: Equatable, Sendable {
     /// When the outcome can next change without new data; `nil` while no block is in progress.
     public let nextEvaluation: Date?
 
+    /// The workday holding an instant.
     public func day(containing date: Date) -> WorkloadDay? {
         days.first { $0.start <= date && date < $0.end }
+    }
+
+    /// The workday that starts on the calendar date of `date`.
+    public func day(on date: Date, calendar: Calendar) -> WorkloadDay? {
+        let midnight = calendar.startOfDay(for: date)
+        return days.first { $0.date == midnight }
     }
 }
 
@@ -175,13 +182,13 @@ public enum WorkloadGuard {
     /// recording are unknown and left out rather than read as light.
     static func usualWeek(days: [WorkloadDay], calendar: Calendar) -> Int? {
         guard let today = days.last,
-              let current = calendar.dateInterval(of: .weekOfYear, for: today.start) else { return nil }
+              let current = calendar.dateInterval(of: .weekOfYear, for: today.date) else { return nil }
         var loads: [Double] = []
         for offset in 1...WorkloadPolicy.usualWeekCount {
             guard let anchor = calendar.date(byAdding: .weekOfYear, value: -offset, to: current.start),
                   let interval = calendar.dateInterval(of: .weekOfYear, for: anchor) else { continue }
-            let weekDays = days.filter { interval.start <= $0.start && $0.start < interval.end }
-            guard let first = weekDays.first, first.start == interval.start,
+            let weekDays = days.filter { interval.start <= $0.date && $0.date < interval.end }
+            guard let first = weekDays.first, first.date == interval.start,
                   weekDays.allSatisfy(\.isCovered) else { continue }
             loads.append(Double(weekDays.reduce(0) { $0 + $1.spanMinutes }))
         }
@@ -196,10 +203,11 @@ public enum WorkloadGuard {
         settings: WorkloadSettings,
         calendar: Calendar
     ) throws -> WorkloadWeek {
-        guard let interval = calendar.dateInterval(of: .weekOfYear, for: now) else {
+        guard let today = days.last,
+              let interval = calendar.dateInterval(of: .weekOfYear, for: today.date) else {
             throw UsageHistoryError.calendarArithmeticFailure
         }
-        let thisWeek = days.filter { interval.start <= $0.start && $0.start < interval.end }
+        let thisWeek = days.filter { interval.start <= $0.date && $0.date < interval.end }
         var consecutive = 0
         var remaining = days[...]
         if let today = remaining.last, !today.isWorkDay { remaining = remaining.dropLast() }

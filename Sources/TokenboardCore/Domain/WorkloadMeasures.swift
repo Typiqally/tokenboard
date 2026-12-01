@@ -28,13 +28,16 @@ public struct WorkloadHistory: Equatable, Sendable {
         self.timeZoneIdentifier = calendar.timeZone.identifier
     }
 
-    /// The local days the workload guard reads: `WorkloadPolicy.historyDayCount` days ending with today.
+    /// The local days the workload guard reads: from midnight before its oldest workday to the end of today.
     public static func interval(endingAt now: Date, calendar: Calendar) throws -> DateInterval {
+        let currentWorkDate = calendar.startOfDay(
+            for: WorkloadMeasures.workDayStart(containing: now, calendar: calendar)
+        )
         guard let today = calendar.dateInterval(of: .day, for: now),
               let start = calendar.date(
                   byAdding: .day,
                   value: -(WorkloadPolicy.historyDayCount - 1),
-                  to: today.start
+                  to: currentWorkDate
               ) else {
             throw UsageHistoryError.calendarArithmeticFailure
         }
@@ -53,8 +56,10 @@ public struct WorkloadHistory: Equatable, Sendable {
     }
 }
 
-/// One local day's measures.
+/// One workday's measures. A workday runs from 04:00 on `date` to 04:00 the next morning.
 public struct WorkloadDay: Equatable, Sendable {
+    /// Local midnight of the calendar date the workday starts on.
+    public let date: Date
     public let start: Date
     public let end: Date
     public let weekday: WorkWeekday
@@ -66,8 +71,7 @@ public struct WorkloadDay: Equatable, Sendable {
     public let spanMinutes: Int
     public let firstActivity: Date?
     public let lastActivityEnd: Date?
-    /// Local wall-clock minute of the last activity. Work before the rollover hour the next morning counts here,
-    /// as minutes past 24:00.
+    /// Local wall-clock minute of the last activity; work after midnight counts as minutes past 24:00.
     public let finishMinute: Int?
     public let blockMinutes: [Int]
 
@@ -83,78 +87,93 @@ public struct WorkloadBlock: Equatable, Sendable {
 enum WorkloadMeasures {
     static let sliceSeconds = TimeInterval(WorkPatternCalculator.activitySliceMinutes * 60)
 
-    /// The `WorkloadPolicy.historyDayCount` local days ending with the day of `now`, oldest first.
+    /// The `WorkloadPolicy.historyDayCount` workdays ending with the one holding `now`, oldest first. A workday
+    /// runs from the rollover hour (04:00) to the next, so work past midnight belongs to the evening before it.
     static func days(
         history: WorkloadHistory,
         now: Date,
         calendar: Calendar
     ) throws -> [WorkloadDay] {
-        let todayStart = calendar.startOfDay(for: now)
-        var starts: [Date] = []
-        for offset in stride(from: WorkloadPolicy.historyDayCount - 1, through: 0, by: -1) {
-            guard let start = calendar.date(byAdding: .day, value: -offset, to: todayStart) else {
+        let currentDate = calendar.startOfDay(for: workDayStart(containing: now, calendar: calendar))
+        var dates: [Date] = []
+        for offset in stride(from: WorkloadPolicy.historyDayCount - 1, through: -1, by: -1) {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: currentDate) else {
                 throw UsageHistoryError.calendarArithmeticFailure
             }
-            starts.append(start)
+            dates.append(date)
         }
-        guard let afterToday = calendar.date(byAdding: .day, value: 1, to: todayStart) else {
-            throw UsageHistoryError.calendarArithmeticFailure
-        }
-        let ends = Array(starts.dropFirst()) + [afterToday]
-        let blocks = try history.focusBlocks(in: calendar)
+        let bounds = dates.map { rolloverInstant(onDayStarting: $0, calendar: calendar) }
+        let starts = Array(bounds.dropLast())
+        let ends = Array(bounds.dropFirst())
+        let blocks = joinedAcrossMidnight(try history.focusBlocks(in: calendar))
         let slices = history.sliceStarts
-        let rollover = WorkloadPolicy.dayRolloverHour * 60
 
         var sliceIndex = slices.partitioningIndex { $0 >= starts[0] }
-        var blockIndex = blocks.partitioningIndex { $0.start >= starts[0] }
         var daySlices: [[Date]] = []
-        var dayBlocks: [[WorkPatternFocusBlock]] = []
         for end in ends {
             var dSlices: [Date] = []
             while sliceIndex < slices.count, slices[sliceIndex] < end {
                 dSlices.append(slices[sliceIndex])
                 sliceIndex += 1
             }
-            var dBlocks: [WorkPatternFocusBlock] = []
-            while blockIndex < blocks.count, blocks[blockIndex].start < end {
-                dBlocks.append(blocks[blockIndex])
-                blockIndex += 1
-            }
             daySlices.append(dSlices)
-            dayBlocks.append(dBlocks)
         }
 
+        var blockIndex = 0
         return starts.indices.map { index in
             let start = starts[index]
             let end = ends[index]
             let own = daySlices[index]
-            let ownLate = own.lazy
-                .map { minuteOfDay($0, calendar: calendar) }
-                .filter { $0 >= rollover }
-                .max()
-            let nextEarly = index + 1 < daySlices.count
-                ? daySlices[index + 1].lazy
-                    .map { minuteOfDay($0, calendar: calendar) }
-                    .filter { $0 < rollover }
-                    .max()
-                    .map { $0 + 24 * 60 }
-                : nil
-            let finish = [ownLate, nextEarly].compactMap { $0 }.max()
-                .map { $0 + WorkPatternCalculator.activitySliceMinutes }
-            let blockMinutes = dayBlocks[index].map(\.minuteCount)
+            // Blocks are ordered and do not overlap, so a moving index visits each workday's blocks once.
+            while blockIndex < blocks.count, blocks[blockIndex].end <= start { blockIndex += 1 }
+            var focus = 0
+            var lengths: [Int] = []
+            var cursor = blockIndex
+            while cursor < blocks.count, blocks[cursor].start < end {
+                let block = blocks[cursor]
+                let overlap = min(block.end, end).timeIntervalSince(max(block.start, start))
+                focus += max(Int(overlap / 60), 0)
+                if block.start >= start { lengths.append(block.minuteCount) }
+                cursor += 1
+            }
             return WorkloadDay(
+                date: dates[index],
                 start: start,
                 end: end,
-                weekday: .of(start, calendar: calendar),
+                weekday: .of(dates[index], calendar: calendar),
                 isCovered: history.coverageStart.map { end > $0 } ?? false,
-                focusMinutes: blockMinutes.reduce(0, +),
+                focusMinutes: focus,
                 spanMinutes: spanMinutes(own),
                 firstActivity: own.first,
                 lastActivityEnd: own.last.map { $0.addingTimeInterval(sliceSeconds) },
-                finishMinute: finish,
-                blockMinutes: blockMinutes
+                finishMinute: own.last.map {
+                    scheduleMinute($0, calendar: calendar) + WorkPatternCalculator.activitySliceMinutes
+                },
+                blockMinutes: lengths
             )
         }
+    }
+
+    /// Focus blocks are cut at local midnight for the popover. The guard reasons in workdays, so a block cut at
+    /// midnight (or bridged across it) is joined back into one.
+    static func joinedAcrossMidnight(_ blocks: [WorkPatternFocusBlock]) -> [WorkPatternFocusBlock] {
+        let bridge = TimeInterval(
+            (WorkPatternCalculator.maximumSliceGapMinutes - WorkPatternCalculator.activitySliceMinutes) * 60
+        )
+        var joined: [WorkPatternFocusBlock] = []
+        for block in blocks {
+            if let last = joined.last, block.start.timeIntervalSince(last.end) <= bridge {
+                joined[joined.count - 1] = WorkPatternFocusBlock(
+                    start: last.start,
+                    end: max(last.end, block.end),
+                    providers: last.providers.union(block.providers),
+                    activitySliceStarts: last.activitySliceStarts + block.activitySliceStarts
+                )
+            } else {
+                joined.append(block)
+            }
+        }
+        return joined
     }
 
     /// First to last activity, with idle gaps of `spanGapMinutes` or more left out.
@@ -229,7 +248,7 @@ enum WorkloadMeasures {
         return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day)
     }
 
-    private static func rolloverInstant(onDayStarting dayStart: Date, calendar: Calendar) -> Date {
+    static func rolloverInstant(onDayStarting dayStart: Date, calendar: Calendar) -> Date {
         calendar.date(bySettingHour: WorkloadPolicy.dayRolloverHour, minute: 0, second: 0, of: dayStart)
             ?? dayStart.addingTimeInterval(TimeInterval(WorkloadPolicy.dayRolloverHour * 3600))
     }

@@ -71,7 +71,9 @@ struct WorkloadPresentation: Equatable, Sendable {
         calendar: Calendar
     ) -> WorkloadPresentation {
         let isToday = calendar.isDate(selectedDay, inSameDayAs: now)
-        let focus = assessment.day(containing: selectedDay)?.focusMinutes ?? 0
+        // The guard counts workdays (04:00 to 04:00); today is the workday in progress.
+        let workday = isToday ? assessment.days.last : assessment.day(on: selectedDay, calendar: calendar)
+        let focus = workday?.focusMinutes ?? 0
         let banner = isToday ? assessment.nudge.map { banner($0, settings: settings) } : nil
         return WorkloadPresentation(
             pace: pace(focusMinutes: focus, baseline: assessment.baseline, settings: settings),
