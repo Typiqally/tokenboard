@@ -7,6 +7,14 @@ import TokenboardCore
 
 @MainActor
 final class NativePresentationTests: XCTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        // The app creates the shared application in main.swift before any status item exists. Status items now
+        // render the dial image, which needs the window-server connection NSApplication sets up; without it a
+        // headless CI runner aborts in CGSConnectionByID.
+        _ = NSApplication.shared
+    }
+
     func testPopoverLetsTheHostedViewDriveItsSizeSoContentNeverOffsets() async throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
