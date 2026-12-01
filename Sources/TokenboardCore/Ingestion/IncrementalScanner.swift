@@ -35,7 +35,7 @@ public actor IncrementalScanner {
         self.sourceOperation = sourceOperation
     }
 
-    public func scan(file: URL, provider: Provider, calendar: Calendar) async throws -> ScanOutcome {
+    public func scan(file: URL, provider: Provider) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -143,8 +143,7 @@ public actor IncrementalScanner {
                 usageBatch,
                 agentActivity: agentActivityBatch,
                 skipped: skippedBatch,
-                checkpoint: checkpoint,
-                calendar: calendar
+                checkpoint: checkpoint
             )
             try Task.checkCancellation()
             usageCount += usageBatch.count
@@ -169,8 +168,7 @@ public actor IncrementalScanner {
 
     public func backfillActivityHistory(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
@@ -246,7 +244,7 @@ public actor IncrementalScanner {
                 offset = line.endOffset
             }
 
-            try await ledger.backfillActivitySlices(observations, calendar: calendar)
+            try await ledger.backfillActivitySlices(observations)
             try Task.checkCancellation()
             activityCount += observations.count
             if result.oversizedRecordOffset != nil {
@@ -274,8 +272,7 @@ public actor IncrementalScanner {
     /// never counts it twice, and a source whose bytes changed is left for attention instead of guessed at.
     public func backfillAgentActivity(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
@@ -307,7 +304,7 @@ public actor IncrementalScanner {
 
         var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, currentModel: nil)
         var deduplicator = UsageDeduplicator()
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+        var aggregator = AgentActivityAggregator()
         var requestCount = 0
         var offset: Int64 = 0
         while offset < countedFrom {

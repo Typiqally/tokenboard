@@ -104,13 +104,12 @@ public struct SkippedRecord: Equatable, Sendable {
 public protocol LedgerStore: Sendable {
     func migrate() async throws
     /// Atomically stores usage, the agent activity observed on the same lines, skipped records, and the
-    /// checkpoint that follows them.
+    /// checkpoint that follows them. Everything is keyed by instant; no zone is involved in writing.
     func commit(
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) async throws
     /// The byte offset below which a source's agent activity has not been counted yet, or `nil` when the
     /// source has no checkpoint. Zero means the whole source is already counted.
@@ -118,14 +117,13 @@ public protocol LedgerStore: Sendable {
     /// Stores backfilled agent activity and marks the source fully counted, only if its uncounted prefix still
     /// ends at `expectedOffset`. Either both happen or neither does.
     func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) async throws
-    func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
-    ) async throws
+    func backfillActivitySlices(_ observations: [ActivityObservation]) async throws
+    /// Reads cut days and hours in `calendar`, the zone the user is viewing from, whatever zone the usage was
+    /// recorded in. Every returned `LocalDay` is in that calendar's zone.
     func usageRows(in interval: DateInterval?, calendar: Calendar) async throws -> [DailyUsageRow]
     func hourlyUsageRows(
         in interval: DateInterval?,
@@ -158,10 +156,9 @@ public extension LedgerStore {
     func commit(
         _ usage: [NormalizedUsage],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) async throws {
-        try await commit(usage, agentActivity: [], skipped: skipped, checkpoint: checkpoint, calendar: calendar)
+        try await commit(usage, agentActivity: [], skipped: skipped, checkpoint: checkpoint)
     }
 
     func agentActivityRows(
@@ -179,7 +176,7 @@ public extension LedgerStore {
     }
 
     func hourlyUsageCoverageStart() async throws -> Date? {
-        try await hourlyUsageRows(in: nil, calendar: .current).map(\.hourStart).min()
+        try await hourlyUsageRows(in: nil, calendar: Calendar(identifier: .gregorian)).map(\.hourStart).min()
     }
 
     func activitySliceRows(
@@ -190,6 +187,6 @@ public extension LedgerStore {
     }
 
     func activitySliceCoverageStart() async throws -> Date? {
-        try await activitySliceRows(in: nil, calendar: .current).map(\.sliceStart).min()
+        try await activitySliceRows(in: nil, calendar: Calendar(identifier: .gregorian)).map(\.sliceStart).min()
     }
 }

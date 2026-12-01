@@ -83,7 +83,11 @@ public final class SQLiteConnection {
             configureForLedger: false
         )
         let (doubled, overflowed) = byteCount.multipliedReportingOverflow(by: 2)
-        let capacity = min(maximumBytes, overflowed ? maximumBytes : doubled)
+        // Small historical ledgers need fixed schema headroom: v1 to v8 can
+        // exceed twice the original image even without adding usage rows.
+        let (withSchemaHeadroom, headroomOverflow) = byteCount.addingReportingOverflow(1_048_576)
+        let capacity = min(maximumBytes, max(overflowed ? maximumBytes : doubled,
+            headroomOverflow ? maximumBytes : withSchemaHeadroom))
         guard capacity >= byteCount else {
             try? connection.close()
             throw SQLiteFailure(code: SQLITE_TOOBIG, message: "recovery image exceeds capacity")

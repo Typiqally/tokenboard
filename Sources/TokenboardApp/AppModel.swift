@@ -134,7 +134,7 @@ final class AppModel: ObservableObject {
         applicationPaths: ApplicationPaths,
         discordPresence: DiscordPresenceCoordinator? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current,
+        calendar: Calendar = ViewingCalendar.current(),
         discovery: any LogDiscovering = LogDiscovery(),
         sourcePicker: (any AppSourcePicking)? = nil,
         pasteboard: (any AppPlainTextCopying)? = nil,
@@ -390,15 +390,18 @@ final class AppModel: ObservableObject {
         companionDailyTokenTotal(for: state, at: date)
     }
 
+    /// Adopts the zone or day the Mac is in now. The calendar is always kept, even while the ledger is busy, so a
+    /// zone change is never lost; the re-query only runs when the ledger can answer it.
     func refreshForCalendarChange(_ updatedCalendar: Calendar) async {
+        calendar = updatedCalendar
         guard !isDatabaseRestoreInProgress,
               !isDatabaseRecoveryActionLocked,
               state.lifecycle == .ready else { return }
-        calendar = updatedCalendar
         await queryUsagePresentations()
         if settingsState.pricing.coveragePeriod != nil {
             await refreshSettings()
         }
+        await refreshDiscordPresenceForCalendarChange()
     }
 
     func companionPresentation(

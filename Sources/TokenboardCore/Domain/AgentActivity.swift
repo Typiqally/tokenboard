@@ -116,17 +116,39 @@ public struct AgentActivityRow: Equatable, Sendable {
     }
 }
 
-/// Groups stored usage and adapter activity into daily per-model counter rows.
+/// Agent activity of one model in one UTC quarter-hour bucket, as the ledger stores it.
+public struct AgentActivityBucketRow: Equatable, Sendable {
+    /// Unix seconds, a multiple of `UsageBucket.seconds`.
+    public let bucketStart: Int64
+    public let provider: Provider
+    public let observedModelID: String
+    public let counter: AgentActivityCounter
+    public let quantity: Int64
+
+    public init(
+        bucketStart: Int64,
+        provider: Provider,
+        observedModelID: String,
+        counter: AgentActivityCounter,
+        quantity: Int64
+    ) {
+        self.bucketStart = bucketStart
+        self.provider = provider
+        self.observedModelID = observedModelID
+        self.counter = counter
+        self.quantity = quantity
+    }
+}
+
+/// Groups stored usage and adapter activity into per-model counter rows for each UTC quarter hour.
 ///
 /// Request, context, and activity-token counters derive from the same deduplicated usage that feeds the token
-/// ledger, so they can never disagree with it. Memory is bounded by days × models × counters.
+/// ledger, so they can never disagree with it. Memory is bounded by buckets × models × counters. No calendar is
+/// involved: days are cut when the rows are read, in the zone the user is in then.
 public struct AgentActivityAggregator: Sendable {
-    private let calendar: Calendar
     private var quantities: [AgentActivityKey: Int64] = [:]
 
-    public init(calendar: Calendar) {
-        self.calendar = calendar
-    }
+    public init() {}
 
     public var isEmpty: Bool { quantities.isEmpty }
 
@@ -134,7 +156,7 @@ public struct AgentActivityAggregator: Sendable {
     public mutating func add(_ usage: NormalizedUsage) throws {
         let tokenTotal = usage.tokenTotal
         guard tokenTotal > 0 else { return }
-        let localDay = LocalDay(date: usage.timestamp, calendar: calendar)
+        let bucket = UsageBucket.start(of: usage.timestamp)
         let context = usage.contextTokens
         for (counter, quantity) in [
             (AgentActivityCounter.requests, Int64(1)),
@@ -142,17 +164,17 @@ public struct AgentActivityAggregator: Sendable {
             (.contextPeak, context),
             (.activityTokens, tokenTotal)
         ] {
-            try accumulate(quantity, counter: counter, day: localDay, provider: usage.provider, model: usage.observedModelID)
+            try accumulate(quantity, counter: counter, bucket: bucket, provider: usage.provider, model: usage.observedModelID)
         }
     }
 
     public mutating func add(_ observation: AgentActivityObservation) throws {
-        let localDay = LocalDay(date: observation.timestamp, calendar: calendar)
+        let bucket = UsageBucket.start(of: observation.timestamp)
         for (counter, quantity) in observation.delta.quantities {
             try accumulate(
                 quantity,
                 counter: counter,
-                day: localDay,
+                bucket: bucket,
                 provider: observation.provider,
                 model: observation.observedModelID
             )
@@ -160,10 +182,10 @@ public struct AgentActivityAggregator: Sendable {
     }
 
     /// Rows in a stable order so commits and tests are deterministic.
-    public var rows: [AgentActivityRow] {
+    public var rows: [AgentActivityBucketRow] {
         quantities.map { key, quantity in
-            AgentActivityRow(
-                localDay: key.localDay,
+            AgentActivityBucketRow(
+                bucketStart: key.bucketStart,
                 provider: key.provider,
                 observedModelID: key.observedModelID,
                 counter: key.counter,
@@ -171,21 +193,21 @@ public struct AgentActivityAggregator: Sendable {
             )
         }
         .sorted {
-            ($0.localDay.value, $0.localDay.timeZoneIdentifier, $0.provider.rawValue, $0.observedModelID, $0.counter.rawValue)
-                < ($1.localDay.value, $1.localDay.timeZoneIdentifier, $1.provider.rawValue, $1.observedModelID, $1.counter.rawValue)
+            ($0.bucketStart, $0.provider.rawValue, $0.observedModelID, $0.counter.rawValue)
+                < ($1.bucketStart, $1.provider.rawValue, $1.observedModelID, $1.counter.rawValue)
         }
     }
 
     private mutating func accumulate(
         _ quantity: Int64,
         counter: AgentActivityCounter,
-        day: LocalDay,
+        bucket: Int64,
         provider: Provider,
         model: String
     ) throws {
         guard quantity >= 0 else { throw AgentActivityError.negativeQuantity(counter) }
         guard quantity > 0 else { return }
-        let key = AgentActivityKey(localDay: day, provider: provider, observedModelID: model, counter: counter)
+        let key = AgentActivityKey(bucketStart: bucket, provider: provider, observedModelID: model, counter: counter)
         guard let current = quantities[key] else {
             quantities[key] = quantity
             return
@@ -202,7 +224,7 @@ public struct AgentActivityAggregator: Sendable {
 }
 
 private struct AgentActivityKey: Hashable {
-    let localDay: LocalDay
+    let bucketStart: Int64
     let provider: Provider
     let observedModelID: String
     let counter: AgentActivityCounter

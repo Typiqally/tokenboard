@@ -197,7 +197,7 @@ final class SQLiteLedgerTests: XCTestCase {
         )
         let checkpoint = checkpoint(timestamp: timestamp)
 
-        try await ledger.commit([usage, usage], skipped: [], checkpoint: checkpoint, calendar: calendar)
+        try await ledger.commit([usage, usage], skipped: [], checkpoint: checkpoint)
 
         let rows = try await ledger.usageRows(in: nil, calendar: calendar)
         XCTAssertEqual(rows.first(where: { $0.metric == .inputUncached })?.quantity, 200)
@@ -218,8 +218,7 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             usage,
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         let rows = try await ledger.hourlyUsageRows(in: nil, calendar: calendar)
@@ -249,8 +248,7 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             codexUsage + [informationalOnly],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         let rows = try await ledger.activitySliceRows(in: nil, calendar: calendar)
@@ -277,8 +275,7 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [try usage(timestamp: historical)],
             skipped: [],
-            checkpoint: checkpoint(timestamp: historical),
-            calendar: calendar
+            checkpoint: checkpoint(timestamp: historical)
         )
 
         let queriedImportedCoverage = try await ledger.activitySliceCoverageStart()
@@ -311,20 +308,19 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [try usage(timestamp: historical)],
             skipped: [],
-            checkpoint: checkpoint(timestamp: historical),
-            calendar: calendar
+            checkpoint: checkpoint(timestamp: historical)
         )
 
         let queriedImportedCoverage = try await ledger.hourlyUsageCoverageStart()
         let importedCoverage = try XCTUnwrap(queriedImportedCoverage)
-        XCTAssertEqual(importedCoverage, calendar.dateInterval(of: .hour, for: historical)?.start)
+        XCTAssertEqual(importedCoverage, Date(timeIntervalSince1970: TimeInterval(UsageBucket.start(of: historical))))
     }
 
     func testMissingSourceNeverDeletesCommittedRows() async throws {
         let (ledger, _) = try makeLedger()
         try await ledger.migrate()
         let expectedUsage = try usage()
-        try await ledger.commit([expectedUsage], skipped: [], checkpoint: checkpoint(), calendar: calendar)
+        try await ledger.commit([expectedUsage], skipped: [], checkpoint: checkpoint())
 
         let firstRead = try await ledger.usageRows(in: nil, calendar: calendar)
         let secondRead = try await ledger.usageRows(in: nil, calendar: calendar)
@@ -340,7 +336,7 @@ final class SQLiteLedgerTests: XCTestCase {
         let invalidCheckpoint = checkpoint(byteOffset: -1)
 
         do {
-            try await ledger.commit([try usage()], skipped: [skippedRecord()], checkpoint: invalidCheckpoint, calendar: calendar)
+            try await ledger.commit([try usage()], skipped: [skippedRecord()], checkpoint: invalidCheckpoint)
             XCTFail("Expected invalid checkpoint to fail its SQLite constraint")
         } catch let failure as SQLiteFailure {
             XCTAssertEqual(failure.code, 19)
@@ -373,8 +369,7 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [],
             skipped: [first, first, second],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         let skippedRecordCount = try await ledger.skippedRecordCount()
@@ -388,8 +383,7 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [],
             skipped: [skippedRecord()],
-            checkpoint: checkpoint(provider: .codex),
-            calendar: calendar
+            checkpoint: checkpoint(provider: .codex)
         )
         try await ledger.commit(
             [],
@@ -397,8 +391,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 fingerprint: fingerprintB,
                 recordHash: String(repeating: "e", count: 64)
             )],
-            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode),
-            calendar: calendar
+            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode)
         )
         try await ledger.shutdown()
 
@@ -419,16 +412,14 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [try usage(quantity: .max)],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         do {
             try await ledger.commit(
                 [try usage(quantity: 1)],
                 skipped: [skippedRecord()],
-                checkpoint: checkpoint(fingerprint: fingerprintB),
-                calendar: calendar
+                checkpoint: checkpoint(fingerprint: fingerprintB)
             )
             XCTFail("Expected SQLite integer-storage constraint to reject overflow")
         } catch let failure as SQLiteFailure {
@@ -452,32 +443,28 @@ final class SQLiteLedgerTests: XCTestCase {
             try await ledger.commit(
                 [try self.usage(modelID: "prompt\ncontents")],
                 skipped: [],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage()],
                 skipped: [self.skippedRecord(reason: "/private/session/path")],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage()],
                 skipped: [],
-                checkpoint: self.checkpoint(fingerprint: "fingerprint-a"),
-                calendar: calendar
+                checkpoint: self.checkpoint(fingerprint: "fingerprint-a")
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage()],
                 skipped: [],
-                checkpoint: self.checkpoint(lastCommittedLineHash: "line-hash"),
-                calendar: calendar
+                checkpoint: self.checkpoint(lastCommittedLineHash: "line-hash")
             )
         }
         await assertStorageValidationError {
@@ -490,8 +477,7 @@ final class SQLiteLedgerTests: XCTestCase {
                     parserVersion: 1,
                     reason: "malformed_record"
                 )],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
         await assertStorageValidationError {
@@ -504,32 +490,28 @@ final class SQLiteLedgerTests: XCTestCase {
                     parserVersion: 1,
                     reason: "malformed_record"
                 )],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage()],
                 skipped: [],
-                checkpoint: self.checkpoint(lastUsageIdentityHash: "identity-hash"),
-                calendar: calendar
+                checkpoint: self.checkpoint(lastUsageIdentityHash: "identity-hash")
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage()],
                 skipped: [],
-                checkpoint: self.checkpoint(adapterState: ["source_path": "/private/session/path"]),
-                calendar: calendar
+                checkpoint: self.checkpoint(adapterState: ["source_path": "/private/session/path"])
             )
         }
         await assertStorageValidationError {
             try await ledger.commit(
                 [try self.usage(modelID: "gpt\u{0000}test")],
                 skipped: [],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
 
@@ -562,8 +544,7 @@ final class SQLiteLedgerTests: XCTestCase {
                     checkpoint: self.checkpoint(
                         fingerprint: fingerprint,
                         adapterState: ["current_model": modelID]
-                    ),
-                    calendar: self.calendar
+                    )
                 )
             }
 
@@ -588,8 +569,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 checkpoint: checkpoint(
                     fingerprint: fingerprint,
                     adapterState: ["current_model": modelID]
-                ),
-                calendar: calendar
+                )
             )
         }
 
@@ -619,14 +599,12 @@ final class SQLiteLedgerTests: XCTestCase {
         try await ledger.commit(
             [try usage(timestamp: firstTimestamp)],
             skipped: [],
-            checkpoint: checkpoint(timestamp: firstTimestamp),
-            calendar: calendar
+            checkpoint: checkpoint(timestamp: firstTimestamp)
         )
         try await ledger.commit(
             [try usage(timestamp: secondTimestamp)],
             skipped: [],
-            checkpoint: checkpoint(timestamp: secondTimestamp),
-            calendar: calendar
+            checkpoint: checkpoint(timestamp: secondTimestamp)
         )
 
         var dayComponents = DateComponents()
@@ -687,8 +665,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 agentActivity(delta: .init(linesAdded: 12, linesRemoved: 5))
             ],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         let rows = try await ledger.agentActivityRows(in: nil, calendar: calendar)
@@ -709,8 +686,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 [try usage(quantity: quantity)],
                 agentActivity: [agentActivity(delta: .init(toolCalls: 1))],
                 skipped: [],
-                checkpoint: checkpoint(),
-                calendar: calendar
+                checkpoint: checkpoint()
             )
         }
 
@@ -727,8 +703,7 @@ final class SQLiteLedgerTests: XCTestCase {
             [],
             agentActivity: [agentActivity(delta: .init(toolCalls: .max))],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
 
         do {
@@ -736,8 +711,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 [try usage(quantity: 1)],
                 agentActivity: [agentActivity(delta: .init(toolCalls: 1))],
                 skipped: [],
-                checkpoint: checkpoint(fingerprint: fingerprintB),
-                calendar: calendar
+                checkpoint: checkpoint(fingerprint: fingerprintB)
             )
             XCTFail("Expected the integer-storage constraint to reject overflow")
         } catch let failure as SQLiteFailure {
@@ -762,14 +736,13 @@ final class SQLiteLedgerTests: XCTestCase {
                 [try self.usage()],
                 agentActivity: [self.agentActivity(modelID: "prompt\ncontents", delta: .init(tasks: 1))],
                 skipped: [],
-                checkpoint: self.checkpoint(),
-                calendar: calendar
+                checkpoint: self.checkpoint()
             )
         }
         await assertStorageValidationError {
             try await ledger.commitAgentActivityBackfill(
-                [AgentActivityRow(
-                    localDay: LocalDay(date: self.timestamp(), calendar: calendar),
+                [AgentActivityBucketRow(
+                    bucketStart: UsageBucket.start(of: self.timestamp()),
                     provider: .codex,
                     observedModelID: "/private/session/path",
                     counter: .tasks,
@@ -798,8 +771,7 @@ final class SQLiteLedgerTests: XCTestCase {
                 agentActivity(timestamp: timestamp("2026-08-05T10:00:00Z"), delta: .init(tasks: 2))
             ],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar
+            checkpoint: checkpoint()
         )
         let start = calendar.startOfDay(for: timestamp("2026-08-05T10:00:00Z"))
         let interval = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!)
@@ -815,12 +787,11 @@ final class SQLiteLedgerTests: XCTestCase {
         let missing = try await ledger.agentActivityBackfillOffset(for: fingerprintA)
         XCTAssertNil(missing)
 
-        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint(), calendar: calendar)
+        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint())
         try await ledger.commit(
             [try usage()],
             skipped: [],
-            checkpoint: checkpoint(byteOffset: 240),
-            calendar: calendar
+            checkpoint: checkpoint(byteOffset: 240)
         )
 
         let offset = try await ledger.agentActivityBackfillOffset(for: fingerprintA)
@@ -832,12 +803,11 @@ final class SQLiteLedgerTests: XCTestCase {
     func testAgentActivityBackfillCommitsExactlyOnceAndRejectsStaleOffsets() async throws {
         let (ledger, directory) = try makeLedger()
         try await ledger.migrate()
-        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint(), calendar: calendar)
+        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint())
         try await ledger.commit(
             [try usage()],
             skipped: [],
-            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode),
-            calendar: calendar
+            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode)
         )
         let connection = try SQLiteConnection(url: directory.appending(path: "ledger.sqlite"))
         try connection.execute(
@@ -845,8 +815,8 @@ final class SQLiteLedgerTests: XCTestCase {
         )
         let pending = try await ledger.agentActivityBackfillPendingCountsByProvider()
         XCTAssertEqual(pending, [.codex: 1, .claudeCode: 1])
-        let backfilledRow = AgentActivityRow(
-            localDay: LocalDay(date: timestamp(), calendar: calendar),
+        let backfilledRow = AgentActivityBucketRow(
+            bucketStart: UsageBucket.start(of: timestamp()),
             provider: .codex,
             observedModelID: "gpt-test",
             counter: .tasks,
@@ -878,12 +848,11 @@ final class SQLiteLedgerTests: XCTestCase {
     func testReleasingUncountableHistoryClearsOnlyThatProviderAndKeepsStoredRows() async throws {
         let (ledger, directory) = try makeLedger()
         try await ledger.migrate()
-        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint(), calendar: calendar)
+        try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint())
         try await ledger.commit(
             [try usage()],
             skipped: [],
-            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode),
-            calendar: calendar
+            checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode)
         )
         let connection = try SQLiteConnection(url: directory.appending(path: "ledger.sqlite"))
         try connection.execute("UPDATE source_checkpoints SET agent_activity_counted_from_offset = 120;")
@@ -906,8 +875,8 @@ final class SQLiteLedgerTests: XCTestCase {
         let connection = try SQLiteConnection(url: directory.appending(path: "ledger.sqlite"))
         try connection.execute(
             """
-            INSERT INTO daily_agent_activity VALUES(
-              '2026-08-05', 'Europe/Amsterdam', 'codex', 'gpt-test', 'future_counter', 1
+            INSERT INTO agent_activity_buckets VALUES(
+              1786269600, 'codex', 'gpt-test', 'future_counter', 1
             );
             """
         )

@@ -255,11 +255,12 @@ public struct WorkPatternCalculator: Sendable {
         let effectiveStart = max(currentInterval.start, coverageHour)
         let effectiveEnd = min(currentInterval.end, currentDayEnd)
         let interval = DateInterval(start: effectiveStart, end: effectiveEnd)
-        let focus = try focusEstimate(currentActivity, interval: interval)
+        let focus = try focusEstimate(currentActivity, interval: interval, calendar: calendar)
         let buckets = try activityBuckets(
             currentRows,
             focusBuckets: focus.buckets,
-            interval: interval
+            interval: interval,
+            calendar: calendar
         )
         let days = try dailyActivity(
             buckets: buckets,
@@ -276,7 +277,8 @@ public struct WorkPatternCalculator: Sendable {
         let activityBackedMinutes = focus.activitySliceCount * Self.activitySliceMinutes
         let schedule = try scheduleActivity(
             slices: focus.slices,
-            calendarDayCount: days.count
+            calendarDayCount: days.count,
+            calendar: calendar
         )
 
         return WorkPatternSnapshot(
@@ -329,7 +331,8 @@ public struct WorkPatternCalculator: Sendable {
                 currentFocusMinutes: totalFocusMinutes,
                 previousActivity: previousActivity,
                 previousInterval: previousInterval,
-                coverageHour: coverageHour
+                coverageHour: coverageHour,
+                calendar: calendar
             ),
             estimateComposition: WorkPatternEstimateComposition(
                 activityBackedMinutes: activityBackedMinutes,
@@ -354,19 +357,21 @@ public struct WorkPatternCalculator: Sendable {
     private func activityBuckets(
         _ rows: [HourlyUsageRow],
         focusBuckets: [ActivityBucketKey: FocusBucket],
-        interval: DateInterval
+        interval: DateInterval,
+        calendar: Calendar
     ) throws -> [ActivityBucket] {
         var grouped: [ActivityBucketKey: ActivityBucket] = [:]
         for row in rows where row.aggregation == .additive && row.quantity > 0 {
-            let localCalendar = calendar(for: row.localDay)
-            guard let hourStart = localCalendar.dateInterval(of: .hour, for: row.hourStart)?.start
+            guard let hourStart = calendar.dateInterval(of: .hour, for: row.hourStart)?.start
             else { throw UsageHistoryError.calendarArithmeticFailure }
             guard hourStart >= interval.start, hourStart < interval.end else { continue }
-            let key = ActivityBucketKey(hourStart: hourStart, localDayValue: row.localDay.value)
+            let localDay = LocalDay(date: hourStart, calendar: calendar)
+            let key = ActivityBucketKey(hourStart: hourStart, localDayValue: localDay.value)
             let total = try checkedAdd(grouped[key]?.tokenTotal ?? 0, row.quantity)
             grouped[key] = bucket(
                 hourStart: hourStart,
-                localDay: row.localDay,
+                localDay: localDay,
+                calendar: calendar,
                 tokenTotal: total,
                 focusMinuteCount: grouped[key]?.focusMinuteCount ?? 0
             )
@@ -376,6 +381,7 @@ public struct WorkPatternCalculator: Sendable {
                 grouped[key] = bucket(
                     hourStart: existing.hourStart,
                     localDay: existing.localDay,
+                    calendar: calendar,
                     tokenTotal: existing.tokenTotal,
                     focusMinuteCount: focus.minuteCount
                 )
@@ -383,6 +389,7 @@ public struct WorkPatternCalculator: Sendable {
                 grouped[key] = bucket(
                     hourStart: key.hourStart,
                     localDay: focus.localDay,
+                    calendar: calendar,
                     tokenTotal: 0,
                     focusMinuteCount: focus.minuteCount
                 )
@@ -513,10 +520,11 @@ public struct WorkPatternCalculator: Sendable {
         currentFocusMinutes: Int,
         previousActivity: [ActivitySliceRow],
         previousInterval: DateInterval,
-        coverageHour: Date
+        coverageHour: Date,
+        calendar: Calendar
     ) throws -> WorkPatternComparison? {
         guard coverageHour <= previousInterval.start else { return nil }
-        let previous = try focusEstimate(previousActivity, interval: previousInterval).totalMinutes
+        let previous = try focusEstimate(previousActivity, interval: previousInterval, calendar: calendar).totalMinutes
         let delta = currentFocusMinutes - previous
         return WorkPatternComparison(
             currentFocusMinutes: currentFocusMinutes,
@@ -528,14 +536,14 @@ public struct WorkPatternCalculator: Sendable {
 
     private func focusEstimate(
         _ rows: [ActivitySliceRow],
-        interval: DateInterval
+        interval: DateInterval,
+        calendar: Calendar
     ) throws -> FocusEstimate {
         var unique: [ActivitySliceIdentity: ActivitySlice] = [:]
         for row in rows {
             let sliceStart = fiveMinuteStart(row.sliceStart)
             guard sliceStart >= interval.start, sliceStart < interval.end else { continue }
-            let localCalendar = calendar(for: row.localDay)
-            let localDay = LocalDay(date: sliceStart, calendar: localCalendar)
+            let localDay = LocalDay(date: sliceStart, calendar: calendar)
             let identity = ActivitySliceIdentity(
                 sliceStart: sliceStart,
                 localDayValue: localDay.value,
@@ -583,13 +591,12 @@ public struct WorkPatternCalculator: Sendable {
 
         var focusBuckets: [ActivityBucketKey: FocusBucket] = [:]
         for session in sessions {
-            let localCalendar = calendar(for: session.localDay)
             var sliceStart = session.firstSliceStart
             while sliceStart <= session.lastSliceStart {
-                guard let hourStart = localCalendar.dateInterval(of: .hour, for: sliceStart)?.start else {
+                guard let hourStart = calendar.dateInterval(of: .hour, for: sliceStart)?.start else {
                     throw UsageHistoryError.calendarArithmeticFailure
                 }
-                let localDay = LocalDay(date: sliceStart, calendar: localCalendar)
+                let localDay = LocalDay(date: sliceStart, calendar: calendar)
                 let key = ActivityBucketKey(
                     hourStart: hourStart,
                     localDayValue: localDay.value
@@ -690,12 +697,13 @@ public struct WorkPatternCalculator: Sendable {
 
     private func scheduleActivity(
         slices: [ActivitySlice],
-        calendarDayCount: Int
+        calendarDayCount: Int,
+        calendar: Calendar
     ) throws -> ScheduleActivity {
         let observations = slices.map { slice in
             ScheduleActivityObservation(
                 slice: slice,
-                minuteOfDay: minuteOfDay(for: slice)
+                minuteOfDay: minuteOfDay(for: slice, calendar: calendar)
             )
         }
         let circularMinutes = circularlySortedMinutes(
@@ -720,15 +728,14 @@ public struct WorkPatternCalculator: Sendable {
 
         var byWorkday: [FocusDayKey: [ScheduleActivityObservation]] = [:]
         for observation in observations {
-            let localCalendar = calendar(for: observation.slice.localDay)
-            guard let shiftedDate = localCalendar.date(
+            guard let shiftedDate = calendar.date(
                 byAdding: .minute,
                 value: -scheduleStartMinute,
                 to: observation.slice.sliceStart
             ) else {
                 throw UsageHistoryError.calendarArithmeticFailure
             }
-            let shiftedDay = LocalDay(date: shiftedDate, calendar: localCalendar)
+            let shiftedDay = LocalDay(date: shiftedDate, calendar: calendar)
             let key = FocusDayKey(
                 localDayValue: shiftedDay.value,
                 timeZoneIdentifier: shiftedDay.timeZoneIdentifier
@@ -749,9 +756,8 @@ public struct WorkPatternCalculator: Sendable {
         )
     }
 
-    private func minuteOfDay(for slice: ActivitySlice) -> Int {
-        let localCalendar = calendar(for: slice.localDay)
-        let components = localCalendar.dateComponents([.hour, .minute], from: slice.sliceStart)
+    private func minuteOfDay(for slice: ActivitySlice, calendar: Calendar) -> Int {
+        let components = calendar.dateComponents([.hour, .minute], from: slice.sliceStart)
         return (components.hour ?? 0) * 60 + (components.minute ?? 0)
     }
 
@@ -812,16 +818,16 @@ public struct WorkPatternCalculator: Sendable {
     private func bucket(
         hourStart: Date,
         localDay: LocalDay,
+        calendar: Calendar,
         tokenTotal: Int64,
         focusMinuteCount: Int
     ) -> ActivityBucket {
-        let localCalendar = calendar(for: localDay)
-        return ActivityBucket(
+        ActivityBucket(
             hourStart: hourStart,
             localDay: localDay,
-            hour: localCalendar.component(.hour, from: hourStart),
+            hour: calendar.component(.hour, from: hourStart),
             weekday: WorkWeekday(
-                calendarWeekday: localCalendar.component(.weekday, from: hourStart)
+                calendarWeekday: calendar.component(.weekday, from: hourStart)
             ),
             tokenTotal: tokenTotal,
             focusMinuteCount: focusMinuteCount
@@ -839,28 +845,19 @@ public struct WorkPatternCalculator: Sendable {
         return result
     }
 
-    private func calendar(for localDay: LocalDay) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "en_US_POSIX")
-        calendar.timeZone = TimeZone(identifier: localDay.timeZoneIdentifier) ?? .current
-        return calendar
-    }
-
     private func weekday(for day: LocalDay, calendar: Calendar) -> WorkWeekday {
         let values = day.value.split(separator: "-").compactMap { Int($0) }
         guard values.count == 3 else { return .monday }
-        var localCalendar = calendar
-        localCalendar.timeZone = TimeZone(identifier: day.timeZoneIdentifier) ?? calendar.timeZone
         let components = DateComponents(
-            calendar: localCalendar,
-            timeZone: localCalendar.timeZone,
+            calendar: calendar,
+            timeZone: calendar.timeZone,
             year: values[0],
             month: values[1],
             day: values[2],
             hour: 12
         )
-        guard let date = localCalendar.date(from: components) else { return .monday }
-        return WorkWeekday(calendarWeekday: localCalendar.component(.weekday, from: date))
+        guard let date = calendar.date(from: components) else { return .monday }
+        return WorkWeekday(calendarWeekday: calendar.component(.weekday, from: date))
     }
 
     private func fiveMinuteStart(_ date: Date) -> Date {

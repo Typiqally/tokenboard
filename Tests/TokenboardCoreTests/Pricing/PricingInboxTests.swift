@@ -250,18 +250,16 @@ private actor PricingCatalogTestLedger: LedgerStore {
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) {}
     func agentActivityBackfillOffset(for fingerprint: String) -> Int64? { nil }
     func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) {}
     func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
+        _ observations: [ActivityObservation]
     ) {}
     func usageRows(in interval: DateInterval?, calendar: Calendar) -> [DailyUsageRow] { [] }
     func checkpoint(for fingerprint: String) -> SourceCheckpoint? { nil }

@@ -69,7 +69,6 @@ final class RichPopoverController: NSObject, NSPopoverDelegate {
     private let model: AppModel?
     private let activateApplication: () -> Void
     private var stateObservation: AnyCancellable?
-    private var calendarObservations: Set<AnyCancellable> = []
     private lazy var clickAwayDismissal = PopoverClickAwayDismissal(
         monitor: GlobalMouseDownMonitor(),
         dismiss: { [weak self] in self?.popover.performClose(nil) }
@@ -108,7 +107,6 @@ final class RichPopoverController: NSObject, NSPopoverDelegate {
             self?.applyPopoverSize(companionEnabled: state.companion.isVisible)
             self?.updateStatus(for: state)
         }
-        observeCalendarChanges()
         updateStatus(for: model.state)
     }
 
@@ -245,20 +243,6 @@ final class RichPopoverController: NSObject, NSPopoverDelegate {
         image?.isTemplate = true
         button.image = image
         button.imagePosition = image == nil ? .noImage : (title.isEmpty ? .imageOnly : .imageLeading)
-    }
-
-    private func observeCalendarChanges() {
-        let center = NotificationCenter.default
-        center.publisher(for: .NSCalendarDayChanged)
-            .merge(with: center.publisher(for: .NSSystemTimeZoneDidChange))
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, let model = self.model else { return }
-                Task { @MainActor in
-                    await model.refreshForCalendarChange(.current)
-                }
-            }
-            .store(in: &calendarObservations)
     }
 
     @objc private func togglePopover() {

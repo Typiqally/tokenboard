@@ -144,8 +144,7 @@ final class TimeZoneTravelTests: XCTestCase {
                 delta: AgentActivityDelta(tasks: 2, toolCalls: 5)
             )],
             skipped: [],
-            checkpoint: checkpoint(),
-            calendar: calendar("America/Chicago")
+            checkpoint: checkpoint()
         )
         let tokyoRows = try await ledger.agentActivityRows(in: nil, calendar: calendar("Asia/Tokyo"))
         XCTAssertEqual(Set(tokyoRows.map(\.localDay.value)), ["2026-08-06"])
@@ -188,8 +187,12 @@ final class TimeZoneTravelTests: XCTestCase {
         return (ledger, directory)
     }
 
+    /// Writing takes no zone at all; the process zone is switched anyway to prove nothing reads it.
     private func commit(_ ledger: SQLiteLedger, _ usage: [NormalizedUsage], ingestedIn zone: String) async throws {
-        try await ledger.commit(usage, skipped: [], checkpoint: checkpoint(), calendar: calendar(zone))
+        let original = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: zone)!
+        defer { NSTimeZone.default = original }
+        try await ledger.commit(usage, skipped: [], checkpoint: checkpoint())
     }
 
     private func calendar(_ identifier: String) -> Calendar {

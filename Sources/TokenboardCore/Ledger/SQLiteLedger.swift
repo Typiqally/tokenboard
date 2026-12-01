@@ -62,6 +62,7 @@ public actor SQLiteLedger: LedgerStore {
             backupDirectory: backupDirectory,
             migrations: Migrations.all
         ).migrate(createPreMigrationBackup: createPreMigrationBackup)
+        try copyDayKeyedHistoryIntoBucketsOnce(using: connection)
         privacyHasher = try loadOrCreatePrivacyHasher(using: connection)
     }
 
@@ -145,8 +146,7 @@ public actor SQLiteLedger: LedgerStore {
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) throws {
         let connection = try requiredConnection()
         try validateStorageBoundary(
@@ -155,10 +155,13 @@ public actor SQLiteLedger: LedgerStore {
             skipped: skipped,
             checkpoint: checkpoint
         )
-        let groupedUsage = try grouped(usage, calendar: calendar)
-        let groupedHourlyUsage = try groupedHourly(usage, calendar: calendar)
-        let activitySlices = try groupedActivitySlices(usage, calendar: calendar)
-        var agentActivityAggregator = AgentActivityAggregator(calendar: calendar)
+        let usageBuckets = try Self.usageBuckets(usage)
+        let activitySlices = Self.activitySlices(usage.compactMap { entry in
+            entry.metrics.contains { metric, quantity in metric.aggregation == .additive && quantity > 0 }
+                ? ActivityObservation(timestamp: entry.timestamp, provider: entry.provider)
+                : nil
+        })
+        var agentActivityAggregator = AgentActivityAggregator()
         for entry in usage {
             try agentActivityAggregator.add(entry)
         }
@@ -171,17 +174,14 @@ public actor SQLiteLedger: LedgerStore {
 
         try connection.beginTransaction()
         do {
-            for row in groupedUsage {
-                try upsertUsage(row, using: connection)
+            for row in usageBuckets {
+                try upsertUsageBucket(row, using: connection)
             }
-            for row in groupedHourlyUsage {
-                try upsertHourlyUsage(row, using: connection)
-            }
-            for row in activitySlices {
-                try insertActivitySlice(row, using: connection)
+            for sliceStart in activitySlices {
+                try insertActivitySlice(sliceStart, using: connection)
             }
             for row in agentActivityRows {
-                try upsertAgentActivity(row, using: connection)
+                try upsertAgentActivityBucket(row, using: connection)
             }
             for record in skipped {
                 try insertSkippedRecord(record, using: connection)
@@ -199,16 +199,13 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
-    public func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
-    ) throws {
+    public func backfillActivitySlices(_ observations: [ActivityObservation]) throws {
         let connection = try requiredConnection()
-        let rows = groupedActivitySlices(observations, calendar: calendar)
+        let slices = Self.activitySlices(observations)
         try connection.beginTransaction()
         do {
-            for row in rows {
-                try insertActivitySlice(row, using: connection)
+            for sliceStart in slices {
+                try insertActivitySlice(sliceStart, using: connection)
             }
             try connection.commitTransaction()
         } catch {
@@ -240,7 +237,7 @@ public actor SQLiteLedger: LedgerStore {
     }
 
     public func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) throws {
@@ -260,7 +257,7 @@ public actor SQLiteLedger: LedgerStore {
         try connection.beginTransaction()
         do {
             for row in rows {
-                try upsertAgentActivity(row, using: connection)
+                try upsertAgentActivityBucket(row, using: connection)
             }
             let statement = try prepare(
                 """
@@ -339,146 +336,15 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
-    public func agentActivityRows(
-        in interval: DateInterval?,
-        calendar: Calendar
-    ) async throws -> [AgentActivityRow] {
-        let connection = try requiredConnection()
-        let statement: OpaquePointer
-        if let interval {
-            let days = try localDayBounds(of: interval, calendar: calendar)
-            statement = try prepare(
-                """
-                SELECT local_day, time_zone, provider, observed_model_id, counter, quantity
-                FROM daily_agent_activity
-                WHERE local_day >= ? AND local_day <= ?
-                ORDER BY local_day, time_zone, provider, observed_model_id, counter;
-                """,
-                using: connection
-            )
-            try bind(days.first.value, to: statement, at: 1, using: connection)
-            try bind(days.last.value, to: statement, at: 2, using: connection)
-        } else {
-            statement = try prepare(
-                """
-                SELECT local_day, time_zone, provider, observed_model_id, counter, quantity
-                FROM daily_agent_activity
-                ORDER BY local_day, time_zone, provider, observed_model_id, counter;
-                """,
-                using: connection
-            )
-        }
-        defer { sqlite3_finalize(statement) }
-
-        var rows: [AgentActivityRow] = []
-        while true {
-            let result = sqlite3_step(statement)
-            switch result {
-            case SQLITE_ROW:
-                rows.append(try agentActivityRow(from: statement))
-            case SQLITE_DONE:
-                return rows
-            default:
-                throw failure(result, using: connection)
-            }
-        }
-    }
-
-    public func usageRows(in interval: DateInterval?, calendar: Calendar) throws -> [DailyUsageRow] {
-        let connection = try requiredConnection()
-        let statement: OpaquePointer
-        if let interval {
-            let (firstDay, lastDay) = try localDayBounds(of: interval, calendar: calendar)
-            statement = try prepare(
-                """
-                SELECT local_day, time_zone, provider, observed_model_id, metric, aggregation, quantity
-                FROM daily_usage
-                WHERE local_day >= ? AND local_day <= ?
-                ORDER BY local_day, time_zone, provider, observed_model_id, metric;
-                """,
-                using: connection
-            )
-            try bind(firstDay.value, to: statement, at: 1, using: connection)
-            try bind(lastDay.value, to: statement, at: 2, using: connection)
-        } else {
-            statement = try prepare(
-                """
-                SELECT local_day, time_zone, provider, observed_model_id, metric, aggregation, quantity
-                FROM daily_usage
-                ORDER BY local_day, time_zone, provider, observed_model_id, metric;
-                """,
-                using: connection
-            )
-        }
-        defer { sqlite3_finalize(statement) }
-
-        var rows: [DailyUsageRow] = []
-        while true {
-            let result = sqlite3_step(statement)
-            switch result {
-            case SQLITE_ROW:
-                rows.append(try usageRow(from: statement))
-            case SQLITE_DONE:
-                return rows
-            default:
-                throw failure(result, using: connection)
-            }
-        }
-    }
-
-    public func hourlyUsageRows(
-        in interval: DateInterval?,
-        calendar: Calendar
-    ) async throws -> [HourlyUsageRow] {
-        let connection = try requiredConnection()
-        let statement: OpaquePointer
-        if let interval {
-            statement = try prepare(
-                """
-                SELECT hour_start, local_day, time_zone, provider, observed_model_id,
-                       metric, aggregation, quantity
-                FROM hourly_usage
-                WHERE hour_start >= ? AND hour_start < ?
-                ORDER BY hour_start, time_zone, provider, observed_model_id, metric;
-                """,
-                using: connection
-            )
-            try bind(epochSeconds(interval.start), to: statement, at: 1, using: connection)
-            try bind(epochSeconds(interval.end), to: statement, at: 2, using: connection)
-        } else {
-            statement = try prepare(
-                """
-                SELECT hour_start, local_day, time_zone, provider, observed_model_id,
-                       metric, aggregation, quantity
-                FROM hourly_usage
-                ORDER BY hour_start, time_zone, provider, observed_model_id, metric;
-                """,
-                using: connection
-            )
-        }
-        defer { sqlite3_finalize(statement) }
-
-        var rows: [HourlyUsageRow] = []
-        while true {
-            let result = sqlite3_step(statement)
-            switch result {
-            case SQLITE_ROW:
-                rows.append(try hourlyUsageRow(from: statement))
-            case SQLITE_DONE:
-                return rows
-            default:
-                throw failure(result, using: connection)
-            }
-        }
-    }
-
+    /// When usage with an exact time of day begins: hourly storage arrived in v4, and imported history can
+    /// reach further back. Day-only history copied from before v4 also counts, at its local noon.
     public func hourlyUsageCoverageStart() async throws -> Date? {
         let connection = try requiredConnection()
         let statement = try prepare(
             """
             SELECT
               strftime('%s', (SELECT applied_at FROM schema_migrations WHERE version = 4)),
-              (SELECT MIN(hour_start) FROM hourly_usage);
+              (SELECT MIN(bucket_start) FROM usage_buckets);
             """,
             using: connection
         )
@@ -493,50 +359,6 @@ public actor SQLiteLedger: LedgerStore {
             ? nil
             : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 1)))
         return [migrationDate, firstUsageDate].compactMap { $0 }.min()
-    }
-
-    public func activitySliceRows(
-        in interval: DateInterval?,
-        calendar: Calendar
-    ) async throws -> [ActivitySliceRow] {
-        let connection = try requiredConnection()
-        let statement: OpaquePointer
-        if let interval {
-            statement = try prepare(
-                """
-                SELECT slice_start, local_day, time_zone, provider
-                FROM activity_slices
-                WHERE slice_start >= ? AND slice_start < ?
-                ORDER BY slice_start, time_zone, provider;
-                """,
-                using: connection
-            )
-            try bind(epochSeconds(interval.start), to: statement, at: 1, using: connection)
-            try bind(epochSeconds(interval.end), to: statement, at: 2, using: connection)
-        } else {
-            statement = try prepare(
-                """
-                SELECT slice_start, local_day, time_zone, provider
-                FROM activity_slices
-                ORDER BY slice_start, time_zone, provider;
-                """,
-                using: connection
-            )
-        }
-        defer { sqlite3_finalize(statement) }
-
-        var rows: [ActivitySliceRow] = []
-        while true {
-            let result = sqlite3_step(statement)
-            switch result {
-            case SQLITE_ROW:
-                rows.append(try activitySliceRow(from: statement))
-            case SQLITE_DONE:
-                return rows
-            default:
-                throw failure(result, using: connection)
-            }
-        }
     }
 
     public func activitySliceCoverageStart() async throws -> Date? {
@@ -693,7 +515,7 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
-    private func requiredConnection() throws -> SQLiteConnection {
+    func requiredConnection() throws -> SQLiteConnection {
         guard !isClosed else { throw LedgerError.connectionClosed }
         guard let connection else { throw LedgerError.notMigrated }
         return connection
@@ -1186,204 +1008,6 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
-    private func grouped(_ usage: [NormalizedUsage], calendar: Calendar) throws -> [DailyUsageRow] {
-        var quantities: [UsageKey: Int64] = [:]
-        for entry in usage {
-            let localDay = LocalDay(date: entry.timestamp, calendar: calendar)
-            for (metric, quantity) in entry.metrics {
-                let key = UsageKey(
-                    localDay: localDay,
-                    provider: entry.provider,
-                    observedModelID: entry.observedModelID,
-                    metric: metric
-                )
-                let current = quantities[key, default: 0]
-                let (total, overflow) = current.addingReportingOverflow(quantity)
-                guard !overflow else { throw LedgerError.quantityOverflow }
-                quantities[key] = total
-            }
-        }
-        return quantities.map { key, quantity in
-            DailyUsageRow(
-                localDay: key.localDay,
-                provider: key.provider,
-                observedModelID: key.observedModelID,
-                metric: key.metric,
-                aggregation: key.metric.aggregation,
-                quantity: quantity
-            )
-        }
-    }
-
-    private func groupedHourly(
-        _ usage: [NormalizedUsage],
-        calendar: Calendar
-    ) throws -> [HourlyUsageRow] {
-        var quantities: [HourlyUsageKey: Int64] = [:]
-        for entry in usage {
-            guard let hourStart = calendar.dateInterval(of: .hour, for: entry.timestamp)?.start else {
-                throw LedgerError.corruptData("could not calculate local usage hour")
-            }
-            let localDay = LocalDay(date: entry.timestamp, calendar: calendar)
-            for (metric, quantity) in entry.metrics {
-                let key = HourlyUsageKey(
-                    hourStart: hourStart,
-                    localDay: localDay,
-                    provider: entry.provider,
-                    observedModelID: entry.observedModelID,
-                    metric: metric
-                )
-                let current = quantities[key, default: 0]
-                let (total, overflow) = current.addingReportingOverflow(quantity)
-                guard !overflow else { throw LedgerError.quantityOverflow }
-                quantities[key] = total
-            }
-        }
-        return quantities.map { key, quantity in
-            HourlyUsageRow(
-                hourStart: key.hourStart,
-                localDay: key.localDay,
-                provider: key.provider,
-                observedModelID: key.observedModelID,
-                metric: key.metric,
-                aggregation: key.metric.aggregation,
-                quantity: quantity
-            )
-        }
-    }
-
-    private func groupedActivitySlices(
-        _ usage: [NormalizedUsage],
-        calendar: Calendar
-    ) throws -> [ActivitySliceRow] {
-        let observations = usage.compactMap { entry -> ActivityObservation? in
-            guard entry.metrics.contains(where: { metric, quantity in
-                metric.aggregation == .additive && quantity > 0
-            }) else { return nil }
-            return ActivityObservation(timestamp: entry.timestamp, provider: entry.provider)
-        }
-        return groupedActivitySlices(observations, calendar: calendar)
-    }
-
-    private func groupedActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
-    ) -> [ActivitySliceRow] {
-        let rows = observations.map { observation in
-            let sliceStart = Date(
-                timeIntervalSince1970: floor(observation.timestamp.timeIntervalSince1970 / 300) * 300
-            )
-            return ActivitySliceRow(
-                sliceStart: sliceStart,
-                localDay: LocalDay(date: sliceStart, calendar: calendar),
-                provider: observation.provider
-            )
-        }
-        return Array(Set(rows.map(ActivitySliceKey.init))).map(\.row).sorted {
-            if $0.sliceStart != $1.sliceStart { return $0.sliceStart < $1.sliceStart }
-            if $0.localDay.timeZoneIdentifier != $1.localDay.timeZoneIdentifier {
-                return $0.localDay.timeZoneIdentifier < $1.localDay.timeZoneIdentifier
-            }
-            return $0.provider.rawValue < $1.provider.rawValue
-        }
-    }
-
-    private func upsertUsage(_ row: DailyUsageRow, using connection: SQLiteConnection) throws {
-        let statement = try prepare(
-            """
-            INSERT INTO daily_usage(local_day, time_zone, provider, observed_model_id, metric, aggregation, quantity)
-            VALUES(?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(local_day, time_zone, provider, observed_model_id, metric)
-            DO UPDATE SET quantity = quantity + excluded.quantity;
-            """,
-            using: connection
-        )
-        defer { sqlite3_finalize(statement) }
-        try bind(row.localDay.value, to: statement, at: 1, using: connection)
-        try bind(row.localDay.timeZoneIdentifier, to: statement, at: 2, using: connection)
-        try bind(row.provider.rawValue, to: statement, at: 3, using: connection)
-        try bind(row.observedModelID, to: statement, at: 4, using: connection)
-        try bind(row.metric.rawValue, to: statement, at: 5, using: connection)
-        try bind(row.aggregation.rawValue, to: statement, at: 6, using: connection)
-        try bind(row.quantity, to: statement, at: 7, using: connection)
-        try stepDone(statement, using: connection)
-    }
-
-    private func upsertHourlyUsage(
-        _ row: HourlyUsageRow,
-        using connection: SQLiteConnection
-    ) throws {
-        let statement = try prepare(
-            """
-            INSERT INTO hourly_usage(
-              hour_start, local_day, time_zone, provider, observed_model_id,
-              metric, aggregation, quantity
-            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(hour_start, time_zone, provider, observed_model_id, metric)
-            DO UPDATE SET quantity = quantity + excluded.quantity;
-            """,
-            using: connection
-        )
-        defer { sqlite3_finalize(statement) }
-        try bind(epochSeconds(row.hourStart), to: statement, at: 1, using: connection)
-        try bind(row.localDay.value, to: statement, at: 2, using: connection)
-        try bind(row.localDay.timeZoneIdentifier, to: statement, at: 3, using: connection)
-        try bind(row.provider.rawValue, to: statement, at: 4, using: connection)
-        try bind(row.observedModelID, to: statement, at: 5, using: connection)
-        try bind(row.metric.rawValue, to: statement, at: 6, using: connection)
-        try bind(row.aggregation.rawValue, to: statement, at: 7, using: connection)
-        try bind(row.quantity, to: statement, at: 8, using: connection)
-        try stepDone(statement, using: connection)
-    }
-
-    private func insertActivitySlice(
-        _ row: ActivitySliceRow,
-        using connection: SQLiteConnection
-    ) throws {
-        let statement = try prepare(
-            """
-            INSERT OR IGNORE INTO activity_slices(
-              slice_start, local_day, time_zone, provider
-            ) VALUES(?, ?, ?, ?);
-            """,
-            using: connection
-        )
-        defer { sqlite3_finalize(statement) }
-        try bind(epochSeconds(row.sliceStart), to: statement, at: 1, using: connection)
-        try bind(row.localDay.value, to: statement, at: 2, using: connection)
-        try bind(row.localDay.timeZoneIdentifier, to: statement, at: 3, using: connection)
-        try bind(row.provider.rawValue, to: statement, at: 4, using: connection)
-        try stepDone(statement, using: connection)
-    }
-
-    private func upsertAgentActivity(
-        _ row: AgentActivityRow,
-        using connection: SQLiteConnection
-    ) throws {
-        let combinedQuantity = switch row.counter.aggregation {
-        case .sum: "quantity + excluded.quantity"
-        case .maximum: "max(quantity, excluded.quantity)"
-        }
-        let statement = try prepare(
-            """
-            INSERT INTO daily_agent_activity(
-              local_day, time_zone, provider, observed_model_id, counter, quantity
-            ) VALUES(?, ?, ?, ?, ?, ?)
-            ON CONFLICT(local_day, time_zone, provider, observed_model_id, counter)
-            DO UPDATE SET quantity = \(combinedQuantity);
-            """,
-            using: connection
-        )
-        defer { sqlite3_finalize(statement) }
-        try bind(row.localDay.value, to: statement, at: 1, using: connection)
-        try bind(row.localDay.timeZoneIdentifier, to: statement, at: 2, using: connection)
-        try bind(row.provider.rawValue, to: statement, at: 3, using: connection)
-        try bind(row.observedModelID, to: statement, at: 4, using: connection)
-        try bind(row.counter.rawValue, to: statement, at: 5, using: connection)
-        try bind(row.quantity, to: statement, at: 6, using: connection)
-        try stepDone(statement, using: connection)
-    }
-
     private func insertSkippedRecord(_ record: SkippedRecord, using connection: SQLiteConnection) throws {
         let statement = try prepare(
             """
@@ -1441,90 +1065,6 @@ public actor SQLiteLedger: LedgerStore {
         try stepDone(statement, using: connection)
     }
 
-    private func usageRow(from statement: OpaquePointer) throws -> DailyUsageRow {
-        let localDay = try requiredText(statement, at: 0)
-        let timeZone = try requiredText(statement, at: 1)
-        guard let provider = Provider(rawValue: try requiredText(statement, at: 2)),
-              let metric = UsageMetric(rawValue: try requiredText(statement, at: 4)),
-              let aggregation = MetricAggregation(rawValue: try requiredText(statement, at: 5)) else {
-            throw LedgerError.corruptData("daily usage enum value is invalid")
-        }
-        return DailyUsageRow(
-            localDay: try decodedLocalDay(value: localDay, timeZoneIdentifier: timeZone),
-            provider: provider,
-            observedModelID: try requiredText(statement, at: 3),
-            metric: metric,
-            aggregation: aggregation,
-            quantity: sqlite3_column_int64(statement, 6)
-        )
-    }
-
-    private func hourlyUsageRow(from statement: OpaquePointer) throws -> HourlyUsageRow {
-        let localDay = try requiredText(statement, at: 1)
-        let timeZone = try requiredText(statement, at: 2)
-        guard let provider = Provider(rawValue: try requiredText(statement, at: 3)),
-              let metric = UsageMetric(rawValue: try requiredText(statement, at: 5)),
-              let aggregation = MetricAggregation(rawValue: try requiredText(statement, at: 6)) else {
-            throw LedgerError.corruptData("hourly usage enum value is invalid")
-        }
-        return HourlyUsageRow(
-            hourStart: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 0))),
-            localDay: try decodedLocalDay(value: localDay, timeZoneIdentifier: timeZone),
-            provider: provider,
-            observedModelID: try requiredText(statement, at: 4),
-            metric: metric,
-            aggregation: aggregation,
-            quantity: sqlite3_column_int64(statement, 7)
-        )
-    }
-
-    private func agentActivityRow(from statement: OpaquePointer) throws -> AgentActivityRow {
-        let localDay = try requiredText(statement, at: 0)
-        let timeZone = try requiredText(statement, at: 1)
-        guard let provider = Provider(rawValue: try requiredText(statement, at: 2)),
-              let counter = AgentActivityCounter(rawValue: try requiredText(statement, at: 4)) else {
-            throw LedgerError.corruptData("agent activity enum value is invalid")
-        }
-        return AgentActivityRow(
-            localDay: try decodedLocalDay(value: localDay, timeZoneIdentifier: timeZone),
-            provider: provider,
-            observedModelID: try requiredText(statement, at: 3),
-            counter: counter,
-            quantity: sqlite3_column_int64(statement, 5)
-        )
-    }
-
-    private func localDayBounds(
-        of interval: DateInterval,
-        calendar: Calendar
-    ) throws -> (first: LocalDay, last: LocalDay) {
-        guard let lastDate = calendar.date(byAdding: .day, value: -1, to: interval.end) else {
-            throw LedgerError.corruptData("could not calculate interval end day")
-        }
-        return (
-            LocalDay(date: interval.start, calendar: calendar),
-            LocalDay(date: lastDate, calendar: calendar)
-        )
-    }
-
-    private func activitySliceRow(from statement: OpaquePointer) throws -> ActivitySliceRow {
-        let localDay = try requiredText(statement, at: 1)
-        let timeZone = try requiredText(statement, at: 2)
-        guard let provider = Provider(rawValue: try requiredText(statement, at: 3)) else {
-            throw LedgerError.corruptData("activity slice provider is invalid")
-        }
-        return ActivitySliceRow(
-            sliceStart: Date(
-                timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 0))
-            ),
-            localDay: try decodedLocalDay(
-                value: localDay,
-                timeZoneIdentifier: timeZone
-            ),
-            provider: provider
-        )
-    }
-
     private func decodedCheckpoint(from statement: OpaquePointer) throws -> SourceCheckpoint {
         guard let provider = Provider(rawValue: try requiredText(statement, at: 1)) else {
             throw LedgerError.corruptData("checkpoint provider is invalid")
@@ -1545,23 +1085,6 @@ public actor SQLiteLedger: LedgerStore {
         )
     }
 
-    private func decodedLocalDay(value: String, timeZoneIdentifier: String) throws -> LocalDay {
-        let components = value.split(separator: "-", omittingEmptySubsequences: false)
-        guard components.count == 3,
-              let year = Int(components[0]),
-              let month = Int(components[1]),
-              let day = Int(components[2]),
-              let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
-            throw LedgerError.corruptData("daily usage local day is invalid")
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else {
-            throw LedgerError.corruptData("daily usage local day is invalid")
-        }
-        return LocalDay(date: date, calendar: calendar)
-    }
-
     private func encodedJSON<Value: Encodable>(_ value: Value) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -1580,7 +1103,7 @@ public actor SQLiteLedger: LedgerStore {
         String(date.timeIntervalSince1970)
     }
 
-    private func epochSeconds(_ date: Date) -> Int64 {
+    func epochSeconds(_ date: Date) -> Int64 {
         Int64(date.timeIntervalSince1970.rounded())
     }
 
@@ -1591,30 +1114,30 @@ public actor SQLiteLedger: LedgerStore {
         return Date(timeIntervalSince1970: timestamp)
     }
 
-    private func prepare(_ sql: String, using connection: SQLiteConnection) throws -> OpaquePointer {
+    func prepare(_ sql: String, using connection: SQLiteConnection) throws -> OpaquePointer {
         var statement: OpaquePointer?
         let result = sqlite3_prepare_v2(connection.handle, sql, -1, &statement, nil)
         guard result == SQLITE_OK, let statement else { throw failure(result, using: connection) }
         return statement
     }
 
-    private func bind(_ value: String, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
+    func bind(_ value: String, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
         try sqliteBindText(value, to: statement, at: index, using: connection)
     }
 
-    private func bind(_ value: Int64, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
+    func bind(_ value: Int64, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
         let result = sqlite3_bind_int64(statement, index, value)
         guard result == SQLITE_OK else { throw failure(result, using: connection) }
     }
 
-    private func bind(_ value: Data, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
+    func bind(_ value: Data, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
         let result = value.withUnsafeBytes { bytes in
             sqlite3_bind_blob(statement, index, bytes.baseAddress, Int32(value.count), sqliteTransient)
         }
         guard result == SQLITE_OK else { throw failure(result, using: connection) }
     }
 
-    private func bind(_ value: String?, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
+    func bind(_ value: String?, to statement: OpaquePointer, at index: Int32, using connection: SQLiteConnection) throws {
         guard let value else {
             let result = sqlite3_bind_null(statement, index)
             guard result == SQLITE_OK else { throw failure(result, using: connection) }
@@ -1623,21 +1146,21 @@ public actor SQLiteLedger: LedgerStore {
         try bind(value, to: statement, at: index, using: connection)
     }
 
-    private func stepDone(_ statement: OpaquePointer, using connection: SQLiteConnection) throws {
+    func stepDone(_ statement: OpaquePointer, using connection: SQLiteConnection) throws {
         let result = sqlite3_step(statement)
         guard result == SQLITE_DONE else { throw failure(result, using: connection) }
     }
 
-    private func requiredText(_ statement: OpaquePointer, at index: Int32) throws -> String {
+    func requiredText(_ statement: OpaquePointer, at index: Int32) throws -> String {
         try sqliteText(statement, at: index, using: try requiredConnection())
     }
 
-    private func optionalText(_ statement: OpaquePointer, at index: Int32) throws -> String? {
+    func optionalText(_ statement: OpaquePointer, at index: Int32) throws -> String? {
         guard sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         return try requiredText(statement, at: index)
     }
 
-    private func failure(_ code: Int32, using connection: SQLiteConnection) -> SQLiteFailure {
+    func failure(_ code: Int32, using connection: SQLiteConnection) -> SQLiteFailure {
         SQLiteFailure(code: code, message: String(cString: sqlite3_errmsg(connection.handle)))
     }
 }
@@ -1647,41 +1170,6 @@ private struct StoredExchangeRateAccumulator {
     let verifiedAt: String
     let provenanceURL: URL
     var rates: [DisplayCurrency: Decimal]
-}
-
-private struct UsageKey: Hashable {
-    let localDay: LocalDay
-    let provider: Provider
-    let observedModelID: String
-    let metric: UsageMetric
-}
-
-private struct HourlyUsageKey: Hashable {
-    let hourStart: Date
-    let localDay: LocalDay
-    let provider: Provider
-    let observedModelID: String
-    let metric: UsageMetric
-}
-
-private struct ActivitySliceKey: Hashable {
-    let sliceStart: Date
-    let localDay: LocalDay
-    let provider: Provider
-
-    init(_ row: ActivitySliceRow) {
-        sliceStart = row.sliceStart
-        localDay = row.localDay
-        provider = row.provider
-    }
-
-    var row: ActivitySliceRow {
-        ActivitySliceRow(
-            sliceStart: sliceStart,
-            localDay: localDay,
-            provider: provider
-        )
-    }
 }
 
 private extension SQLiteLedger {

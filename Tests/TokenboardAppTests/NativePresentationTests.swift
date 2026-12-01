@@ -130,17 +130,12 @@ final class NativePresentationTests: XCTestCase {
         withExtendedLifetime(controller) {}
     }
 
-    func testCalendarDayChangePostedOffMainThreadDoesNotCrashTheDiscordObserver() async throws {
+    func testCalendarDayChangePostedOffMainThreadDoesNotCrashTheCalendarObserver() async throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
-        let workspaceCenter = NotificationCenter()
         let calendarCenter = NotificationCenter()
         let delegate = AppDelegate(model: setup.model)
-        delegate.observeDiscordLifecycle(
-            model: setup.model,
-            workspaceCenter: workspaceCenter,
-            calendarCenter: calendarCenter
-        )
+        delegate.observeCalendarChanges(model: setup.model, calendarCenter: calendarCenter)
         let notificationPosted = expectation(description: "calendar day change posted")
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -150,6 +145,29 @@ final class NativePresentationTests: XCTestCase {
 
         await fulfillment(of: [notificationPosted], timeout: 1)
         try await Task.sleep(for: .milliseconds(50))
+        withExtendedLifetime(delegate) {}
+    }
+
+    func testSystemZoneChangeWhileRunningMovesTheModelToTheNewZone() async throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        let calendarCenter = NotificationCenter()
+        let delegate = AppDelegate(model: setup.model)
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        delegate.observeCalendarChanges(
+            model: setup.model,
+            calendarCenter: calendarCenter,
+            currentCalendar: { tokyo }
+        )
+        XCTAssertNotEqual(setup.model.calendar.timeZone.identifier, "Asia/Tokyo")
+
+        calendarCenter.post(name: .NSSystemTimeZoneDidChange, object: nil)
+
+        for _ in 0..<100 where setup.model.calendar.timeZone.identifier != "Asia/Tokyo" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(setup.model.calendar.timeZone.identifier, "Asia/Tokyo")
         withExtendedLifetime(delegate) {}
     }
 

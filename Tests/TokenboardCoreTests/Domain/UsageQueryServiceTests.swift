@@ -270,8 +270,7 @@ private actor QueryTestLedger: LedgerStore {
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) throws {
         throw QueryTestLedgerError.unsupported
     }
@@ -281,7 +280,7 @@ private actor QueryTestLedger: LedgerStore {
     }
 
     func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) throws {
@@ -289,8 +288,7 @@ private actor QueryTestLedger: LedgerStore {
     }
 
     func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
+        _ observations: [ActivityObservation]
     ) throws {
         throw QueryTestLedgerError.unsupported
     }

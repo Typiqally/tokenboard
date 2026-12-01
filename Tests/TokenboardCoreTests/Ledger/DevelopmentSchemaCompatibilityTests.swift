@@ -65,12 +65,65 @@ final class DevelopmentSchemaCompatibilityTests: XCTestCase {
 
         let reopened = try SQLiteConnection(url: database)
         defer { try? reopened.close() }
-        XCTAssertEqual(try reopened.userVersion, 7)
+        XCTAssertEqual(try reopened.userVersion, Migrations.all.last?.version)
         XCTAssertEqual(try reopened.queryStrings("SELECT quantity FROM daily_usage;"), ["17"])
         XCTAssertEqual(try reopened.queryStrings("SELECT usd_per_million FROM price_rates;"), ["5"])
         XCTAssertEqual(try reopened.queryStrings("SELECT quantity FROM daily_agent_activity;"), ["3"])
         XCTAssertEqual(try reopened.queryStrings(
             "SELECT byte_offset || ':' || agent_activity_counted_from_offset FROM source_checkpoints;"
         ), ["4096:2048"])
+    }
+
+    func testReopensWebStartPageDevelopmentV8AndCopiesItsUsageIntoBuckets() async throws {
+        let root = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appending(path: "ledger.sqlite")
+        let backups = root.appending(path: "Backups")
+        let connection = try SQLiteConnection(url: database)
+        // Pinned exactly as the web start page development build shipped it.
+        let v8 = Migration(
+            version: 8, name: "store opt-in web detail summaries", sql: """
+            CREATE TABLE web_detail_checkpoints(
+              fingerprint TEXT PRIMARY KEY,
+              state_json TEXT NOT NULL
+            );
+            CREATE TABLE web_usage(
+              hour_start INTEGER NOT NULL,
+              provider TEXT NOT NULL,
+              project_id TEXT NOT NULL,
+              project_label TEXT NOT NULL,
+              session_id TEXT NOT NULL,
+              observed_model_id TEXT NOT NULL,
+              metric TEXT NOT NULL,
+              quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity >= 0),
+              first_observed REAL NOT NULL,
+              last_observed REAL NOT NULL,
+              PRIMARY KEY(hour_start, provider, project_id, session_id, observed_model_id, metric)
+            );
+            CREATE INDEX web_usage_project_idx ON web_usage(project_id, hour_start);
+            CREATE INDEX web_usage_session_idx ON web_usage(session_id, hour_start);
+            """
+        )
+        try DatabaseMigrator(
+            connection: connection, backupDirectory: backups,
+            migrations: Array(Migrations.all.prefix(7)) + [v8]
+        ).migrate()
+        try connection.execute("""
+        INSERT INTO daily_usage VALUES('2026-08-01', 'Europe/Amsterdam', 'codex', 'gpt-test', 'output', 'additive', 12);
+        INSERT INTO hourly_usage VALUES(1785578400, '2026-08-01', 'Europe/Amsterdam', 'codex', 'gpt-test', 'output', 'additive', 12);
+        """)
+        try connection.close()
+
+        let ledger = try SQLiteLedger(databaseURL: database, backupDirectory: backups)
+        try await ledger.migrate()
+        try await ledger.integrityCheck()
+        try await ledger.shutdown()
+
+        let reopened = try SQLiteConnection(url: database)
+        defer { try? reopened.close() }
+        XCTAssertEqual(try reopened.userVersion, Migrations.all.last?.version)
+        XCTAssertEqual(try reopened.queryStrings("SELECT bucket_start || ':' || quantity FROM usage_buckets;"), ["1785578400:12"])
+        XCTAssertEqual(try reopened.queryStrings("SELECT quantity FROM daily_usage;"), ["12"])
     }
 }

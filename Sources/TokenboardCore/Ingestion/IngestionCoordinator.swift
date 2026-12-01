@@ -1,16 +1,14 @@
 import Foundation
 
 public protocol IngestionScanning: Sendable {
-    func scan(file: URL, provider: Provider, calendar: Calendar) async throws -> ScanOutcome
+    func scan(file: URL, provider: Provider) async throws -> ScanOutcome
     func backfillActivityHistory(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome
     func backfillAgentActivity(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome
 }
 
@@ -192,7 +190,6 @@ public actor IngestionCoordinator {
     private let watcher: any SourceEventWatching
     private let clock: any IngestionClock
     private let discovery: any LogDiscovering
-    private let calendar: Calendar
     private let drainEntryHook: (@Sendable () async -> Void)?
     private let eventTimerCompletionHook: (@Sendable () -> Void)?
     private var roots: [Provider: URL] = [:]
@@ -226,15 +223,13 @@ public actor IngestionCoordinator {
         scanner: any IngestionScanning,
         watcher: any SourceEventWatching = FSEventWatcher(),
         clock: any IngestionClock = ContinuousIngestionClock(),
-        discovery: any LogDiscovering = LogDiscovery(),
-        calendar: Calendar = .current
+        discovery: any LogDiscovering = LogDiscovery()
     ) {
         self.init(
             scanner: scanner,
             watcher: watcher,
             clock: clock,
             discovery: discovery,
-            calendar: calendar,
             drainEntryHook: nil,
             eventTimerCompletionHook: nil
         )
@@ -245,7 +240,6 @@ public actor IngestionCoordinator {
         watcher: any SourceEventWatching,
         clock: any IngestionClock,
         discovery: any LogDiscovering,
-        calendar: Calendar,
         drainEntryHook: (@Sendable () async -> Void)?,
         eventTimerCompletionHook: (@Sendable () -> Void)? = nil
     ) {
@@ -256,7 +250,6 @@ public actor IngestionCoordinator {
         self.watcher = watcher
         self.clock = clock
         self.discovery = discovery
-        self.calendar = calendar
         self.drainEntryHook = drainEntryHook
         self.eventTimerCompletionHook = eventTimerCompletionHook
         resultStream = stream
@@ -764,7 +757,6 @@ public actor IngestionCoordinator {
             activeInventoryContinuations = queued.continuations
             let scanner = self.scanner
             let discovery = self.discovery
-            let calendar = self.calendar
             guard canDrain(expectedRunGeneration: expectedRunGeneration),
                   activeRunID == queued.runID else {
                 pendingBatches.insert(queued, at: 0)
@@ -781,8 +773,7 @@ public actor IngestionCoordinator {
                     failedProviders: queued.failedProviders,
                     scope: queued.scope,
                     scanner: scanner,
-                    discovery: discovery,
-                    calendar: calendar
+                    discovery: discovery
                 )
             }
             activeWorkTask = workTask
@@ -881,8 +872,7 @@ public actor IngestionCoordinator {
         failedProviders: Set<Provider>,
         scope: IngestionBatchScope,
         scanner: any IngestionScanning,
-        discovery: any LogDiscovering,
-        calendar: Calendar
+        discovery: any LogDiscovering
     ) async -> BatchExecution {
         let accumulator = ProgressAccumulator(failedProviders: failedProviders)
         do {
@@ -906,7 +896,6 @@ public actor IngestionCoordinator {
                             provider: input.provider,
                             scope: scope,
                             scanner: scanner,
-                            calendar: calendar,
                             accumulator: accumulator
                         )
                     }
@@ -925,7 +914,6 @@ public actor IngestionCoordinator {
                     provider: input.provider,
                     scope: scope,
                     scanner: scanner,
-                    calendar: calendar,
                     accumulator: accumulator
                 )
             }
@@ -997,7 +985,6 @@ public actor IngestionCoordinator {
         provider: Provider,
         scope: IngestionBatchScope,
         scanner: any IngestionScanning,
-        calendar: Calendar,
         accumulator: ProgressAccumulator
     ) async throws {
         for file in files {
@@ -1007,20 +994,17 @@ public actor IngestionCoordinator {
                 case .activityBackfill:
                     try await scanner.backfillActivityHistory(
                         file: file,
-                        provider: provider,
-                        calendar: calendar
+                        provider: provider
                     )
                 case .agentActivityBackfill:
                     try await scanner.backfillAgentActivity(
                         file: file,
-                        provider: provider,
-                        calendar: calendar
+                        provider: provider
                     )
                 case .inventory, .incremental:
                     try await scanner.scan(
                         file: file,
-                        provider: provider,
-                        calendar: calendar
+                        provider: provider
                     )
                 }
                 accumulator.recordScan(
