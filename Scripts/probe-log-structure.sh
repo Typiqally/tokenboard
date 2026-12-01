@@ -53,11 +53,6 @@ refuse_input() {
     exit 65
 }
 
-refuse_limits() {
-    print -u2 "Probe input exceeds documented resource limits; no report was produced"
-    exit 65
-}
-
 close_opened() {
     if (( opened_fd >= 0 )); then
         exec {opened_fd}<&-
@@ -319,6 +314,10 @@ probe_inodes=()
 probe_sizes=()
 typeset file_count=0
 typeset total_bytes=0
+# Over-limit input is sampled, never refused: oversized files are skipped and discovery stops at the caps,
+# so one huge session file cannot block the report. Both are reported as counts.
+typeset skipped_oversize_files=0
+typeset sample_truncated=no
 
 discover_root() {
     local provider=$1
@@ -329,16 +328,23 @@ discover_root() {
         refuse_input
     fi
     while IFS= read -r -d '' path; do
-        file_count=$((file_count + 1))
-        if (( file_count > maximum_file_count )); then
-            refuse_limits
+        if (( file_count >= maximum_file_count )); then
+            sample_truncated=yes
+            break
         fi
         open_regular "$path"
         size=$opened_stat[size]
-        if (( size > maximum_file_bytes || size > maximum_total_bytes - total_bytes )); then
+        if (( size > maximum_file_bytes )); then
             close_opened
-            refuse_limits
+            skipped_oversize_files=$((skipped_oversize_files + 1))
+            continue
         fi
+        if (( size > maximum_total_bytes - total_bytes )); then
+            close_opened
+            sample_truncated=yes
+            break
+        fi
+        file_count=$((file_count + 1))
         total_bytes=$((total_bytes + size))
         probe_paths+=("$path")
         probe_providers+=("$provider")
@@ -405,6 +411,7 @@ print "Tokenboard log structure probe"
 print "Content-safe: allowlisted record shapes and counts only."
 print ""
 print "Files: $claude_files Claude Code ($claude_subagent_files under subagents/), $codex_files Codex, $failed_files unreadable"
+print "Skipped: $skipped_oversize_files files over the per-file limit; sample truncated at limits: $sample_truncated"
 print ""
 print "Record shapes:"
 /usr/bin/awk -F'\t' '{ sum[$1] += $2 } END { for (key in sum) printf "%12d  %s\n", sum[key], key }' \

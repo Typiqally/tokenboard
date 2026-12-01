@@ -158,6 +158,22 @@ fi
   | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}') ]] \
   || fail "structure probe modified a source log"
 
+/usr/bin/grep -q -- 'Skipped: 0 files over the per-file limit; sample truncated at limits: no' \
+  "$test_root/probe-report" || fail "structure probe did not report an untruncated sample"
+
+# One oversized session file is skipped and reported instead of blocking the whole report.
+probe_oversize_log="$probe_claude_root/project/oversized-session.jsonl"
+/usr/sbin/mkfile -n 300m "$probe_oversize_log"
+/bin/chmod 0600 "$probe_oversize_log"
+TOKENBOARD_CLAUDE_PROBE_ROOT="$probe_claude_root" \
+  "$probe" >"$test_root/probe-oversize-report" 2>"$test_root/probe-oversize-stderr" \
+  || fail "structure probe refused input containing an oversized file"
+/usr/bin/grep -q -- 'Skipped: 1 files over the per-file limit' "$test_root/probe-oversize-report" \
+  || fail "structure probe did not report the skipped oversized file"
+/usr/bin/grep -q -- '1  claude.task.counted' "$test_root/probe-oversize-report" \
+  || fail "structure probe dropped files within limits when skipping an oversized one"
+/bin/rm -f -- "$probe_oversize_log"
+
 expect_status 64 /usr/bin/env \
   -u TOKENBOARD_CLAUDE_PROBE_ROOT \
   -u TOKENBOARD_CODEX_PROBE_ROOT \
