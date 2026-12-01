@@ -82,7 +82,9 @@ final class TimeZoneTravelTests: XCTestCase {
         let service = UsageQueryService(ledger: ledger)
 
         for now in windows.map({ instant($0.now) }) {
-        for identifier in TimeZone.knownTimeZoneIdentifiers {
+        // Zones whose offsets and transitions agree across the queried fortnight give identical answers, so one
+        // per behaviour keeps the run fast while still covering every distinct rule in the database.
+        for identifier in Self.distinctlyBehavingZones(around: now) {
             let local = calendar(identifier)
             let snapshots = try await service.history(ranges: [.today, .sevenDays], now: now, calendar: local)
             let today = try XCTUnwrap(snapshots[.today], identifier)
@@ -198,6 +200,21 @@ final class TimeZoneTravelTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private static func distinctlyBehavingZones(around now: Date) -> [String] {
+        var seen: Set<[Int]> = []
+        var result: [String] = []
+        let from = now.addingTimeInterval(-15 * 86_400)
+        for identifier in TimeZone.knownTimeZoneIdentifiers.sorted() {
+            guard let zone = TimeZone(identifier: identifier) else { continue }
+            var signature = stride(from: 0, through: 16 * 86_400, by: 900).map {
+                zone.secondsFromGMT(for: from.addingTimeInterval(TimeInterval($0)))
+            }
+            signature.append(Int(zone.nextDaylightSavingTimeTransition(after: from)?.timeIntervalSince1970 ?? 0))
+            if seen.insert(signature).inserted { result.append(identifier) }
+        }
+        return result
+    }
 
     private func makeLedger() async throws -> (SQLiteLedger, URL) {
         let directory = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)

@@ -314,8 +314,9 @@ public struct UsageQueryService: Sendable {
         }
 
         var points: [UsageHistoryPoint] = []
-        var hourStart = interval.start
-        while hourStart < interval.end {
+        // The same periods the ledger cut, so a 30-minute DST hour or a repeated hour lines up exactly.
+        for period in LocalPeriod.periods(.hour, covering: interval, calendar: calendar) {
+            let hourStart = period.start
             let hourRows = rowsByHour[hourStart, default: []].map(\.dailyRow)
             let breakdown = hourRows.isEmpty
                 ? nil
@@ -330,10 +331,6 @@ public struct UsageQueryService: Sendable {
                 tokenTotal: breakdown?.tokenTotal ?? 0,
                 breakdown: breakdown
             ))
-            guard let next = calendar.date(byAdding: .hour, value: 1, to: hourStart) else {
-                throw UsageHistoryError.calendarArithmeticFailure
-            }
-            hourStart = next
         }
         return points
     }
@@ -353,9 +350,8 @@ public struct UsageQueryService: Sendable {
         let agentActivityByDay = Dictionary(grouping: agentActivityRows, by: { $0.localDay.value })
 
         var points: [UsageHistoryPoint] = []
-        var date = interval.start
-        while date < interval.end {
-            let day = LocalDay(date: date, calendar: calendar)
+        for period in LocalPeriod.periods(.day, covering: interval, calendar: calendar) {
+            let day = LocalDay(date: period.start, calendar: calendar)
             let dayRows = rowsByDay[day.value] ?? []
             let dayActivity = agentActivityByDay[day.value] ?? []
             let allDayRows = allTokenRowsByDay[day.value] ?? []
@@ -374,10 +370,6 @@ public struct UsageQueryService: Sendable {
                     ? nil
                     : try AgentActivitySummary(activityRows: dayActivity, usageRows: allDayRows)
             ))
-            guard let next = calendar.date(byAdding: .day, value: 1, to: date) else {
-                throw UsageHistoryError.calendarArithmeticFailure
-            }
-            date = next
         }
         return points
     }

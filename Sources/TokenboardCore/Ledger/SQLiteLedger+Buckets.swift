@@ -1,5 +1,6 @@
 import CSQLite
 import Foundation
+import os
 
 /// Usage and agent activity are stored as UTC quarter-hour buckets and cut into the days and hours of the
 /// calendar a read passes in, so the zone the user is in when viewing decides every day boundary.
@@ -19,6 +20,9 @@ struct ActivitySliceEntry: Hashable, Sendable {
 extension SQLiteLedger {
     static let activitySliceSeconds: Int64 = 300
     private static let bucketBackfillMetadataKey = "instant_buckets_backfilled"
+    /// The end of the bucket range holding day-only history placed at noon, which has no real time of day.
+    static let dayOnlyHistoryEndMetadataKey = "day_only_history_end"
+    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "ledger")
 
     // MARK: - Reads
 
@@ -176,8 +180,9 @@ extension SQLiteLedger {
         }
     }
 
-    /// The local periods to cut `interval` into, or, for all time, the periods spanning the stored buckets.
-    /// `nil` means the table is empty.
+    /// The local periods to cut `interval` into, or, for all time, the periods spanning the stored buckets that
+    /// fall inside `UsageTimestampPolicy`, so one corrupt instant cannot stretch a read over centuries.
+    /// `nil` means there is nothing to read.
     private func periods(
         _ unit: LocalPeriod.Unit,
         in interval: DateInterval?,
@@ -185,18 +190,24 @@ extension SQLiteLedger {
         calendar: Calendar
     ) throws -> [LocalPeriod]? {
         if let interval {
-            return try LocalPeriod.periods(unit, covering: interval, calendar: calendar)
+            return LocalPeriod.periods(unit, covering: interval, calendar: calendar)
         }
+        let readable = UsageTimestampPolicy.readableRange(now: now())
         let connection = try requiredConnection()
-        let statement = try prepare("SELECT MIN(bucket_start), MAX(bucket_start) FROM \(table);", using: connection)
+        let statement = try prepare(
+            "SELECT MIN(bucket_start), MAX(bucket_start) FROM \(table) WHERE bucket_start >= ? AND bucket_start < ?;",
+            using: connection
+        )
         defer { sqlite3_finalize(statement) }
+        try bind(epochSeconds(readable.start), to: statement, at: 1, using: connection)
+        try bind(epochSeconds(readable.end), to: statement, at: 2, using: connection)
         guard sqlite3_step(statement) == SQLITE_ROW else {
             throw failure(sqlite3_errcode(connection.handle), using: connection)
         }
         guard sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
         let first = Self.date(sqlite3_column_int64(statement, 0))
         let last = Self.date(sqlite3_column_int64(statement, 1) + UsageBucket.seconds)
-        return try LocalPeriod.periods(unit, covering: DateInterval(start: first, end: last), calendar: calendar)
+        return LocalPeriod.periods(unit, covering: DateInterval(start: first, end: last), calendar: calendar)
     }
 
     private static func periodsJSON(_ periods: [LocalPeriod]) -> String {
@@ -345,14 +356,14 @@ extension SQLiteLedger {
                 INSERT INTO usage_buckets(bucket_start, provider, observed_model_id, metric, aggregation, quantity)
                 SELECT (hour_start / 900) * 900, provider, observed_model_id, metric, aggregation, SUM(quantity)
                 FROM hourly_usage
-                WHERE hour_start >= 0
+                WHERE true
                 GROUP BY (hour_start / 900) * 900, provider, observed_model_id, metric, aggregation
                 ORDER BY 1
                 ON CONFLICT(bucket_start, provider, observed_model_id, metric)
                 DO UPDATE SET quantity = quantity + excluded.quantity;
                 """
             )
-            var noonCache: [String: Int64] = [:]
+            var noons = NoonBuckets()
             let residuals = try prepare(
                 """
                 WITH hourly AS (
@@ -383,10 +394,9 @@ extension SQLiteLedger {
                         throw LedgerError.corruptData("daily usage enum value is invalid")
                     }
                     residualRows.append(UsageBucketRow(
-                        bucketStart: try Self.noonBucket(
+                        bucketStart: try noons.bucket(
                             day: try requiredText(residuals, at: 0),
-                            zone: try requiredText(residuals, at: 1),
-                            cache: &noonCache
+                            zone: try requiredText(residuals, at: 1)
                         ),
                         provider: provider,
                         observedModelID: try requiredText(residuals, at: 3),
@@ -397,6 +407,13 @@ extension SQLiteLedger {
             }
             for row in residualRows {
                 try upsertUsageBucket(row, using: connection)
+            }
+            if let lastDayOnly = residualRows.map(\.bucketStart).max() {
+                try insertMetadata(
+                    Self.dayOnlyHistoryEndMetadataKey,
+                    text: String(lastDayOnly + UsageBucket.seconds),
+                    using: connection
+                )
             }
 
             let activity = try prepare(
@@ -418,10 +435,9 @@ extension SQLiteLedger {
                         throw LedgerError.corruptData("agent activity enum value is invalid")
                     }
                     activityRows.append(AgentActivityBucketRow(
-                        bucketStart: try Self.noonBucket(
+                        bucketStart: try noons.bucket(
                             day: try requiredText(activity, at: 0),
-                            zone: try requiredText(activity, at: 1),
-                            cache: &noonCache
+                            zone: try requiredText(activity, at: 1)
                         ),
                         provider: provider,
                         observedModelID: try requiredText(activity, at: 3),
@@ -434,15 +450,25 @@ extension SQLiteLedger {
                 try upsertAgentActivityBucket(row, using: connection)
             }
 
-            let marker = try prepare("INSERT INTO app_metadata(key, value) VALUES(?, X'01');", using: connection)
-            defer { sqlite3_finalize(marker) }
-            try bind(Self.bucketBackfillMetadataKey, to: marker, at: 1, using: connection)
-            try stepDone(marker, using: connection)
+            try insertMetadata(Self.bucketBackfillMetadataKey, text: "1", using: connection)
             try connection.commitTransaction()
+            if noons.unknownZoneDayCount > 0 {
+                Self.logger.warning(
+                    "Placed \(noons.unknownZoneDayCount, privacy: .public) stored days with an unknown time zone at UTC noon"
+                )
+            }
         } catch {
             try? connection.rollbackTransaction()
             throw error
         }
+    }
+
+    private func insertMetadata(_ key: String, text: String, using connection: SQLiteConnection) throws {
+        let statement = try prepare("INSERT INTO app_metadata(key, value) VALUES(?, ?);", using: connection)
+        defer { sqlite3_finalize(statement) }
+        try bind(key, to: statement, at: 1, using: connection)
+        try bind(Data(text.utf8), to: statement, at: 2, using: connection)
+        try stepDone(statement, using: connection)
     }
 
     private func hasMetadata(_ key: String, using connection: SQLiteConnection) throws -> Bool {
@@ -455,19 +481,30 @@ extension SQLiteLedger {
         default: throw failure(sqlite3_errcode(connection.handle), using: connection)
         }
     }
+}
 
-    /// The bucket holding local noon of `day` in `zone`.
-    static func noonBucket(day: String, zone: String, cache: inout [String: Int64]) throws -> Int64 {
+/// Places day-only legacy history at local noon of the day and zone it was recorded in, which keeps it on that
+/// date for any viewer within twelve hours of that zone. A zone this system no longer knows falls back to UTC
+/// noon instead of failing every launch; such days are counted and logged.
+struct NoonBuckets {
+    private var cache: [String: Int64] = [:]
+    private(set) var unknownZoneDayCount = 0
+
+    mutating func bucket(day: String, zone: String) throws -> Int64 {
         let cacheKey = "\(day)|\(zone)"
         if let cached = cache[cacheKey] { return cached }
         let parts = day.split(separator: "-", omittingEmptySubsequences: false)
         guard GregorianDay.isValid(day), parts.count == 3,
-              let year = Int(parts[0]), let month = Int(parts[1]), let dayOfMonth = Int(parts[2]),
-              let timeZone = TimeZone(identifier: zone) else {
+              let year = Int(parts[0]), let month = Int(parts[1]), let dayOfMonth = Int(parts[2]) else {
             throw LedgerError.corruptData("stored local day is invalid")
         }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        if let timeZone = TimeZone(identifier: zone) {
+            calendar.timeZone = timeZone
+        } else {
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            unknownZoneDayCount += 1
+        }
         guard let noon = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth, hour: 12)) else {
             throw LedgerError.corruptData("stored local day is invalid")
         }

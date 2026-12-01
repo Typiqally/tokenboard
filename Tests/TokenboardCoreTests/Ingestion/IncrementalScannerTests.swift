@@ -459,12 +459,12 @@ final class IncrementalScannerTests: XCTestCase {
         let database = directory.appending(path: "ledger.sqlite")
         let rawSourceID = "RAW_SOURCE_ID_SENTINEL_91D7"
         let unsafeModelID = "vendor/model:RAW_MODEL_SENTINEL@91D7"
-        let stableUsageID = "2042-01-02T03:04:05Z:424242"
+        let stableUsageID = "2026-01-02T03:04:05Z:424242"
         let lineMarker = "RAW_LINE_BYTES_SENTINEL_91D7"
         let diagnosticMessage = "Codex record is malformed"
         let session = #"{"type":"session_meta","payload":{"id":"\#(rawSourceID)"}}"#
         let context = #"{"type":"turn_context","payload":{"model":"\#(unsafeModelID)"}}"#
-        let usage = #"{"timestamp":"2042-01-02T03:04:05Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":5,"total_tokens":15},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":40,"total_tokens":424242}}}}"#
+        let usage = #"{"timestamp":"2026-01-02T03:04:05Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":5,"total_tokens":15},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":40,"total_tokens":424242}}}}"#
         let malformed = #"{"type":"event_msg","payload":"\#(lineMarker)"}"#
         try Data("\(session)\n\(context)\n\(usage)\n\(malformed)\n".utf8).write(to: file)
         let ledger = try SQLiteLedger(

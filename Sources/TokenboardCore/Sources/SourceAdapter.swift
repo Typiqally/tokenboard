@@ -7,6 +7,7 @@ public struct AdapterDiagnostic: Equatable, Sendable {
         case missingSourceIdentity = "missing_source_identity"
         case inconsistentSubtotals = "inconsistent_subtotals"
         case inconsistentTotal = "inconsistent_total"
+        case timestampOutOfRange = "timestamp_out_of_range"
     }
 
     public let kind: Kind

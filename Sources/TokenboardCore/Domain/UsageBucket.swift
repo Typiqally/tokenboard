@@ -11,6 +11,25 @@ public enum UsageBucket {
     }
 }
 
+/// The instants a usage record may plausibly carry. Neither supported agent wrote logs before 2020, and a
+/// record from beyond tomorrow comes from a broken clock or a corrupt line. Records outside are skipped at
+/// ingestion, and reads ignore anything outside that an older version stored.
+public enum UsageTimestampPolicy {
+    /// 2020-01-01T00:00:00Z.
+    public static let earliest = Date(timeIntervalSince1970: 1_577_836_800)
+    /// How far past the current time a record may be, for clock skew between machines and zones.
+    public static let futureTolerance: TimeInterval = 86_400
+
+    public static func accepts(_ timestamp: Date, now: Date) -> Bool {
+        timestamp >= earliest && timestamp <= now.addingTimeInterval(futureTolerance)
+    }
+
+    /// The instants an All Time read may span.
+    static func readableRange(now: Date) -> DateInterval {
+        DateInterval(start: earliest, end: max(earliest, now.addingTimeInterval(futureTolerance + 1)))
+    }
+}
+
 /// A local day or hour of the viewing calendar, as the half-open instant range it covers.
 struct LocalPeriod: Equatable, Sendable {
     let start: Date
@@ -28,21 +47,23 @@ struct LocalPeriod: Equatable, Sendable {
         }
     }
 
-    /// The consecutive periods of `calendar` that intersect `interval`. Days of 23 or 25 hours and days whose
-    /// midnight is skipped follow the calendar's own rules.
-    static func periods(_ unit: Unit, covering interval: DateInterval, calendar: Calendar) throws -> [LocalPeriod] {
+    /// Consecutive, non-overlapping periods of `calendar` that cover `interval`.
+    ///
+    /// Each period runs from where the previous one ended to the end of the calendar unit holding that instant.
+    /// So a repeated wall-clock hour (a fall-back, including Lord Howe's 30-minute one) becomes its own shorter
+    /// or repeated period, a skipped hour or midnight is simply absent, and no instant is counted twice or lost.
+    static func periods(_ unit: Unit, covering interval: DateInterval, calendar: Calendar) -> [LocalPeriod] {
         guard interval.duration > 0 else { return [] }
-        guard var period = calendar.dateInterval(of: unit.component, for: interval.start) else {
-            throw LedgerError.corruptData("could not calculate a local period")
-        }
+        var cursor = calendar.dateInterval(of: unit.component, for: interval.start)?.start ?? interval.start
         var result: [LocalPeriod] = []
-        while period.start < interval.end {
-            result.append(LocalPeriod(start: period.start, end: period.end))
-            guard let next = calendar.dateInterval(of: unit.component, for: period.end),
-                  next.start >= period.end, next.end > next.start else {
-                throw LedgerError.corruptData("could not calculate a local period")
-            }
-            period = next
+        while cursor < interval.end {
+            let unitEnd = calendar.dateInterval(of: unit.component, for: cursor)?.end
+            // A calendar that cannot answer, or answers with a unit not ending after the cursor, still moves on by
+            // one bucket rather than failing a read or looping.
+            let end = unitEnd.flatMap { $0 > cursor ? $0 : nil }
+                ?? cursor.addingTimeInterval(TimeInterval(UsageBucket.seconds))
+            result.append(LocalPeriod(start: cursor, end: end))
+            cursor = end
         }
         return result
     }

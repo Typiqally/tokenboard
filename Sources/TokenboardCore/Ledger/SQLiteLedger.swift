@@ -36,15 +36,23 @@ public actor SQLiteLedger: LedgerStore {
     private let backupDirectory: URL
     private var privacyHasher: PrivacyHasher?
     private var isClosed = false
+    /// Bounds All Time reads; see `UsageTimestampPolicy`.
+    let now: @Sendable () -> Date
 
-    public init(databaseURL: URL, backupDirectory: URL) throws {
+    public init(
+        databaseURL: URL,
+        backupDirectory: URL,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) throws {
         connection = try SQLiteConnection(url: databaseURL)
         self.backupDirectory = backupDirectory
+        self.now = now
     }
 
     init(recoveryConnection: SQLiteConnection, backupDirectory: URL) {
         connection = recoveryConnection
         self.backupDirectory = backupDirectory
+        now = { Date() }
     }
 
     public func migrate() throws {
@@ -337,14 +345,24 @@ public actor SQLiteLedger: LedgerStore {
     }
 
     /// When usage with an exact time of day begins: hourly storage arrived in v4, and imported history can
-    /// reach further back. Day-only history copied from before v4 also counts, at its local noon.
+    /// reach further back. Day-only history placed at noon by the bucket upgrade has no time of day, so it is
+    /// not coverage.
     public func hourlyUsageCoverageStart() async throws -> Date? {
         let connection = try requiredConnection()
         let statement = try prepare(
             """
             SELECT
               strftime('%s', (SELECT applied_at FROM schema_migrations WHERE version = 4)),
-              (SELECT MIN(bucket_start) FROM usage_buckets);
+              MIN(
+                COALESCE((SELECT MIN(hour_start) FROM hourly_usage), 9223372036854775807),
+                COALESCE((
+                  SELECT MIN(bucket_start) FROM usage_buckets
+                  WHERE bucket_start >= COALESCE(
+                    (SELECT CAST(CAST(value AS TEXT) AS INTEGER) FROM app_metadata WHERE key = 'day_only_history_end'),
+                    -9223372036854775808
+                  )
+                ), 9223372036854775807)
+              );
             """,
             using: connection
         )
@@ -355,9 +373,10 @@ public actor SQLiteLedger: LedgerStore {
         let migrationDate: Date? = sqlite3_column_type(statement, 0) == SQLITE_NULL
             ? nil
             : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 0)))
-        let firstUsageDate: Date? = sqlite3_column_type(statement, 1) == SQLITE_NULL
+        let firstUsageSeconds = sqlite3_column_int64(statement, 1)
+        let firstUsageDate: Date? = sqlite3_column_type(statement, 1) == SQLITE_NULL || firstUsageSeconds == Int64.max
             ? nil
-            : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 1)))
+            : Date(timeIntervalSince1970: TimeInterval(firstUsageSeconds))
         return [migrationDate, firstUsageDate].compactMap { $0 }.min()
     }
 
@@ -378,9 +397,10 @@ public actor SQLiteLedger: LedgerStore {
         let migrationDate: Date? = sqlite3_column_type(statement, 0) == SQLITE_NULL
             ? nil
             : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 0)))
-        let firstUsageDate: Date? = sqlite3_column_type(statement, 1) == SQLITE_NULL
+        let firstUsageSeconds = sqlite3_column_int64(statement, 1)
+        let firstUsageDate: Date? = sqlite3_column_type(statement, 1) == SQLITE_NULL || firstUsageSeconds == Int64.max
             ? nil
-            : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(statement, 1)))
+            : Date(timeIntervalSince1970: TimeInterval(firstUsageSeconds))
         return [migrationDate, firstUsageDate].compactMap { $0 }.min()
     }
 
@@ -1178,7 +1198,8 @@ private extension SQLiteLedger {
         "missing_model",
         "missing_source_identity",
         "inconsistent_subtotals",
-        "inconsistent_total"
+        "inconsistent_total",
+        "timestamp_out_of_range"
     ]
 
 }
