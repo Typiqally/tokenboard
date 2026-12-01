@@ -171,6 +171,22 @@ public struct UsageQueryService: Sendable {
         return snapshots
     }
 
+    /// The workload guard's input: one bounded read of the last 35 local days of activity slices, with their
+    /// focus blocks. Run with the popover's snapshot refreshes, never per render.
+    public func workloadHistory(now: Date, calendar: Calendar) async throws -> WorkloadHistory {
+        let interval = try WorkloadHistory.interval(endingAt: now, calendar: calendar)
+        let coverageStart = try await ledger.activitySliceCoverageStart()
+        let activity = coverageStart == nil
+            ? []
+            : try await ledger.activitySliceRows(in: interval, calendar: calendar)
+        return try WorkloadHistory(
+            interval: interval,
+            coverageStart: coverageStart,
+            activity: activity,
+            calendar: calendar
+        )
+    }
+
     private func historyIntervals(
         range: UsageHistoryRange,
         today: DateInterval,
