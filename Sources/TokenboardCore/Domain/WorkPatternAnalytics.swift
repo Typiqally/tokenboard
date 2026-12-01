@@ -374,16 +374,26 @@ public struct WorkPatternCalculator: Sendable {
             lastActivityMinuteRange: activityMinuteRange(schedule.lastMinutes),
             medianInteractionGapMinutes: median(focus.interactionGapMinutes),
             interactionGapCount: focus.interactionGapMinutes.count,
-            focusBlocks: focus.sessions.map {
-                WorkPatternFocusBlock(
-                    start: $0.firstSliceStart,
-                    end: $0.lastSliceStart.addingTimeInterval(
-                        TimeInterval(Self.activitySliceMinutes * 60)
-                    ),
-                    providers: $0.providers,
-                    activitySliceStarts: $0.slices.map(\.sliceStart)
-                )
-            }
+            focusBlocks: focus.sessions.map(Self.focusBlock)
+        )
+    }
+
+    /// Focus blocks for activity slices inside `interval`, cut at local midnight in `calendar`, in start order.
+    /// The same estimate as `WorkPatternSnapshot.focusBlocks`, without the rest of the snapshot.
+    public func focusBlocks(
+        activity: [ActivitySliceRow],
+        in interval: DateInterval,
+        calendar: Calendar
+    ) throws -> [WorkPatternFocusBlock] {
+        try focusSessions(activity, interval: interval, calendar: calendar).map(Self.focusBlock)
+    }
+
+    private static func focusBlock(_ session: FocusSession) -> WorkPatternFocusBlock {
+        WorkPatternFocusBlock(
+            start: session.firstSliceStart,
+            end: session.lastSliceStart.addingTimeInterval(TimeInterval(activitySliceMinutes * 60)),
+            providers: session.providers,
+            activitySliceStarts: session.slices.map(\.sliceStart)
         )
     }
 
@@ -572,11 +582,45 @@ public struct WorkPatternCalculator: Sendable {
         interval: DateInterval,
         calendar: Calendar
     ) throws -> FocusEstimate {
+        let sessions = try focusSessions(rows, interval: interval, calendar: calendar)
+        var focusBuckets: [ActivityBucketKey: FocusBucket] = [:]
+        for session in sessions {
+            var sliceStart = session.firstSliceStart
+            while sliceStart <= session.lastSliceStart {
+                guard let hourStart = calendar.dateInterval(of: .hour, for: sliceStart)?.start else {
+                    throw UsageHistoryError.calendarArithmeticFailure
+                }
+                let localDay = LocalDay(date: sliceStart, calendar: calendar)
+                let key = ActivityBucketKey(
+                    hourStart: hourStart,
+                    localDayValue: localDay.value
+                )
+                let existingMinutes = focusBuckets[key]?.minuteCount ?? 0
+                focusBuckets[key] = FocusBucket(
+                    localDay: localDay,
+                    minuteCount: existingMinutes + Self.activitySliceMinutes
+                )
+                sliceStart = sliceStart.addingTimeInterval(
+                    TimeInterval(Self.activitySliceMinutes * 60)
+                )
+            }
+        }
+        return FocusEstimate(buckets: focusBuckets, sessions: sessions)
+    }
+
+    /// Joins slices up to 15 minutes apart into sessions, cut at local midnight. The local day is looked up once
+    /// per day rather than per slice: building a `LocalDay` allocates a calendar and dominated the cost.
+    private func focusSessions(
+        _ rows: [ActivitySliceRow],
+        interval: DateInterval,
+        calendar: Calendar
+    ) throws -> [FocusSession] {
+        var days = SliceDayLookup(calendar: calendar)
         var unique: [ActivitySliceIdentity: ActivitySlice] = [:]
         for row in rows {
             let sliceStart = fiveMinuteStart(row.sliceStart)
             guard sliceStart >= interval.start, sliceStart < interval.end else { continue }
-            let localDay = LocalDay(date: sliceStart, calendar: calendar)
+            let localDay = try days.day(containing: sliceStart)
             let identity = ActivitySliceIdentity(
                 sliceStart: sliceStart,
                 localDayValue: localDay.value,
@@ -621,30 +665,7 @@ public struct WorkPatternCalculator: Sendable {
             sessions.append(FocusSession(slices: sessionSlices))
         }
         sessions.sort { $0.firstSliceStart < $1.firstSliceStart }
-
-        var focusBuckets: [ActivityBucketKey: FocusBucket] = [:]
-        for session in sessions {
-            var sliceStart = session.firstSliceStart
-            while sliceStart <= session.lastSliceStart {
-                guard let hourStart = calendar.dateInterval(of: .hour, for: sliceStart)?.start else {
-                    throw UsageHistoryError.calendarArithmeticFailure
-                }
-                let localDay = LocalDay(date: sliceStart, calendar: calendar)
-                let key = ActivityBucketKey(
-                    hourStart: hourStart,
-                    localDayValue: localDay.value
-                )
-                let existingMinutes = focusBuckets[key]?.minuteCount ?? 0
-                focusBuckets[key] = FocusBucket(
-                    localDay: localDay,
-                    minuteCount: existingMinutes + Self.activitySliceMinutes
-                )
-                sliceStart = sliceStart.addingTimeInterval(
-                    TimeInterval(Self.activitySliceMinutes * 60)
-                )
-            }
-        }
-        return FocusEstimate(buckets: focusBuckets, sessions: sessions)
+        return sessions
     }
 
     private func blockProfile(
@@ -953,6 +974,28 @@ public struct WorkPatternCalculator: Sendable {
         lhs.tokenTotal == rhs.tokenTotal
             ? lhs.localDay.value > rhs.localDay.value
             : lhs.tokenTotal > rhs.tokenTotal
+    }
+}
+
+/// The local day of each slice, computed once per day interval. Slices usually arrive in time order, so the last
+/// day is checked first.
+private struct SliceDayLookup {
+    let calendar: Calendar
+    private var known: [(interval: DateInterval, day: LocalDay)] = []
+
+    init(calendar: Calendar) {
+        self.calendar = calendar
+    }
+
+    mutating func day(containing date: Date) throws -> LocalDay {
+        if let last = known.last, last.interval.start <= date, date < last.interval.end { return last.day }
+        if let hit = known.first(where: { $0.interval.start <= date && date < $0.interval.end }) { return hit.day }
+        guard let interval = calendar.dateInterval(of: .day, for: date) else {
+            throw UsageHistoryError.calendarArithmeticFailure
+        }
+        let day = LocalDay(date: date, calendar: calendar)
+        known.append((interval, day))
+        return day
     }
 }
 
