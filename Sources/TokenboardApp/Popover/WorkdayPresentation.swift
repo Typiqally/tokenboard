@@ -373,7 +373,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             let start = max(block.start, dayStart)
             let end = min(block.end, dayEnd)
             guard start < end else { return nil }
-            return WorkPatternFocusBlock(start: start, end: end, providers: block.providers)
+            return WorkPatternFocusBlock(
+                start: start,
+                end: end,
+                providers: block.providers,
+                activitySliceStarts: block.activitySliceStarts.filter { $0 >= start && $0 < end }
+            )
         }
     }
 

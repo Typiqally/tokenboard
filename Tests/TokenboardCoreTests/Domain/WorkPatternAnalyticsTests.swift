@@ -116,12 +116,14 @@ final class WorkPatternAnalyticsTests: XCTestCase {
             WorkPatternFocusBlock(
                 start: date("2026-08-03T07:00:00Z"),
                 end: date("2026-08-03T07:15:00Z"),
-                providers: [.codex]
+                providers: [.codex],
+                activitySliceStarts: [date("2026-08-03T07:00:00Z"), date("2026-08-03T07:10:00Z")]
             ),
             WorkPatternFocusBlock(
                 start: date("2026-08-03T07:30:00Z"),
                 end: date("2026-08-03T07:35:00Z"),
-                providers: [.codex]
+                providers: [.codex],
+                activitySliceStarts: [date("2026-08-03T07:30:00Z")]
             ),
         ])
         XCTAssertEqual(snapshot.focusBlocks.map(\.minuteCount), [15, 5])

@@ -208,11 +208,15 @@ public struct WorkPatternFocusBlock: Equatable, Sendable {
     /// End of the block's last five-minute activity slice.
     public let end: Date
     public let providers: Set<Provider>
+    /// Starts of the five-minute slices with recorded activity, ascending. The other five-minute steps between
+    /// `start` and `end` are bridged gaps.
+    public let activitySliceStarts: [Date]
 
-    public init(start: Date, end: Date, providers: Set<Provider>) {
+    public init(start: Date, end: Date, providers: Set<Provider>, activitySliceStarts: [Date] = []) {
         self.start = start
         self.end = end
         self.providers = providers
+        self.activitySliceStarts = activitySliceStarts
     }
 
     public var minuteCount: Int { Int(end.timeIntervalSince(start) / 60) }
@@ -376,7 +380,8 @@ public struct WorkPatternCalculator: Sendable {
                     end: $0.lastSliceStart.addingTimeInterval(
                         TimeInterval(Self.activitySliceMinutes * 60)
                     ),
-                    providers: $0.providers
+                    providers: $0.providers,
+                    activitySliceStarts: $0.slices.map(\.sliceStart)
                 )
             }
         )
