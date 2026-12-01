@@ -20,7 +20,12 @@ final class ProjectDetailMigrationTests: XCTestCase {
             ).migrate()
             try connection.execute("""
             INSERT INTO daily_usage VALUES('2026-08-01', 'UTC', 'codex', 'gpt-test', 'output', 'additive', 12);
+            INSERT INTO price_rates VALUES(
+              'codex', 'gpt-test', 'output', '5', '2026-01-01', NULL,
+              'https://openai.com/api/pricing/', '2026-08-01', 'synthetic-catalog'
+            );
             """)
+            let prices = try connection.queryStrings("SELECT * FROM price_rates;")
             if startingVersion >= 8 {
                 try connection.execute("""
                 INSERT INTO web_usage VALUES(1785578400, 'codex', 'p', 'legacy', 's', 'gpt-test', 'output', 12, 0, 0);
@@ -39,6 +44,7 @@ final class ProjectDetailMigrationTests: XCTestCase {
             defer { try? reopened.close() }
             XCTAssertEqual(try reopened.userVersion, 10, "from v\(startingVersion)")
             XCTAssertEqual(rows.reduce(Int64(0)) { $0 + $1.quantity }, 12, "from v\(startingVersion)")
+            XCTAssertEqual(try reopened.queryStrings("SELECT * FROM price_rates;"), prices, "from v\(startingVersion)")
             for table in ["project_usage_buckets", "project_labels", "project_detail_checkpoints"] {
                 XCTAssertEqual(try reopened.queryStrings("SELECT COUNT(*) FROM \(table);"), ["0"], table)
             }

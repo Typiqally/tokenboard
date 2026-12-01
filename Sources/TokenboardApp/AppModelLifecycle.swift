@@ -73,6 +73,10 @@ extension AppModel {
             try await pricingInbox.start()
             guard accepts(generation) else { return }
             inboxStatus = .active(runID: generation)
+            // Before any path can start the coordinator (startup import, a new grant, a restore), so a backfill
+            // interrupted by quitting resumes with the first scan.
+            await coordinator.setProjectDetailCollectionEnabled(preferences.projectTrackingEnabled)
+            guard accepts(generation) else { return }
             readyGeneration = generation
 
             guard let resolved = await resolveStoredGrants(generation: generation),

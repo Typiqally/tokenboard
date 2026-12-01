@@ -421,9 +421,10 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             return nil
         }
         let split = ProjectDaySplit.make(blocks: blocks, usage: usage, day: day)
+        // Slots are resolved over every project of the visible week, so a project keeps its colour on each day.
         return DayProjects(
             split: split,
-            slots: projectColorSlots(for: split.projects.map(\.id), slotCount: projectColorSlotCount)
+            slots: projectColorSlots(for: usage.buckets.map(\.projectID), slotCount: projectColorSlotCount)
         )
     }
 
@@ -488,9 +489,10 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         )
     }
 
-    /// A colour slot per project that depends only on the project's id, so a project keeps its colour from day to
-    /// day whatever its rank. Each id prefers the slot its stable hash picks; when two of the day's projects
-    /// prefer the same slot, the larger id moves to the next free one. Ids are visited in id order, never rank.
+    /// A colour slot per project that depends only on the project ids, never on rank. Each id prefers the slot its
+    /// stable hash picks; when two projects of the set prefer the same slot, the larger id moves to the next free
+    /// one. Called with the week's projects, a project keeps one colour across the popover; it can only move when
+    /// a rival for its slot enters or leaves the week.
     static func projectColorSlots(for ids: [String], slotCount: Int) -> [String: Int] {
         guard slotCount > 0 else { return [:] }
         var taken: Set<Int> = []

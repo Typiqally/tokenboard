@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TokenboardCore
 
 @MainActor
@@ -99,9 +100,6 @@ extension AppModel {
             let result: IngestionBatchResult
             switch coordinatorStatus {
             case .inactive:
-                // Set before the first inventory so a resumed backfill starts with it.
-                await coordinator.setProjectDetailCollectionEnabled(preferences.projectTrackingEnabled)
-                guard readyGeneration == generation, accepts(generation) else { return }
                 prepareForCoordinatorStart()
                 beginCoordinatorInventoryRequest()
                 do {
@@ -815,6 +813,8 @@ extension AppModel {
         await queryUsageHistory()
     }
 
+    nonisolated static let projectLogger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "project-detail")
+
     /// The popover shows today and the six days before it, so only these ranges are queried.
     static let popoverHistoryRanges: [UsageHistoryRange] = [.today, .sevenDays]
 
@@ -853,7 +853,13 @@ extension AppModel {
                 // hides the project split; it never fails the day.
                 var projectUsage: ProjectUsageSnapshot?
                 if tracksProjects, let week = snapshots[.sevenDays] {
-                    projectUsage = try? await ledger.projectUsage(in: week.currentInterval, tokenScope: tokenScope)
+                    do {
+                        projectUsage = try await ledger.projectUsage(in: week.currentInterval, tokenScope: tokenScope)
+                    } catch {
+                        Self.projectLogger.error(
+                            "Project detail read failed: \(String(describing: type(of: error)), privacy: .public)"
+                        )
+                    }
                 }
                 return .success(AppHistoryQueryResult(
                     snapshots: snapshots,

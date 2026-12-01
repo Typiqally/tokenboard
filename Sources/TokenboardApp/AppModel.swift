@@ -347,7 +347,8 @@ final class AppModel: ObservableObject {
         commitState(next)
         await coordinator.setProjectDetailCollectionEnabled(enabled)
         guard enabled else { return }
-        if let activity { await activity.task.value }
+        // An import already past some files would skip their replay; start a fresh inventory once none runs.
+        while let activity { await activity.task.value }
         await refresh()
         if projectTrackingEnabled, state.projectDetail == .on(nil) {
             await queryUsageHistory()

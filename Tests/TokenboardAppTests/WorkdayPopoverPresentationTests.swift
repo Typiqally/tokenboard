@@ -196,6 +196,45 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         )
     }
 
+    func testAProjectDisplacedByARivalKeepsItsColourOnDaysWithoutTheRival() throws {
+        var state = try Self.projectState()
+        guard case let .on(usage?) = state.projectDetail else { return XCTFail("fixture has detail") }
+        let alphaSlot = try XCTUnwrap(
+            WorkdayPopoverPresentation.projectColorSlots(for: [Self.alpha], slotCount: 6)[Self.alpha]
+        )
+        // A rival with a smaller id that prefers alpha's slot, working only on Sunday: alpha is displaced.
+        let rival = try XCTUnwrap((0..<1_000).lazy.map { String(format: "%064x", $0) }.first {
+            WorkdayPopoverPresentation.projectColorSlots(for: [$0], slotCount: 6)[$0] == alphaSlot
+        })
+        state.projectDetail = .on(ProjectUsageSnapshot(
+            interval: usage.interval,
+            tokenScope: usage.tokenScope,
+            buckets: usage.buckets + [ProjectTokenBucket(
+                bucketStart: Int64(Self.date("2026-11-29T12:00:00Z").timeIntervalSince1970),
+                projectID: rival, attributionTokens: 5, scopedTokens: 5
+            )],
+            labels: usage.labels.merging([rival: "rival"]) { first, _ in first }
+        ))
+        func rows(_ offset: Int) throws -> [WorkdayProjectRow] {
+            let day = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+                state: state, dayOffset: offset, now: now, calendar: Self.calendar
+            )))
+            guard case let .rows(_, rows) = day.projects else {
+                XCTFail("expected rows, got \(day.projects)")
+                return []
+            }
+            return rows
+        }
+        let sunday = try rows(2)
+        let today = try rows(0)
+
+        XCTAssertFalse(today.contains { $0.id == rival })
+        XCTAssertEqual(sunday.first { $0.id == rival }?.projectIndex, alphaSlot)
+        XCTAssertEqual(today.first { $0.id == Self.alpha }?.projectIndex,
+                       sunday.first { $0.id == Self.alpha }?.projectIndex)
+        XCTAssertNotEqual(sunday.first { $0.id == Self.alpha }?.projectIndex, alphaSlot)
+    }
+
     func testColourSlotsDependOnIdsOnlyAndResolveCollisions() throws {
         let slots = WorkdayPopoverPresentation.self
         XCTAssertEqual(WorkdayProjectPalette.colors.count, slots.projectColorSlotCount)
