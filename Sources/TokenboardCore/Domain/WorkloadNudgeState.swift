@@ -3,7 +3,8 @@ import Foundation
 /// Per-kind memory: snoozes, adaptation and the last notification.
 public struct WorkloadKindRecord: Equatable, Codable, Sendable {
     public var snoozedUntil: Date?
-    /// Recent snooze instants, newest last, kept only to spot consecutive days.
+    /// One snooze instant per workday (04:00 to 04:00), oldest first, kept only to spot consecutive days.
+    /// Repeated snoozes on one workday replace each other, so they never push earlier days out.
     public var recentSnoozes: [Date]
     /// Each step raises this kind's personal threshold by `WorkloadPolicy.adaptationStep`.
     public var adaptationSteps: Int
@@ -80,16 +81,21 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
 
     // MARK: Actions
 
-    /// Snooze 30m. Snoozing the same kind on three consecutive local days raises its threshold one step.
+    /// Snooze 30m. Snoozing the same kind on three consecutive workdays raises its threshold one step.
     public mutating func snooze(_ kind: WorkloadNudgeKind, now: Date, calendar: Calendar) {
+        func workday(_ date: Date) -> Date { WorkloadMeasures.workDayStart(containing: date, calendar: calendar) }
         var record = self[kind]
         record.snoozedUntil = now.addingTimeInterval(TimeInterval(WorkloadPolicy.snoozeMinutes * 60))
-        record.recentSnoozes = Array((record.recentSnoozes + [now]).suffix(8))
-        let today = calendar.startOfDay(for: now)
-        let snoozedDays = Set(record.recentSnoozes.map { calendar.startOfDay(for: $0) })
-        let streak = (0..<WorkloadPolicy.adaptationConsecutiveDays).allSatisfy { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return false }
-            return snoozedDays.contains(day)
+        let today = workday(now)
+        record.recentSnoozes = Array(
+            (record.recentSnoozes.filter { workday($0) != today } + [now]).suffix(Self.snoozeDaysKept)
+        )
+        let snoozedDays = Set(record.recentSnoozes.map(workday))
+        var day = today
+        var streak = true
+        for _ in 0..<WorkloadPolicy.adaptationConsecutiveDays {
+            guard snoozedDays.contains(day) else { streak = false; break }
+            day = workday(day.addingTimeInterval(-1))
         }
         if streak {
             record.adaptationSteps = min(record.adaptationSteps + 1, WorkloadPolicy.maximumAdaptationSteps)
@@ -97,6 +103,8 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
         }
         self[kind] = record
     }
+
+    static let snoozeDaysKept = 7
 
     /// Done for today.
     public mutating func finishForToday(now: Date) {
@@ -168,7 +176,7 @@ public struct WorkloadNudgeState: Equatable, Codable, Sendable {
             let latestSnooze = now.addingTimeInterval(TimeInterval(WorkloadPolicy.snoozeMinutes * 60))
             return WorkloadKindRecord(
                 snoozedUntil: value.snoozedUntil.flatMap { $0 <= latestSnooze ? $0 : nil },
-                recentSnoozes: Array(value.recentSnoozes.filter { $0 <= now }.suffix(8)),
+                recentSnoozes: Array(value.recentSnoozes.filter { $0 <= now }.suffix(Self.snoozeDaysKept)),
                 adaptationSteps: min(max(value.adaptationSteps, 0), WorkloadPolicy.maximumAdaptationSteps),
                 lastNotifiedAt: past(value.lastNotifiedAt)
             )

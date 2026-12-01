@@ -261,14 +261,16 @@ public enum WorkloadGuard {
         calendar: Calendar
     ) -> WorkloadToday {
         let block = WorkloadMeasures.currentBlock(sortedSlices: history.sliceStarts, now: now)
-        let range = WorkloadResearch.breakRhythmRange
-        let breakThreshold = min(
-            Int((Double(baseline.breakRhythmMinutes) * state.adaptationFactor(.breakDue)).rounded()),
-            range.upperBound
-        )
+        // Adaptation is personal, so it waits for the baseline: while learning only research limits apply.
+        func factor(_ kind: WorkloadNudgeKind) -> Double { baseline.isLearning ? 1 : state.adaptationFactor(kind) }
+        let rhythm = baseline.breakRhythmMinutes
+        // Snoozing may raise a break toward HSE's 60-minute upper bound, never past it; a personal rhythm that is
+        // already longer is kept as it is (and is itself at most 90).
+        let breakCap = min(max(WorkloadResearch.adaptedBreakCapMinutes, rhythm), WorkloadResearch.breakRhythmRange.upperBound)
+        let breakThreshold = min(Int((Double(rhythm) * factor(.breakDue)).rounded()), breakCap)
         let research = WorkloadResearch.lateClockMinute
         let personalLate = baseline.usualFinishMinute.map {
-            $0 + Int((Double(WorkloadPolicy.lateMarginMinutes) * state.adaptationFactor(.late)).rounded())
+            $0 + Int((Double(WorkloadPolicy.lateMarginMinutes) * factor(.late)).rounded())
         }
         let lateThreshold = min(personalLate ?? research, research)
         let lastEnd = history.sliceStarts.last { $0 <= now }

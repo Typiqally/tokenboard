@@ -329,23 +329,50 @@ final class WorkloadGuardTests: XCTestCase {
         XCTAssertEqual(state.breakDue.adaptationSteps, 0, "a gap day breaks the run")
 
         state = WorkloadNudgeState()
-        for (day, time) in [("2026-11-29", "10:00"), ("2026-11-29", "15:00"), ("2026-11-30", "23:50"), ("2026-12-01", "00:10")] {
+        for (day, time) in [("2026-11-29", "10:00"), ("2026-11-30", "23:50"), ("2026-12-01", "00:10")] {
             state.snooze(.breakDue, now: fixture.at(day, time), calendar: calendar)
         }
+        XCTAssertEqual(state.breakDue.adaptationSteps, 0, "00:10 is still the workday of 30 Nov")
+
+        // Many snoozes on one workday count once and never push the earlier days out.
+        state = WorkloadNudgeState()
+        for day in ["2026-11-29", "2026-11-30"] {
+            for hour in 8...19 {
+                state.snooze(.breakDue, now: fixture.at(day, fixture.clock(hour * 60)), calendar: calendar)
+            }
+        }
+        XCTAssertEqual(state.breakDue.recentSnoozes.count, 2)
+        state.snooze(.breakDue, now: fixture.at("2026-12-01", "10:00"), calendar: calendar)
         XCTAssertEqual(state.breakDue.adaptationSteps, 1)
         XCTAssertEqual(state.late.adaptationSteps, 0, "adaptation is per kind")
+    }
 
+    func testAdaptationWaitsForTheBaselineAndStopsAtSixtyMinutes() throws {
         var learning = WorkloadFixture()
-        learning.state = state
+        learning.state.breakDue.adaptationSteps = 3
         learning.work("2026-12-01", "09:00", "10:00")
-        XCTAssertEqual(try learning.evaluate(now: learning.at("2026-12-01", "10:00")).today.breakThresholdMinutes, 66)
-
-        learning.state.breakDue.adaptationSteps = WorkloadPolicy.maximumAdaptationSteps
         XCTAssertEqual(
             try learning.evaluate(now: learning.at("2026-12-01", "10:00")).today.breakThresholdMinutes,
-            90,
-            "never past the research range"
+            60,
+            "no adaptation while learning"
         )
+
+        var short = WorkloadFixture() // a personal rhythm of 50 minutes
+        for offset in 1...10 {
+            let day = short.day(offset: -offset, from: "2026-12-01")
+            short.work(day, "09:00", "09:20")
+            short.work(day, "10:00", "10:20")
+        }
+        let now = short.at("2026-12-01", "08:00")
+        short.state.breakDue.adaptationSteps = 1
+        XCTAssertEqual(try short.evaluate(now: now).today.breakThresholdMinutes, 55)
+        short.state.breakDue.adaptationSteps = WorkloadPolicy.maximumAdaptationSteps
+        XCTAssertEqual(try short.evaluate(now: now).today.breakThresholdMinutes, 60, "HSE's upper bound")
+
+        var long = WorkloadFixture() // a personal rhythm of 90 minutes stays 90
+        long.typicalDays(count: 12, endingBefore: "2026-12-01")
+        long.state.breakDue.adaptationSteps = WorkloadPolicy.maximumAdaptationSteps
+        XCTAssertEqual(try long.evaluate(now: now).today.breakThresholdMinutes, 90)
     }
 
     func testAtTheTwentyTwoHundredCapTheLateNudgeDoesNotCiteALaterUsualFinish() throws {

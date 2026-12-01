@@ -5,8 +5,11 @@ import Foundation
 public enum WorkloadResearch {
     /// HSE's example: a 5–10 minute break after 50–60 minutes of continuous screen work.
     public static let defaultBreakRhythmMinutes = 60
-    /// Personal break rhythms are clamped to this range; adaptation never pushes a break past the upper end.
+    /// Personal break rhythms are clamped to this range.
     public static let breakRhythmRange = 50...90
+    /// Snoozing never pushes a break past the upper end of HSE's 50–60 minute example, unless the user's own
+    /// rhythm is already longer.
+    public static let adaptedBreakCapMinutes = 60
     /// Default daily limit on work span.
     public static let dailySpanLimitMinutes = 8 * 60
     /// Above roughly 48 hours a week, output stops rising with hours (Pencavel).
