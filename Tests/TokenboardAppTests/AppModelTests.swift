@@ -9,23 +9,21 @@ final class AppModelTests: XCTestCase {
         let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
         defer { setup.cleanup() }
         await setup.model.start()
-        let dailyTotal = setup.model.companionDailyTokenTotal(at: setup.model.now())
+        let dailyTotal = setup.model.todayTokenTotal(at: setup.model.now())
         let discord = setup.model.discordPresencePreview
-        let history = HistoryViewModel(model: setup.model, request: HistoryOpenRequest(provider: .codex, range: .today))
-        let initiallyLoaded = await waitUntil { history.snapshot != nil }
-        XCTAssertTrue(initiallyLoaded)
         await setup.model.select(tokenScope: .output)
-        let historyUpdated = await waitUntil { history.snapshot?.tokenScope == .output }
+        let historyUpdated = await waitUntil {
+            setup.model.historyState.snapshots?[.sevenDays]?.tokenScope == .output
+        }
         XCTAssertTrue(historyUpdated)
         XCTAssertEqual(setup.preferences.selectedTokenScope, .output)
         XCTAssertEqual(setup.model.presentation?.tokenTotal, 21)
         XCTAssertEqual(setup.model.presentation?.apiValueTitle, "≈ $0.25 output API equivalent")
         XCTAssertEqual(setup.model.historyState.snapshots?[.today]?.breakdown.tokenTotal, 21)
-        XCTAssertEqual(setup.model.companionDailyTokenTotal(at: setup.model.now()), dailyTotal)
+        XCTAssertEqual(setup.model.todayTokenTotal(at: setup.model.now()), dailyTotal)
         XCTAssertEqual(setup.model.discordPresencePreview, discord)
         let counts = await setup.coordinator.counts()
         XCTAssertEqual(counts, [1, 0])
-        history.cancel()
         await setup.model.shutdown()
     }
 
@@ -36,8 +34,7 @@ final class AppModelTests: XCTestCase {
         await setup.query.failSummary(scope: .output)
         await setup.model.select(tokenScope: .output)
         XCTAssertNil(setup.model.presentation)
-        let presentation = RichPopoverPresentation.make(state: setup.model.state, startupError: nil, relativeTo: setup.model.now())
-        guard case .failed = presentation.contentState else { return XCTFail("Expected an explicit failure") }
+        XCTAssertEqual(WorkdayPopoverPresentation.contentKind(state: setup.model.state), .failed)
         await setup.query.failSummary(scope: nil)
         await setup.model.queryUsagePresentations()
         XCTAssertEqual(setup.model.presentation?.tokenTotal, 21)
@@ -163,10 +160,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(counts, [1, 0])
         XCTAssertEqual(setup.access.stopCount, 0)
 
-        await setup.model.select(period: .thisMonth)
-        await setup.model.select(displayMetric: .apiValue)
-        XCTAssertEqual(setup.preferences.selectedPeriod, .thisMonth)
-        XCTAssertEqual(setup.preferences.selectedDisplayMetric, .apiValue)
+        setup.model.select(menuBarValue: .apiValue)
+        XCTAssertEqual(setup.preferences.menuBarValue, .apiValue)
         counts = await setup.coordinator.counts()
         XCTAssertEqual(counts, [1, 0])
         XCTAssertEqual(setup.model.presentation?.statusTitle, "$1.25")
@@ -207,7 +202,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(coordinatorCounts, [1, 0])
         XCTAssertEqual(
             queriedRanges,
-            rangesBefore + UsageHistoryRange.allCases
+            rangesBefore + AppModel.popoverHistoryRanges
         )
         XCTAssertTrue(setup.recorder.snapshot.contains("coordinator.backfill"))
         XCTAssertFalse(setup.model.state.isImporting)
@@ -249,26 +244,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(setup.preferences.selectedDisplayCurrency, .eur)
     }
 
-    func testImportCachesEveryTrendRangeAndRangeSelectionDoesNotQuery() async throws {
+    func testImportCachesOnlyTheRangesThePopoverShows() async throws {
         let setup = try makeSetup(approved: false, grantedProviders: Set(Provider.allCases))
         defer { setup.cleanup() }
 
         await setup.model.start()
-        XCTAssertEqual(setup.model.selectedHistoryRange, .thirtyDays)
         XCTAssertEqual(setup.model.historyState, .idle)
 
         await setup.model.startHistoricalImport()
 
         let queriedRanges = await setup.query.queriedHistoryRanges()
-        XCTAssertEqual(queriedRanges, UsageHistoryRange.allCases)
+        XCTAssertEqual(queriedRanges, [.today, .sevenDays])
         guard case let .loaded(snapshots) = setup.model.historyState else {
             return XCTFail("expected cached history snapshots")
         }
-        XCTAssertEqual(Set(snapshots.keys), Set(UsageHistoryRange.allCases))
+        XCTAssertEqual(Set(snapshots.keys), [.today, .sevenDays])
 
-        setup.model.select(historyRange: .sevenDays)
-
-        XCTAssertEqual(setup.model.selectedHistoryRange, .sevenDays)
+        setup.model.select(menuBarValue: .tokens)
         let rangesAfterSelection = await setup.query.queriedHistoryRanges()
         XCTAssertEqual(rangesAfterSelection, queriedRanges)
     }
@@ -285,7 +277,7 @@ final class AppModelTests: XCTestCase {
         defer { setup.cleanup() }
         await setup.model.start()
         let initialRanges = await setup.query.queriedHistoryRanges()
-        XCTAssertEqual(initialRanges, UsageHistoryRange.allCases)
+        XCTAssertEqual(initialRanges, AppModel.popoverHistoryRanges)
         let initialTimerCount = await clock.requestCount
         XCTAssertEqual(initialTimerCount, 0)
 
@@ -439,81 +431,12 @@ final class AppModelTests: XCTestCase {
         setup.model.historyPresentationDidDisappear()
     }
 
-    func testCompanionUsesTodayHistoryWithoutPersistingASecondTokenTotal() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
-        defer { setup.cleanup() }
-        await setup.query.setHistoryTokenTotal(94_711_097)
-        await setup.model.start()
-
-        await setup.model.select(companionTheme: .forest)
-        let dailyTokenTotal = setup.model.companionDailyTokenTotal(at: setup.model.now())
-        let presentation = try XCTUnwrap(CompanionPresentation.make(
-            state: setup.model.companionState,
-            dailyTokenTotal: dailyTokenTotal,
-            date: setup.model.now(),
-            calendar: setup.model.calendar
-        ))
-
-        XCTAssertEqual(setup.model.companionState.theme, .forest)
-        XCTAssertEqual(dailyTokenTotal, 94_711_097)
-        XCTAssertEqual(presentation.stage, 1)
-        XCTAssertEqual(setup.preferences.selectedCompanionTheme, .forest)
-        let persisted = setup.defaults.persistentDomain(forName: setup.suiteName) ?? [:]
-        XCTAssertFalse(persisted.keys.contains { $0.hasPrefix("companionEarned") })
-        XCTAssertFalse(persisted.keys.contains { $0.hasPrefix("companionLastObserved") })
-        XCTAssertFalse(persisted.keys.contains { $0.hasPrefix("companionProgress") })
-    }
-
-    func testCompanionPresentationUsesThePublishedStateSnapshot() async throws {
+    func testCalendarChangeRequeriesToday() async throws {
         let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
         defer { setup.cleanup() }
         await setup.query.setHistoryTokenTotal(0)
         await setup.model.start()
-        await setup.model.select(companionTheme: .forest)
-
-        let date = setup.model.now()
-        let interval = DateInterval(start: date, duration: 1)
-        var publishedState = setup.model.state
-        publishedState.historyState = .loaded([
-            .today: UsageHistorySnapshot(
-                range: .today,
-                provider: nil,
-                currentInterval: interval,
-                previousInterval: interval,
-                points: [],
-                comparison: UsageComparison(
-                    currentTokenTotal: 100_000_000,
-                    previousTokenTotal: 0,
-                    tokenDelta: 100_000_000,
-                    percentChange: nil
-                ),
-                breakdown: UsageBreakdown(
-                    tokenTotal: 100_000_000,
-                    knownAPIEquivalentUSD: 0,
-                    unpricedTokens: 0,
-                    exchangeRates: nil,
-                    providers: [],
-                    models: [],
-                    tokenTypes: []
-                )
-            ),
-        ])
-
-        let presentation = try XCTUnwrap(
-            setup.model.companionPresentation(for: publishedState, at: date)
-        )
-
-        XCTAssertEqual(setup.model.companionDailyTokenTotal(at: date), 0)
-        XCTAssertEqual(presentation.stage, 1)
-    }
-
-    func testCalendarChangeRequeriesTodayAndUpdatesCompanionProgress() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
-        defer { setup.cleanup() }
-        await setup.query.setHistoryTokenTotal(0)
-        await setup.model.start()
-        await setup.model.select(companionTheme: .forest)
-        XCTAssertEqual(setup.model.companionDailyTokenTotal(at: setup.model.now()), 0)
+        XCTAssertEqual(setup.model.todayTokenTotal(at: setup.model.now()), 0)
 
         await setup.query.setHistoryTokenTotal(100_000_000)
         var updatedCalendar = setup.model.calendar
@@ -521,18 +444,7 @@ final class AppModelTests: XCTestCase {
         await setup.model.refreshForCalendarChange(updatedCalendar)
 
         XCTAssertEqual(setup.model.calendar.timeZone.identifier, "America/New_York")
-        XCTAssertEqual(setup.model.companionDailyTokenTotal(at: setup.model.now()), 100_000_000)
-    }
-
-    func testCompanionMenuBarChoicePersists() async throws {
-        let setup = try makeSetup(approved: false, grantedProviders: [])
-        defer { setup.cleanup() }
-        await setup.model.select(companionTheme: .village)
-
-        setup.model.setShowCompanionInMenuBar(true)
-
-        XCTAssertTrue(setup.model.companionState.showInMenuBar)
-        XCTAssertTrue(setup.preferences.showCompanionInMenuBar)
+        XCTAssertEqual(setup.model.todayTokenTotal(at: setup.model.now()), 100_000_000)
     }
 
     func testDiscordPresenceIsOptInPublishesTodayAndClearsOnShutdown() async throws {
@@ -616,156 +528,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(activities, [])
     }
 
-    func testCompanionPresentationFollowsTheInjectedCalendar() async throws {
-        // 20:00 UTC: a UTC calendar is still on one local day while a
-        // calendar fourteen hours ahead has already crossed midnight — so
-        // the daily rotation must disagree between the two models if, and
-        // only if, the presentation really uses the injected calendar.
-        let date = Date(timeIntervalSinceReferenceDate: 809_985_600)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        var ahead = Calendar(identifier: .gregorian)
-        ahead.timeZone = TimeZone(secondsFromGMT: 14 * 3600)!
-        let seed: UInt64 = 0x5EED_C0FF_EE12_3456
-
-        let utcSetup = try makeSetup(
-            approved: false, grantedProviders: [], calendar: utc, companionSeed: seed
-        )
-        defer { utcSetup.cleanup() }
-        let aheadSetup = try makeSetup(
-            approved: false, grantedProviders: [], calendar: ahead, companionSeed: seed
-        )
-        defer { aheadSetup.cleanup() }
-        await utcSetup.model.select(companionTheme: .pokemon)
-        await aheadSetup.model.select(companionTheme: .pokemon)
-
-        let utcPresentation = try XCTUnwrap(utcSetup.model.companionPresentation(at: date))
-        let aheadPresentation = try XCTUnwrap(aheadSetup.model.companionPresentation(at: date))
-        XCTAssertEqual(
-            utcPresentation,
-            CompanionPresentation.make(
-                state: utcSetup.model.companionState,
-                dailyTokenTotal: 0,
-                date: date,
-                calendar: utc
-            ),
-            "the presentation is built on the model's own calendar"
-        )
-        XCTAssertNotEqual(
-            utcPresentation.variant,
-            aheadPresentation.variant,
-            "different local days must rotate to different starter families"
-        )
-
-        let preview = try XCTUnwrap(
-            utcSetup.model.companionPresentation(at: date, overridingTheme: .forest)
-        )
-        XCTAssertEqual(preview.theme, .forest, "the settings shelf previews unselected themes")
-        XCTAssertEqual(utcSetup.model.companionState.theme, .pokemon, "previewing changes nothing")
-    }
-
-    func testDiscordArtworkFollowsDailyStageThemeAndNone() async throws {
-        let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases),
-            discordEnabled: true, discordConsentVersion: DiscordPresencePresentation.consentVersion,
-            discordArtworkKeys: Set(DiscordCompanionArtwork.all.map(\.key))
-        )
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.select(companionTheme: .forest)
-        let first = setup.model.discordPresencePreview
-        XCTAssertEqual(DiscordCompanionArtwork.byKey[first.largeImageKey]?.stage, 0)
-        XCTAssertEqual(DiscordCompanionArtwork.byKey[first.largeImageKey]?.theme, .forest)
-        var published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last, first)
-
-        await setup.query.setHistoryTokenTotal(90_000_000)
-        await setup.model.retryUsageHistory()
-        let grown = setup.model.discordPresencePreview
-        XCTAssertEqual(DiscordCompanionArtwork.byKey[grown.largeImageKey]?.stage, 1)
-        published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last, grown)
-        let count = published.count
-        setup.model.setShowCompanionInMenuBar(true)
-        await setup.model.select(period: .thisWeek)
-        published = await setup.discordClient.activities()
-        XCTAssertEqual(published.count, count)
-        XCTAssertEqual(setup.model.discordPresencePreview, grown)
-
-        await setup.model.discordBecameUnavailable()
-        await setup.model.select(companionTheme: .pokemon)
-        let companion = try XCTUnwrap(setup.model.companionPresentation(at: setup.model.now()))
-        let expected = try XCTUnwrap(DiscordCompanionArtwork(companion: companion))
-        await setup.model.retryDiscordPresence()
-        published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last?.largeImageKey, expected.key)
-
-        await setup.model.select(companionTheme: .none)
-        published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last?.largeImageKey, "tokenboard")
-        await setup.model.shutdown()
-    }
-
-    func testDiscordArtworkResetsBeforeNewDailyDataAndRotatesWithCalendar() async throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let clock = DiscordModelTestClock(Date(timeIntervalSince1970: 1_775_000_000))
-        let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases),
-            discordEnabled: true, discordConsentVersion: DiscordPresencePresentation.consentVersion,
-            calendar: calendar, companionSeed: 123,
-            discordArtworkKeys: Set(DiscordCompanionArtwork.all.map(\.key)),
-            now: { clock.read() }
-        )
-        defer { setup.cleanup() }
-        await setup.query.setHistoryTokenTotal(1_000_000_000)
-        await setup.model.start()
-        await setup.model.select(companionTheme: .pokemon)
-        let previous = try XCTUnwrap(DiscordCompanionArtwork.byKey[
-            setup.model.discordPresencePreview.largeImageKey
-        ])
-        XCTAssertEqual(previous.stage, 11)
-        clock.set(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: clock.read()))!)
-        await setup.model.refreshDiscordPresenceForCalendarChange()
-        let next = setup.model.discordPresencePreview
-        let nextArtwork = try XCTUnwrap(DiscordCompanionArtwork.byKey[next.largeImageKey])
-        XCTAssertEqual(nextArtwork.stage, 0)
-        XCTAssertNotEqual(nextArtwork.variant, previous.variant)
-        XCTAssertEqual(next.state, "No usage yet today")
-        var published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last, next)
-
-        calendar.timeZone = TimeZone(secondsFromGMT: -12 * 3600)!
-        await setup.query.setHistoryTokenTotal(180_000_000)
-        await setup.model.refreshForCalendarChange(calendar)
-        let companion = try XCTUnwrap(setup.model.companionPresentation(at: clock.read()))
-        let expected = try XCTUnwrap(DiscordCompanionArtwork(companion: companion))
-        XCTAssertEqual(expected.stage, 2)
-        XCTAssertEqual(expected.variant, previous.variant)
-        published = await setup.discordClient.activities()
-        XCTAssertEqual(published.last?.largeImageKey, expected.key)
-        await setup.model.shutdown()
-    }
-
-    func testDiscordPreviewUsesInitialStageWithoutSnapshotAndFallsBackWithoutPublishedArt() async throws {
-        let setup = try makeSetup(
-            approved: false, grantedProviders: [],
-            discordArtworkKeys: Set(DiscordCompanionArtwork.all.map(\.key))
-        )
-        defer { setup.cleanup() }
-        await setup.model.select(companionTheme: .village)
-        let preview = setup.model.discordPresencePreview
-        XCTAssertEqual(DiscordCompanionArtwork.byKey[preview.largeImageKey]?.stage, 0)
-        XCTAssertEqual(preview.state, "No usage yet today")
-        let published = await setup.discordClient.activities()
-        XCTAssertEqual(published, [])
-
-        let unavailable = try makeSetup(approved: false, grantedProviders: [])
-        defer { unavailable.cleanup() }
-        await unavailable.model.select(companionTheme: .village)
-        XCTAssertEqual(unavailable.model.discordPresencePreview.largeImageKey, "tokenboard")
-    }
-
     private func makeSetup(
         approved: Bool,
         grantedProviders: Set<Provider>,
@@ -805,10 +567,7 @@ final class AppModelTests: XCTestCase {
             configuration: DiscordApplicationConfiguration(
                 applicationID: "123456789012345678"
             )!,
-            client: discordClient,
-            artworkAvailability: DiscordArtworkAvailability(
-                applicationID: "123456789012345678", assetKeys: discordArtworkKeys
-            )
+            client: discordClient
         )
         let model = AppModel(
             ledger: ledger,

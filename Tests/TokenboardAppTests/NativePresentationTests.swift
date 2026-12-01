@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Foundation
 import XCTest
 @testable import TokenboardApp
@@ -6,90 +7,23 @@ import TokenboardCore
 
 @MainActor
 final class NativePresentationTests: XCTestCase {
-    func testRichPopoverOpensInstantlyAtTheApprovedCompactSize() throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-
-        let controller = RichPopoverController(model: setup.model)
-
-        XCTAssertFalse(controller.renderedPopoverAnimates)
-        XCTAssertEqual(controller.renderedPopoverSize, NSSize(width: 350, height: 560))
-        XCTAssertEqual(controller.renderedPopoverBehavior, .transient)
-    }
-
-    func testCompanionAmbientMotionRunsOnlyWhilePopoverIsVisible() throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-        let controller = RichPopoverController(model: setup.model)
-
-        XCTAssertFalse(controller.renderedAmbientMotionActive)
-
-        controller.popoverDidShow(Notification(name: NSPopover.didShowNotification))
-        XCTAssertTrue(controller.renderedAmbientMotionActive)
-        XCTAssertEqual(setup.model.historyPresentationConsumerCount, 1)
-
-        controller.popoverDidClose(Notification(name: NSPopover.didCloseNotification))
-        XCTAssertFalse(controller.renderedAmbientMotionActive)
-        XCTAssertEqual(setup.model.historyPresentationConsumerCount, 0)
-    }
-
-    func testRichPopoverExpandsOnlyForACompanionAndMenuIconIsOptIn() async throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-        var state = setup.model.state
-        state.lifecycle = .ready
-        state.presentation = MenuPresentation(
-            summary: UsageSummary(
-                period: .today,
-                tokenTotal: 42,
-                knownAPIEquivalentUSD: 0,
-                unpricedTokens: 0
-            ),
-            displayMetric: .tokens
-        )
-        setup.model.commitState(state)
-        await setup.model.select(companionTheme: .forest)
-        let controller = RichPopoverController(model: setup.model)
-
-        XCTAssertEqual(controller.renderedPopoverSize, TokenboardSurfaceMetrics.companionPopoverSize)
-        XCTAssertNil(controller.renderedStatusImage)
-
-        setup.model.setShowCompanionInMenuBar(true)
-        XCTAssertEqual(controller.renderedStatusImage?.size, NSSize(width: 18, height: 18))
-        XCTAssertTrue(controller.renderedStatusImage?.isTemplate == true)
-
-        await setup.model.select(companionTheme: .none)
-        XCTAssertEqual(controller.renderedPopoverSize, TokenboardSurfaceMetrics.popoverSize)
-        XCTAssertNil(controller.renderedStatusImage)
-    }
-
     func testPopoverLetsTheHostedViewDriveItsSizeSoContentNeverOffsets() async throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
-        let controller = RichPopoverController(model: setup.model)
+        let controller = StatusItemController(model: setup.model)
 
         // AppKit owns the content view's geometry; the hosting controller
         // publishes the SwiftUI frame as preferredContentSize and NSPopover
         // tracks it. Managing frames by hand shifted the content.
         XCTAssertEqual(controller.renderedSizingOptions, .preferredContentSize)
-
-        await setup.model.select(companionTheme: .forest)
-        XCTAssertEqual(
-            controller.renderedPopoverSize,
-            TokenboardSurfaceMetrics.companionPopoverSize
-        )
-
-        await setup.model.select(companionTheme: .none)
-        XCTAssertEqual(
-            controller.renderedPopoverSize,
-            TokenboardSurfaceMetrics.popoverSize
-        )
+        XCTAssertFalse(controller.renderedPopoverAnimates)
+        XCTAssertEqual(controller.renderedPopoverBehavior, .transient)
     }
 
     func testRichPopoverTogglesOnMouseDownSoASecondStatusItemClickOnlyClosesIt() throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
-        let controller = RichPopoverController(model: setup.model)
+        let controller = StatusItemController(model: setup.model)
 
         XCTAssertEqual(
             controller.renderedStatusButtonActionMask,
@@ -101,7 +35,7 @@ final class NativePresentationTests: XCTestCase {
         let setup = try makeModel()
         defer { setup.cleanup() }
         var activationCount = 0
-        let controller = RichPopoverController(
+        let controller = StatusItemController(
             model: setup.model,
             activateApplication: { activationCount += 1 }
         )
@@ -117,7 +51,7 @@ final class NativePresentationTests: XCTestCase {
         var state = setup.model.state
         state.lifecycle = .ready
         setup.model.commitState(state)
-        let controller = RichPopoverController(model: setup.model)
+        let controller = StatusItemController(model: setup.model)
         let notificationPosted = expectation(description: "calendar day change posted")
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -187,47 +121,13 @@ final class NativePresentationTests: XCTestCase {
     }
 
     func testStartupFailurePopoverUsesTheSameStableDismissalConfiguration() {
-        let controller = RichPopoverController(startupError: SyntheticStartupError())
+        let controller = StatusItemController(startupError: SyntheticStartupError())
 
         XCTAssertEqual(controller.renderedPopoverBehavior, .transient)
         XCTAssertEqual(
             controller.renderedStatusButtonActionMask,
             NSEvent.EventTypeMask.leftMouseDown
         )
-    }
-
-    func testOpenUnfilteredHistoryTracksRefreshedModelSnapshots() throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-        var state = setup.model.state
-        state.historyState = .loaded([.today: historySnapshot(tokenTotal: 10)])
-        setup.model.commitState(state)
-        let viewModel = HistoryViewModel(
-            model: setup.model,
-            request: HistoryOpenRequest(provider: nil, range: .today)
-        )
-        XCTAssertEqual(viewModel.snapshot?.breakdown.tokenTotal, 10)
-
-        state.historyState = .loaded([.today: historySnapshot(tokenTotal: 20)])
-        setup.model.commitState(state)
-
-        XCTAssertEqual(viewModel.snapshot?.breakdown.tokenTotal, 20)
-    }
-
-    func testHistoryWindowRegistersVisibilityOnceUntilItCloses() throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-        let controller = HistoryWindowController(model: setup.model)
-        let request = HistoryOpenRequest(provider: nil, range: .today)
-
-        controller.show(request)
-        XCTAssertEqual(setup.model.historyPresentationConsumerCount, 1)
-
-        controller.show(request)
-        XCTAssertEqual(setup.model.historyPresentationConsumerCount, 1)
-
-        controller.windowWillClose(Notification(name: NSWindow.willCloseNotification))
-        XCTAssertEqual(setup.model.historyPresentationConsumerCount, 0)
     }
 
     func testOnboardingCopyAndVisibilityRemainExplicitAndConsentNeutral() throws {
@@ -250,40 +150,10 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertFalse(setup.preferences.historicalImportApproved)
     }
 
-    func testRecencyPresentationUsesAbbreviatedVisualAndFullAccessibilityStyles() {
-        let relativeTo = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        let lastUpdated = relativeTo.addingTimeInterval(-2 * 60 * 60)
-
-        let abbreviatedFormatter = RelativeDateTimeFormatter()
-        abbreviatedFormatter.unitsStyle = .abbreviated
-        let expectedVisualRelative = abbreviatedFormatter.localizedString(
-            for: lastUpdated,
-            relativeTo: relativeTo
-        )
-        let expectedVisualTitle = "Updated \(expectedVisualRelative)"
-
-        let fullFormatter = RelativeDateTimeFormatter()
-        fullFormatter.unitsStyle = .full
-        let expectedAccessibilityRelative = fullFormatter.localizedString(
-            for: lastUpdated,
-            relativeTo: relativeTo
-        )
-        let expectedAccessibilityTitle = "Updated \(expectedAccessibilityRelative)"
-
-        XCTAssertNotEqual(expectedVisualTitle, expectedAccessibilityTitle)
-
-        let presentation = RecencyPresentation(
-            lastUpdated: lastUpdated,
-            relativeTo: relativeTo
-        )
-        XCTAssertEqual(presentation.visualTitle, expectedVisualTitle)
-        XCTAssertEqual(presentation.accessibilityTitle, expectedAccessibilityTitle)
-    }
-
     func testOnboardingRenderedActionsRespectApprovalReadinessAndImportState() throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
-        var state = AppPublishedState.initial(period: .today, displayMetric: .tokens)
+        var state = AppPublishedState.initial()
         state.lifecycle = .ready
         state.grantedProviders = Set(Provider.allCases)
         state.historicalImportApproved = false
@@ -306,7 +176,88 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertFalse(rendered.canSelectSources)
     }
 
-    private func makeModel() throws -> (model: AppModel, preferences: AppPreferences, cleanup: () -> Void) {
+    func testSettingsMenuOffersEveryDurablePreferenceAsNativeItems() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let state = SettingsMenuState.make(model: setup.model, launchAtLogin: true)
+        let menu = builder.makeMenu(state)
+
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
+            "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders",
+            "Launch at Login", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
+        ])
+        let menuBar = try XCTUnwrap(menu.item(withTitle: "Menu Bar Shows")?.submenu)
+        XCTAssertEqual(menuBar.items.map(\.title), ["Focus Time", "Tokens", "API Equivalent"])
+        XCTAssertEqual(menuBar.items.map(\.state), [.on, .off, .off])
+
+        let currencies = try XCTUnwrap(menu.item(withTitle: "Currency")?.submenu)
+        XCTAssertEqual(currencies.item(withTitle: "USD · US Dollar")?.isEnabled, true)
+        XCTAssertEqual(currencies.item(withTitle: "EUR · Euro")?.isEnabled, false,
+                       "a currency without installed exchange rates stays visible but disabled")
+
+        XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Share Activity on Discord")?.isEnabled, false,
+                       "an unconfigured build cannot share")
+        XCTAssertNil(menu.item(withTitle: "Database Recovery…"))
+        XCTAssertEqual(menu.item(withTitle: "Quit Tokenboard")?.keyEquivalent, "q")
+
+        let apiValue = try XCTUnwrap(menuBar.item(withTitle: "API Equivalent"))
+        _ = (apiValue.target as? NSObject)?.perform(apiValue.action, with: apiValue)
+        XCTAssertEqual(commands, [.menuBarValue(.apiValue)])
+    }
+
+    func testSettingsMenuOffersRecoveryOnlyWhenTheDatabaseNeedsIt() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var state = setup.model.state
+        state.health = state.health.replacing(database: .recoveryRequired(message: "damaged"))
+        setup.model.commitState(state)
+
+        let menu = SettingsMenuBuilder { _ in }.makeMenu(
+            SettingsMenuState.make(model: setup.model, launchAtLogin: false)
+        )
+        XCTAssertNotNil(menu.item(withTitle: "Database Recovery…"))
+        XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .off)
+    }
+
+    /// Renders the real popover with fixture data for visual review against the approved mockup.
+    /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
+    func testRenderPopoverSnapshotsForDesignReview() throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
+        }
+        let setup = try makeModel(calendar: WorkdayPopoverPresentationTests.calendar)
+        defer { setup.cleanup() }
+        setup.model.commitState(try WorkdayPopoverPresentationTests.readyState())
+        for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+            let view = NSHostingView(rootView: WorkdayPopoverView(
+                model: setup.model,
+                visibility: PopoverVisibility(),
+                showSettingsMenu: { _ in }
+            ))
+            view.appearance = NSAppearance(named: appearance)
+            let size = view.fittingSize
+            view.frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: appearance)
+            window.backgroundColor = appearance == .darkAqua
+                ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: representation)
+            let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+            let name = appearance == .darkAqua ? "popover-dark.png" : "popover-light.png"
+            try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
+        }
+    }
+
+    private func makeModel(
+        calendar: Calendar = .current
+    ) throws -> (model: AppModel, preferences: AppPreferences, cleanup: () -> Void) {
         let suite = "NativePresentationTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         let preferences = AppPreferences(defaults: defaults)
@@ -320,7 +271,8 @@ final class NativePresentationTests: XCTestCase {
             bundledCatalogData: Data(),
             applicationPaths: ApplicationPaths(
                 root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)
-            )
+            ),
+            calendar: calendar
         )
         return (model, preferences, { defaults.removePersistentDomain(forName: suite) })
     }

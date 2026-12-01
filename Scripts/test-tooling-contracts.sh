@@ -21,19 +21,6 @@ expect_status() {
   [[ $observed -eq $expected ]] || fail "expected status $expected, got $observed for $*"
 }
 
-"$repository_root/Scripts/verify-asset-rights.sh" development >/dev/null
-TOKENBOARD_VERIFY_ASSET_MANIFEST_ONLY=1 \
-  "$repository_root/Scripts/fetch-companion-assets.sh" "$test_root/unused-assets" >/dev/null
-expect_status 78 "$repository_root/Scripts/verify-asset-rights.sh" release
-for pending_group in pokemon old-school-runescape age-of-empires-ii minecraft; do
-  /usr/bin/grep -q -- "$pending_group" "$test_root/stderr" \
-    || fail "release gate omitted pending group $pending_group"
-done
-if /usr/bin/grep -E -q -- 'verify-asset-rights\.sh"?[[:space:]]+release' \
-  "$repository_root/Scripts/package-release.sh" \
-  "$repository_root/.github/workflows/release.yml"; then
-  fail "release tooling invokes the asset-rights gate"
-fi
 if /usr/bin/grep -R -q -- '--clobber' \
   "$repository_root/Scripts/package-release.sh" \
   "$repository_root/.github/workflows/release.yml"; then
@@ -56,7 +43,7 @@ for isolated_default in \
   'sourceBookmark.claude_code' \
   'sourceBookmark.codex' \
   'historicalImportApproved' \
-  'selectedCompanionTheme'; do
+  'discordPresenceEnabled'; do
   /usr/bin/grep -q -- "-$isolated_default" "$runtime_gate" \
     || fail "runtime resource gate inherits $isolated_default from its test container"
 done

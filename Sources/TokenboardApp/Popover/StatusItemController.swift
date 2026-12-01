@@ -1,0 +1,293 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor
+final class GlobalMouseDownMonitor {
+    typealias Installer = (
+        NSEvent.EventTypeMask,
+        @escaping () -> Void
+    ) -> Any?
+
+    private static let mouseDownMask: NSEvent.EventTypeMask = [
+        .leftMouseDown,
+        .rightMouseDown,
+    ]
+
+    private let install: Installer
+    private let remove: (Any) -> Void
+    private var token: Any?
+
+    init(
+        install: @escaping Installer = { mask, click in
+            NSEvent.addGlobalMonitorForEvents(matching: mask) { _ in click() }
+        },
+        remove: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) }
+    ) {
+        self.install = install
+        self.remove = remove
+    }
+
+    func start(click: @escaping () -> Void) {
+        guard token == nil else { return }
+        token = install(Self.mouseDownMask, click)
+    }
+
+    func stop() {
+        guard let token else { return }
+        remove(token)
+        self.token = nil
+    }
+}
+
+@MainActor
+final class PopoverClickAwayDismissal {
+    private let monitor: GlobalMouseDownMonitor
+    private let dismiss: () -> Void
+
+    init(monitor: GlobalMouseDownMonitor, dismiss: @escaping () -> Void) {
+        self.monitor = monitor
+        self.dismiss = dismiss
+    }
+
+    func popoverDidShow() {
+        monitor.start(click: dismiss)
+    }
+
+    func popoverDidClose() {
+        monitor.stop()
+    }
+}
+
+@MainActor
+final class StatusItemController: NSObject, NSPopoverDelegate {
+    private static let statusButtonActionMask: NSEvent.EventTypeMask = .leftMouseDown
+
+    private let statusItem: NSStatusItem
+    private let popover = NSPopover()
+    private let visibility = PopoverVisibility()
+    private let model: AppModel?
+    private let activateApplication: () -> Void
+    private let launchAtLogin: LaunchAtLoginController
+    private var stateObservation: AnyCancellable?
+    private var calendarObservations: Set<AnyCancellable> = []
+    private lazy var menuBuilder = SettingsMenuBuilder { [weak self] command in
+        self?.perform(command)
+    }
+    private lazy var clickAwayDismissal = PopoverClickAwayDismissal(
+        monitor: GlobalMouseDownMonitor(),
+        dismiss: { [weak self] in self?.popover.performClose(nil) }
+    )
+
+    var renderedPopoverAnimates: Bool { popover.animates }
+    var renderedPopoverBehavior: NSPopover.Behavior { popover.behavior }
+    var renderedSizingOptions: NSHostingSizingOptions? {
+        (popover.contentViewController as? NSHostingController<AnyView>)?.sizingOptions
+    }
+    var renderedStatusTitle: String? { statusItem.button?.title }
+    var renderedStatusImage: NSImage? { statusItem.button?.image }
+    var renderedStatusButtonActionMask: NSEvent.EventTypeMask { Self.statusButtonActionMask }
+
+    init(
+        model: AppModel,
+        launchAtLogin: LaunchAtLoginController = LaunchAtLoginController(),
+        activateApplication: @escaping () -> Void = { NSApplication.shared.activate() }
+    ) {
+        self.model = model
+        self.launchAtLogin = launchAtLogin
+        self.activateApplication = activateApplication
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+        configureStatusButton()
+        configurePopover(rootView: AnyView(WorkdayPopoverView(
+            model: model,
+            visibility: visibility,
+            showSettingsMenu: { [weak self] anchor in self?.showSettingsMenu(from: anchor) }
+        )))
+        stateObservation = model.$state.sink { [weak self] state in
+            self?.updateStatus(for: state)
+        }
+        observeCalendarChanges()
+        updateStatus(for: model.state)
+    }
+
+    init(startupError: Error) {
+        model = nil
+        launchAtLogin = LaunchAtLoginController()
+        activateApplication = { NSApplication.shared.activate() }
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+        configureStatusButton()
+        let message = "Startup paused: \(String(describing: startupError))"
+        configurePopover(rootView: AnyView(StartupFailurePopoverView(message: message)))
+        apply(StatusItemPresentation(
+            title: "Unavailable",
+            symbol: .system("exclamationmark.triangle"),
+            accessibilityLabel: "Tokenboard is unavailable"
+        ))
+    }
+
+    private func configureStatusButton() {
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(togglePopover)
+        button.sendAction(on: Self.statusButtonActionMask)
+    }
+
+    private func configurePopover(rootView: AnyView) {
+        popover.behavior = .transient
+        popover.animates = false
+        popover.delegate = self
+        let controller = NSHostingController(rootView: rootView)
+        // The SwiftUI layout is the popover's single source of truth for its size.
+        controller.sizingOptions = .preferredContentSize
+        popover.contentViewController = controller
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        visibility.isPresented = true
+        model?.historyPresentationDidAppear()
+        clickAwayDismissal.popoverDidShow()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        visibility.isPresented = false
+        model?.historyPresentationDidDisappear()
+        clickAwayDismissal.popoverDidClose()
+    }
+
+    private func updateStatus(for state: AppPublishedState) {
+        apply(StatusItemPresentation.make(state: state, now: Date()))
+    }
+
+    private func apply(_ presentation: StatusItemPresentation) {
+        guard let button = statusItem.button else { return }
+        let image: NSImage?
+        switch presentation.symbol {
+        case .dial:
+            image = TokenboardMark.menuBarImage()
+        case let .system(name):
+            image = NSImage(systemSymbolName: name, accessibilityDescription: presentation.accessibilityLabel)
+            image?.isTemplate = true
+        }
+        button.title = presentation.title
+        button.image = image
+        button.imagePosition = presentation.title.isEmpty ? .imageOnly : .imageLeading
+        button.setAccessibilityLabel(presentation.accessibilityLabel)
+    }
+
+    // MARK: Settings menu
+
+    private func showSettingsMenu(from anchor: NSView) {
+        guard let model else { return }
+        launchAtLogin.refreshStatus()
+        let menu = menuBuilder.makeMenu(SettingsMenuState.make(
+            model: model,
+            launchAtLogin: launchAtLogin.isEnabled
+        ))
+        menu.popUp(
+            positioning: nil,
+            at: NSPoint(x: 0, y: anchor.bounds.maxY + 4),
+            in: anchor
+        )
+        Task { await model.refreshSettings() }
+    }
+
+    private func perform(_ command: SettingsMenuCommand) {
+        guard let model else { return }
+        switch command {
+        case let .menuBarValue(value):
+            model.select(menuBarValue: value)
+        case let .tokenScope(scope):
+            Task { await model.select(tokenScope: scope) }
+        case let .currency(currency):
+            model.select(displayCurrency: currency)
+        case .copyPricingPrompt:
+            Task { await model.copyAgentPrompt() }
+        case let .changeSource(provider):
+            popover.performClose(nil)
+            Task { await model.changeSource(provider) }
+        case let .revokeSource(provider):
+            Task { await model.revokeSource(provider) }
+        case .revealLocalData:
+            model.revealLocalData()
+        case .toggleLaunchAtLogin:
+            try? launchAtLogin.setEnabled(!launchAtLogin.isEnabled)
+            if let message = launchAtLogin.errorMessage {
+                showError(title: "Couldn't change Launch at Login", message: message)
+            }
+        case .toggleDiscord:
+            toggleDiscord(model)
+        case .retryDiscord:
+            Task { await model.retryDiscordPresence() }
+        case .openDatabaseRecovery:
+            popover.performClose(nil)
+            model.openDatabaseRecovery()
+        case .about:
+            popover.performClose(nil)
+            NSApplication.shared.activate()
+            NSApplication.shared.orderFrontStandardAboutPanel(nil)
+        case .quit:
+            NSApplication.shared.terminate(nil)
+        }
+    }
+
+    private func toggleDiscord(_ model: AppModel) {
+        guard !model.discordPresenceEnabled else {
+            Task { await model.setDiscordPresenceEnabled(false) }
+            return
+        }
+        guard model.discordPresenceRequiresConsent else {
+            Task { await model.setDiscordPresenceEnabled(true) }
+            return
+        }
+        let preview = model.discordPresencePreview
+        let alert = NSAlert()
+        alert.messageText = "Share your activity on Discord?"
+        alert.informativeText = """
+        Playing Tokenboard
+        \(preview.details)
+        \(preview.state)
+
+        \(DiscordPresencePresentation.disclosure)
+        """
+        alert.icon = TokenboardMark.tileImage(pixels: 128)
+        alert.addButton(withTitle: "Share")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await model.confirmAndEnableDiscordPresence() }
+    }
+
+    private func showError(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    private func observeCalendarChanges() {
+        let center = NotificationCenter.default
+        center.publisher(for: .NSCalendarDayChanged)
+            .merge(with: center.publisher(for: .NSSystemTimeZoneDidChange))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, let model = self.model else { return }
+                Task { @MainActor in
+                    await model.refreshForCalendarChange(.current)
+                }
+            }
+            .store(in: &calendarObservations)
+    }
+
+    @objc private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            activateApplication()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+}

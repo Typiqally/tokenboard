@@ -812,6 +812,9 @@ extension AppModel {
         await queryUsageHistory()
     }
 
+    /// The popover shows today and the six days before it, so only these ranges are queried.
+    static let popoverHistoryRanges: [UsageHistoryRange] = [.today, .sevenDays]
+
     func queryUsageHistory() async {
         guard preferences.historicalImportApproved, isReadyForSources else { return }
         let generation = lifecycleGeneration
@@ -831,7 +834,7 @@ extension AppModel {
         let task = Task<Result<AppHistoryQueryResult, Error>, Never> {
             do {
                 let snapshots = try await queryService.history(
-                    ranges: UsageHistoryRange.allCases,
+                    ranges: Self.popoverHistoryRanges,
                     now: requestedAt,
                     calendar: calendar,
                     provider: nil,

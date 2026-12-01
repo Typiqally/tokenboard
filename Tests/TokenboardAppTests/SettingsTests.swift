@@ -7,315 +7,6 @@ import TokenboardCore
 
 @MainActor
 final class SettingsTests: XCTestCase {
-    func testSettingsUsesFourFocusedTabsInStableOrder() {
-        XCTAssertEqual(
-            SettingsNavigationPresentation.sections.map(\.title),
-            ["General", "Sources", "Pricing", "Diagnostics"]
-        )
-        XCTAssertEqual(
-            SettingsNavigationPresentation.sections.map(\.systemImage),
-            ["gearshape", "folder", "dollarsign.circle", "wrench.and.screwdriver"]
-        )
-    }
-
-    func testGeneralSettingsUsesTheExistingMenuBarChoicesInStableOrder() {
-        XCTAssertEqual(
-            UsageSelectionPresentation.displayMetrics.map(
-                UsageSelectionPresentation.displayMetricTitle
-            ),
-            ["Tokens", "API Value"]
-        )
-        XCTAssertEqual(
-            UsageSelectionPresentation.periods.map(
-                UsageSelectionPresentation.periodTitle
-            ),
-            ["Today", "This Week", "This Month", "This Year", "All Time"]
-        )
-        XCTAssertEqual(
-            UsageSelectionPresentation.currencies.map(\.rawValue),
-            ["USD", "EUR", "JPY", "GBP", "CNY"]
-        )
-    }
-
-    func testDiscordSettingsMakePublicSharingAndRecoveryExplicit() {
-        XCTAssertEqual(DiscordPresenceSettingsPresentation.sectionTitle, "Discord Activity")
-        XCTAssertEqual(
-            DiscordPresenceSettingsPresentation.toggleTitle,
-            "Share activity on Discord"
-        )
-        XCTAssertEqual(
-            DiscordPresenceSettingsPresentation.confirmationTitle,
-            "Share activity on Discord?"
-        )
-        XCTAssertEqual(
-            DiscordPresenceSettingsPresentation.confirmButtonTitle,
-            "Share Activity"
-        )
-        XCTAssertEqual(DiscordPresenceSettingsPresentation.retryTitle, "Retry")
-        XCTAssertEqual(DiscordPresenceStatus.discordNotRunning.title, "Discord isn't running")
-        XCTAssertEqual(DiscordPresenceStatus.failed.title, "Couldn't connect")
-        XCTAssertTrue(DiscordPresencePresentation.disclosure.contains("profile"))
-        XCTAssertTrue(DiscordPresencePresentation.disclosure.contains("local Discord"))
-    }
-
-    func testCompanionGalleryPresentsEveryThemeInOneStableGrid() {
-        let options = CompanionSettingsPresentation.themeOptions(selected: .frostpunk)
-
-        XCTAssertEqual(options.map(\.theme), CompanionTheme.allCases)
-        XCTAssertEqual(options.count, 9)
-        XCTAssertEqual(options.filter(\.isSelected).map(\.theme), [.frostpunk])
-        XCTAssertEqual(options.last?.accessibilityLabel, "Frostpunk. New London")
-        XCTAssertEqual(options.last?.accessibilityValue, "Selected")
-    }
-
-    func testCompanionGalleryUsesABalancedThreeByThreeLayout() {
-        XCTAssertEqual(CompanionSettingsLayout.galleryColumnCount, 3)
-        XCTAssertEqual(CompanionSettingsLayout.galleryThumbnailHeight, 72)
-        XCTAssertGreaterThanOrEqual(CompanionSettingsLayout.galleryCardMinimumHeight, 112)
-        XCTAssertGreaterThan(
-            CompanionSettingsLayout.minimumPreviewWidth,
-            CompanionSettingsLayout.galleryThumbnailHeight
-        )
-    }
-
-    func testApprovedCompanionGalleryRendersAsGridWithLivePreview() async throws {
-        let setup = try makeSetup()
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.select(companionTheme: .frostpunk)
-
-        let renderer = ImageRenderer(
-            content: CompanionSettingsPanel(model: setup.model)
-            .frame(width: 780, height: 760, alignment: .topLeading)
-            .padding(16)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .environment(\.colorScheme, .dark)
-        )
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        XCTAssertEqual(image.size, NSSize(width: 812, height: 792))
-
-        if let path = ProcessInfo.processInfo.environment[
-            "TOKENBOARD_SETTINGS_SNAPSHOT_PATH"
-        ] {
-            let representation = try XCTUnwrap(image.tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: representation))
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: path))
-        }
-    }
-
-    func testApprovedCompanionPopoverRendersThePanoramaHUDAtNativeSize() async throws {
-        let setup = try makeSetup()
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.select(companionTheme: .oldSchoolRuneScape)
-        let visibility = RichPopoverVisibility()
-
-        let renderer = ImageRenderer(
-            content: RichUsagePopoverView(
-                model: setup.model,
-                visibility: visibility,
-                dismiss: {}
-            )
-            .environment(\.colorScheme, .dark)
-        )
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        XCTAssertEqual(image.size, NSSize(width: 350, height: 656))
-
-        if let path = ProcessInfo.processInfo.environment[
-            "TOKENBOARD_POPOVER_SNAPSHOT_PATH"
-        ] {
-            let representation = try XCTUnwrap(image.tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: representation))
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: path))
-        }
-    }
-
-    func testCompanionPopoverKeepsTheLowerSurfaceVisuallyContinuous() async throws {
-        // As someone glancing at the popover, I want the content and footer to
-        // share one surface so the desktop cannot tint an empty layout gap.
-        let setup = try makeSetup()
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.select(companionTheme: .forest)
-
-        let renderer = ImageRenderer(
-            content: RichUsagePopoverView(
-                model: setup.model,
-                visibility: RichPopoverVisibility(),
-                dismiss: {}
-            )
-            .environment(\.colorScheme, .dark)
-        )
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        let representation = try XCTUnwrap(image.tiffRepresentation)
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: representation))
-        let scale = CGFloat(bitmap.pixelsWide) / image.size.width
-        let sampleX = Int((20 * scale).rounded())
-        let contentColor = try XCTUnwrap(bitmap.colorAt(
-            x: sampleX,
-            y: Int((430 * scale).rounded())
-        )?.usingColorSpace(.deviceRGB))
-        let flexibleGapColor = try XCTUnwrap(bitmap.colorAt(
-            x: sampleX,
-            y: Int((520 * scale).rounded())
-        )?.usingColorSpace(.deviceRGB))
-        let maximumChannelDifference = max(
-            abs(contentColor.redComponent - flexibleGapColor.redComponent),
-            abs(contentColor.greenComponent - flexibleGapColor.greenComponent),
-            abs(contentColor.blueComponent - flexibleGapColor.blueComponent)
-        )
-
-        XCTAssertLessThan(
-            maximumChannelDifference,
-            0.02,
-            "The flexible space above the footer must use the same solid surface as the content"
-        )
-    }
-
-    func testCompanionImportHeadlineDoesNotOverlayANativeSpinner() async throws {
-        // The importing copy already communicates activity. A native spinner
-        // animating over pixel artwork looks visually unstable and cannot show
-        // truthful progress because discovery has no known total yet.
-        let setup = try makeSetup()
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.select(companionTheme: .forest)
-
-        let renderer = ImageRenderer(
-            content: RichUsagePopoverView(
-                model: setup.model,
-                visibility: RichPopoverVisibility(),
-                dismiss: {}
-            )
-            .environment(\.colorScheme, .dark)
-        )
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        let representation = try XCTUnwrap(image.tiffRepresentation)
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: representation))
-        let scale = CGFloat(bitmap.pixelsWide) / image.size.width
-        let formerSpinnerCenter = try XCTUnwrap(bitmap.colorAt(
-            x: Int((26 * scale).rounded()),
-            y: Int((65 * scale).rounded())
-        )?.usingColorSpace(.deviceRGB))
-        let isNativeControlPlaceholder = formerSpinnerCenter.redComponent > 0.9
-            && formerSpinnerCenter.greenComponent > 0.7
-            && formerSpinnerCenter.blueComponent < 0.1
-
-        XCTAssertFalse(
-            isNativeControlPlaceholder,
-            "The companion importing headline must not contain a native indeterminate spinner"
-        )
-    }
-
-    func testDiagnosticsCollectsCurrentSourceIssuesBehindTechnicalDetails() {
-        let health = TokenboardHealth(
-            claude: .warning(issue: .truncatedLog, message: "Imported log was truncated"),
-            codex: .notGranted,
-            database: .healthy,
-            lastSuccessfulScan: nil,
-            skippedRecordCount: 0,
-            unpricedTokens: 0
-        )
-
-        XCTAssertEqual(SettingsDiagnosticIssue.current(in: health), [
-            SettingsDiagnosticIssue(provider: .claudeCode, message: "Imported log was truncated"),
-            SettingsDiagnosticIssue(provider: .codex, message: "Access required")
-        ])
-        XCTAssertEqual(SettingsCopy.technicalDetails, "Technical details")
-    }
-
-    func testRoutineSourceSettingsHideIssueCopy() {
-        XCTAssertNil(SourceSettingsPresentation.status(
-            for: .warning(issue: .truncatedLog, message: "Imported log was truncated")
-        ))
-        XCTAssertEqual(
-            SourceSettingsPresentation.status(for: .indexing(fileCount: 3)),
-            "Ready to scan 3 logs"
-        )
-    }
-
-    func testPricingUpdateCopyExplainsTheNetworkBoundaryAndNextStep() {
-        XCTAssertEqual(
-            PricingUpdateCopy.explanation,
-            "Tokenboard does not make pricing network requests. Paste this prompt into Claude Code or Codex; the agent researches pricing, reports its sources, and safely replaces the local catalog. Valid changes apply automatically."
-        )
-        XCTAssertEqual(PricingUpdateCopy.buttonTitle, "Copy Pricing Update Prompt")
-        XCTAssertEqual(
-            PricingUpdateCopy.status(.current(catalogID: "current"), activeCatalogID: "current"),
-            "Active catalog · current"
-        )
-        XCTAssertEqual(
-            PricingUpdateCopy.status(.invalid(.invalidCatalog), activeCatalogID: "current"),
-            "Last update failed · Keeping current"
-        )
-    }
-
-    func testPricingOverviewKeepsOnlyEssentialCatalogMetadata() {
-        XCTAssertEqual(
-            PricingOverviewCopy.visibleLabels,
-            ["Display currency", "Unpriced usage", "Model pricing", "Exchange rates"]
-        )
-        XCTAssertFalse(PricingOverviewCopy.visibleLabels.contains("Official provenance"))
-    }
-
-    func testPricingPresentationGroupsProvidersAndSortsModelIdentifiers() {
-        let models = [
-            ActiveModelPricingSummary(
-                provider: .codex,
-                canonicalModelID: "gpt-z",
-                rates: [.output: 30]
-            ),
-            ActiveModelPricingSummary(
-                provider: .claudeCode,
-                canonicalModelID: "claude-b",
-                rates: [.inputUncached: 5]
-            ),
-            ActiveModelPricingSummary(
-                provider: .codex,
-                canonicalModelID: "gpt-a",
-                rates: [.inputUncached: 2]
-            )
-        ]
-
-        XCTAssertEqual(PricingSettingsPresentation.groups(for: models), [
-            PricingProviderGroup(provider: .claudeCode, models: [models[1]]),
-            PricingProviderGroup(provider: .codex, models: [models[2], models[0]])
-        ])
-        XCTAssertEqual(
-            PricingOverviewCopy.modelPricingHint,
-            "USD per million tokens. All current catalog rates are shown."
-        )
-        let claudeMetrics: [UsageMetric] = [.inputUncached]
-        XCTAssertEqual(
-            PricingSettingsPresentation.metrics(for: PricingProviderGroup(
-                provider: .claudeCode,
-                models: [models[1]]
-            )),
-            claudeMetrics
-        )
-        let codexMetrics: [UsageMetric] = [.inputUncached, .output]
-        XCTAssertEqual(
-            PricingSettingsPresentation.metrics(for: PricingProviderGroup(
-                provider: .codex,
-                models: [models[2], models[0]]
-            )),
-            codexMetrics
-        )
-    }
-
-    func testSourcePresentationUsesOneOrderedProviderStack() {
-        XCTAssertEqual(
-            SourceSettingsPresentation.providerOrder,
-            [.claudeCode, .codex]
-        )
-    }
-
     func testPricingSummaryShowsActiveModelRatesAndLatestExchangeSnapshot() async throws {
         let exchangeRates = ExchangeRateSnapshot(
             catalogID: "current",
@@ -349,30 +40,6 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(setup.model.settingsState.pricing.exchangeRates, exchangeRates)
     }
 
-    func testExchangeRatePresentationOmitsUSDAndUsesReadablePrecision() {
-        let exchangeRates = ExchangeRateSnapshot(
-            catalogID: "current",
-            effectiveDate: "2026-08-10",
-            verifiedAt: "2026-08-10",
-            provenanceURL: URL(string: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")!,
-            rates: [
-                .usd: 1,
-                .eur: Decimal(string: "0.865426222")!,
-                .jpy: Decimal(string: "158.641280831")!,
-                .gbp: Decimal(string: "0.740501947")!,
-                .cny: Decimal(string: "6.744353094")!
-            ]
-        )
-
-        let rows = PricingSettingsPresentation.exchangeRateRows(for: exchangeRates)
-        XCTAssertEqual(rows.map(\.currency), [
-            DisplayCurrency.eur, .jpy, .gbp, .cny
-        ])
-        XCTAssertEqual(rows.map(\.formattedRate), [
-            "0.8654", "158.64", "0.7405", "6.7444"
-        ])
-    }
-
     func testPricingSummaryPublishesModelLevelUnpricedUsageForTheSelectedPeriod() async throws {
         let setup = try makeSetup()
         defer { setup.cleanup() }
@@ -392,10 +59,6 @@ final class SettingsTests: XCTestCase {
             )
         ])
         XCTAssertEqual(setup.model.settingsState.pricing.coveragePeriod, .today)
-
-        await setup.model.select(period: .thisYear)
-
-        XCTAssertEqual(setup.model.settingsState.pricing.coveragePeriod, .thisYear)
     }
 
     func testRecoveryLoadsBackupWithoutRestoringUntilExplicitActionAndUsesShutdownBarrier() async throws {
@@ -511,8 +174,6 @@ final class SettingsTests: XCTestCase {
         defer { setup.cleanup() }
         publishRecoveryRequired(in: setup.model)
         await setup.model.refreshSettings()
-        var openedPricing = false
-        setup.model.onOpenPricing = { openedPricing = true }
 
         let restore = Task { await setup.model.restoreBackup(recoveryFiles.backup) }
         try await gate.waitUntilEntered()
@@ -522,9 +183,7 @@ final class SettingsTests: XCTestCase {
             DatabaseRecoveryActionState(canReveal: false, canRestore: false, canQuit: false)
         )
         setup.model.revealLocalData()
-        setup.model.openPricing()
         XCTAssertEqual(setup.revealer.selections, [])
-        XCTAssertFalse(openedPricing)
 
         let shutdownCompleted = SettingsCompletionFlag()
         let shutdown = Task {
@@ -573,10 +232,8 @@ final class SettingsTests: XCTestCase {
         let recovery = SettingsRecovery(backup: recoveryFiles.backup)
         let setup = try makeSetup(databaseRecovery: recovery)
         defer { setup.cleanup() }
-        var pricingOpenCount = 0
         var settingsOpenCount = 0
-        setup.model.onOpenPricing = { pricingOpenCount += 1 }
-        setup.model.onOpenSettings = { settingsOpenCount += 1 }
+        setup.model.onOpenDatabaseRecovery = { settingsOpenCount += 1 }
         publishRecoveryRequired(in: setup.model)
         await setup.model.refreshSettings()
 
@@ -588,11 +245,10 @@ final class SettingsTests: XCTestCase {
             canRestore: false,
             canQuit: true
         ) else { throw SettingsError.injected }
-        setup.model.openPricing()
-        setup.model.openSettings()
+        setup.model.openDatabaseRecovery()
         await setup.model.restoreBackup(recoveryFiles.backup)
         let restores = await recovery.restoreCount()
-        guard restores == 1, pricingOpenCount == 0, settingsOpenCount == 1 else {
+        guard restores == 1, settingsOpenCount == 1 else {
             throw SettingsError.injected
         }
         setup.model.revealLocalData()
@@ -644,7 +300,7 @@ final class SettingsTests: XCTestCase {
         let setup = try makeSetup(databaseRecovery: recovery)
         defer { setup.cleanup() }
         var settingsOpenCount = 0
-        setup.model.onOpenSettings = { settingsOpenCount += 1 }
+        setup.model.onOpenDatabaseRecovery = { settingsOpenCount += 1 }
         publishRecoveryRequired(in: setup.model)
         await setup.model.refreshSettings()
 
@@ -659,7 +315,7 @@ final class SettingsTests: XCTestCase {
         ), setup.model.settingsState.statusMessage?.contains("could not be retained") == true else {
             throw SettingsError.injected
         }
-        setup.model.openSettings()
+        setup.model.openDatabaseRecovery()
         guard settingsOpenCount == 1 else {
             throw SettingsError.injected
         }
@@ -715,13 +371,13 @@ final class SettingsTests: XCTestCase {
         let setup = try makeSetup(databaseRecovery: recovery)
         defer { setup.cleanup() }
         var settingsOpenCount = 0
-        setup.model.onOpenSettings = { settingsOpenCount += 1 }
+        setup.model.onOpenDatabaseRecovery = { settingsOpenCount += 1 }
         publishRecoveryRequired(in: setup.model)
         await setup.model.refreshSettings()
         await setup.model.restoreBackup(recoveryFiles.backup)
 
-        setup.model.openSettings()
-        setup.model.openSettings()
+        setup.model.openDatabaseRecovery()
+        setup.model.openDatabaseRecovery()
         guard settingsOpenCount == 2 else {
             throw SettingsError.injected
         }
@@ -1106,44 +762,6 @@ final class SettingsTests: XCTestCase {
         setup.model.revealLocalData()
 
         XCTAssertEqual(setup.revealer.selections, [[setup.paths.root]])
-    }
-
-    func testSettingsWindowCreatesAndReleasesSwiftUIViewStateOnDemand() async throws {
-        let setup = try makeSetup()
-        defer { setup.cleanup() }
-        let service = SettingsLoginService()
-        var creationCount = 0
-        let controller = SettingsWindowController(
-            model: setup.model,
-            launchAtLoginFactory: {
-                creationCount += 1
-                let value = LaunchAtLoginController(service: service)
-                return value
-            }
-        )
-
-        XCTAssertFalse(controller.isSettingsViewLoaded)
-        controller.showWindow(nil)
-        XCTAssertTrue(controller.isSettingsViewLoaded)
-        XCTAssertEqual(creationCount, 1)
-        XCTAssertEqual(controller.currentLaunchAtLoginEnabled, false)
-        let window = try XCTUnwrap(controller.window)
-        XCTAssertGreaterThanOrEqual(window.minSize.width, 940)
-        XCTAssertFalse(window.titlebarAppearsTransparent)
-        XCTAssertEqual(window.titlebarSeparatorStyle, .line)
-
-        service.isEnabled = true
-        controller.showWindow(nil)
-        XCTAssertEqual(controller.currentLaunchAtLoginEnabled, true)
-
-        controller.close()
-        XCTAssertFalse(controller.isSettingsViewLoaded)
-        XCTAssertNil(controller.currentLaunchAtLoginEnabled)
-
-        controller.showWindow(nil)
-        XCTAssertEqual(creationCount, 2)
-        XCTAssertEqual(controller.currentLaunchAtLoginEnabled, true)
-        controller.close()
     }
 
     func testLaunchAtLoginUsesMainAppServiceAndPublishesRegistrationErrors() throws {

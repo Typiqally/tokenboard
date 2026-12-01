@@ -1,0 +1,513 @@
+import Foundation
+import TokenboardCore
+
+/// How long ago the last successful local scan finished.
+struct RecencyPresentation: Equatable, Sendable {
+    let visualTitle: String
+    let accessibilityTitle: String
+
+    init(lastUpdated: Date?, relativeTo: Date) {
+        guard let lastUpdated else {
+            visualTitle = "Never updated"
+            accessibilityTitle = "Never updated"
+            return
+        }
+        let visualFormatter = RelativeDateTimeFormatter()
+        visualFormatter.unitsStyle = .abbreviated
+        visualTitle = visualFormatter.localizedString(for: lastUpdated, relativeTo: relativeTo)
+        let accessibilityFormatter = RelativeDateTimeFormatter()
+        accessibilityFormatter.unitsStyle = .full
+        accessibilityTitle = "Updated \(accessibilityFormatter.localizedString(for: lastUpdated, relativeTo: relativeTo))"
+    }
+}
+
+struct RefreshPresentation: Equatable, Sendable {
+    let isInProgress: Bool
+    let title: String
+    let accessibilityTitle: String
+    let helpTitle: String
+
+    static func make(
+        lastUpdated: Date?,
+        relativeTo date: Date,
+        isRefreshPending: Bool,
+        isImporting: Bool
+    ) -> RefreshPresentation {
+        if isRefreshPending || isImporting {
+            return RefreshPresentation(
+                isInProgress: true,
+                title: "Refreshing…",
+                accessibilityTitle: "Refreshing local usage",
+                helpTitle: "Refreshing local usage…"
+            )
+        }
+        let recency = RecencyPresentation(lastUpdated: lastUpdated, relativeTo: date)
+        return RefreshPresentation(
+            isInProgress: false,
+            title: recency.visualTitle,
+            accessibilityTitle: "\(recency.accessibilityTitle). Refresh local usage.",
+            helpTitle: "Refresh local usage"
+        )
+    }
+}
+
+/// The menu bar item: the Tokenboard dial and one value.
+struct StatusItemPresentation: Equatable, Sendable {
+    enum Symbol: Equatable, Sendable {
+        case dial
+        case system(String)
+    }
+
+    let title: String
+    let symbol: Symbol
+    let accessibilityLabel: String
+
+    static func make(state: AppPublishedState, now: Date) -> StatusItemPresentation {
+        switch WorkdayPopoverPresentation.contentKind(state: state) {
+        case .failed:
+            return StatusItemPresentation(
+                title: "Unavailable",
+                symbol: .system("exclamationmark.triangle"),
+                accessibilityLabel: "Tokenboard is unavailable"
+            )
+        case .loading:
+            return StatusItemPresentation(
+                title: "",
+                symbol: .system("hourglass"),
+                accessibilityLabel: state.lastUpdated == nil
+                    ? "Tokenboard is importing usage"
+                    : "Tokenboard is loading usage"
+            )
+        case .ready:
+            switch state.menuBarValue {
+            case .focusTime:
+                let minutes = todayFocusMinutes(state: state, now: now)
+                let title = minutes.map { ValueFormatter.duration(minutes: $0) } ?? "—"
+                return StatusItemPresentation(
+                    title: title,
+                    symbol: .dial,
+                    accessibilityLabel: minutes.map {
+                        "Tokenboard, \(WorkdayPopoverPresentation.spokenDuration($0)) estimated focus today"
+                    } ?? "Tokenboard, focus time unavailable"
+                )
+            case .tokens, .apiValue:
+                let title = state.presentation?.statusTitle ?? "0"
+                return StatusItemPresentation(
+                    title: title,
+                    symbol: .dial,
+                    accessibilityLabel: "Tokenboard, \(title) today, \(TokenScopePresentation.title(state.selectedTokenScope))"
+                )
+            }
+        }
+    }
+
+    /// Estimated focus is derived from activity slices, which every token scope shares.
+    static func todayFocusMinutes(state: AppPublishedState, now: Date) -> Int? {
+        let today = state.historyState.snapshots?[.today] ?? state.allTokenTodaySnapshot
+        guard let today, today.currentInterval.contains(now) else { return nil }
+        return today.workPatterns?.totalFocusMinutes
+    }
+}
+
+enum TokenScopePresentation {
+    static func title(_ scope: UsageTokenScope) -> String {
+        switch scope {
+        case .all: "All tokens"
+        case .input: "Input tokens"
+        case .output: "Output tokens"
+        }
+    }
+
+    static func option(_ scope: UsageTokenScope) -> String {
+        switch scope {
+        case .all: "All"
+        case .input: "Input"
+        case .output: "Output"
+        }
+    }
+
+    static func currencyTitle(_ currency: DisplayCurrency) -> String {
+        let name = switch currency {
+        case .usd: "US Dollar"
+        case .eur: "Euro"
+        case .jpy: "Japanese Yen"
+        case .gbp: "British Pound"
+        case .cny: "Chinese Yuan"
+        }
+        return "\(currency.rawValue) · \(name)"
+    }
+}
+
+/// One focus block on the day timeline, as fractions of the visible span.
+struct WorkdayTimelineBlock: Equatable, Sendable {
+    let startFraction: Double
+    let endFraction: Double
+    let title: String
+    /// Project colour slot, when per-project detail is known.
+    let projectIndex: Int?
+}
+
+struct WorkdayTimelineMark: Equatable, Sendable {
+    let label: String
+    let fraction: Double
+}
+
+struct WorkdayTimeline: Equatable, Sendable {
+    static let defaultStartHour = 6
+
+    let startHour: Int
+    let blocks: [WorkdayTimelineBlock]
+    let marks: [WorkdayTimelineMark]
+    let nowFraction: Double?
+    let accessibilityTitle: String
+}
+
+struct WorkdayProjectRow: Equatable, Sendable, Identifiable {
+    let name: String
+    let focusMinutes: Int
+    let taskCount: Int64
+    let projectIndex: Int
+
+    var id: String { name }
+}
+
+struct WorkdayStripDay: Equatable, Sendable, Identifiable {
+    let dayOffset: Int
+    let letter: String
+    let focusMinutes: Int
+    let heightFraction: Double
+    let isSelected: Bool
+    let accessibilityTitle: String
+
+    var id: Int { dayOffset }
+}
+
+struct WorkdayDayPresentation: Equatable, Sendable {
+    let focusTitle: String
+    let focusAccessibilityTitle: String
+    let focusNote: String?
+    let tokenTitle: String
+    let apiValueTitle: String
+    let pricingWarning: String?
+    let timeline: WorkdayTimeline
+    let taskTitle: String
+    let toolCallTitle: String
+    let linesAddedTitle: String
+    let linesRemovedTitle: String
+    let blockCountTitle: String
+    let longestBlockTitle: String
+    let projects: [WorkdayProjectRow]?
+    let emptyMessage: String?
+}
+
+/// Everything the single Tokenboard popover shows: one local day out of the last seven.
+struct WorkdayPopoverPresentation: Equatable, Sendable {
+    static let visibleDayCount = 7
+
+    enum ContentKind: Equatable, Sendable {
+        case loading
+        case failed
+        case ready
+    }
+
+    enum Content: Equatable, Sendable {
+        case loading(title: String, detail: String)
+        case failed(message: String, offersRecovery: Bool)
+        case ready(WorkdayDayPresentation)
+    }
+
+    let dayOffset: Int
+    let dayTitle: String
+    let canSelectPreviousDay: Bool
+    let canSelectNextDay: Bool
+    let content: Content
+    let week: [WorkdayStripDay]
+
+    static func contentKind(state: AppPublishedState, startupError: String? = nil) -> ContentKind {
+        if startupError != nil { return .failed }
+        if case .failed = state.lifecycle { return .failed }
+        if case .recoveryRequired = state.health.database { return .failed }
+        if state.summaryError != nil, state.presentation == nil { return .failed }
+        if case .failed = state.historyState { return .failed }
+        let awaitingFirstUsage = state.isImporting
+            && state.lastUpdated == nil
+            && (state.presentation?.tokenTotal ?? 0) == 0
+        if awaitingFirstUsage || state.presentation == nil
+            || state.historyState.snapshots?[.sevenDays] == nil {
+            return .loading
+        }
+        return .ready
+    }
+
+    static func make(
+        state: AppPublishedState,
+        dayOffset requestedOffset: Int,
+        now: Date,
+        calendar: Calendar,
+        startupError: String? = nil
+    ) -> WorkdayPopoverPresentation {
+        let dayOffset = min(max(requestedOffset, 0), visibleDayCount - 1)
+        let dayStart = Self.dayStart(offset: dayOffset, now: now, calendar: calendar)
+        let content: Content
+        var week: [WorkdayStripDay] = []
+        switch contentKind(state: state, startupError: startupError) {
+        case .failed:
+            content = .failed(
+                message: failureMessage(state: state, startupError: startupError),
+                offersRecovery: {
+                    if case .recoveryRequired = state.health.database { return true }
+                    return false
+                }()
+            )
+        case .loading:
+            content = .loading(
+                title: state.lastUpdated == nil ? "Importing usage…" : "Loading usage…",
+                detail: "Your day appears as soon as local records are parsed."
+            )
+        case .ready:
+            let snapshot = state.historyState.snapshots![.sevenDays]!
+            content = .ready(day(
+                snapshot: snapshot,
+                state: state,
+                dayOffset: dayOffset,
+                dayStart: dayStart,
+                now: now,
+                calendar: calendar
+            ))
+            week = strip(snapshot: snapshot, dayOffset: dayOffset, now: now, calendar: calendar)
+        }
+        return WorkdayPopoverPresentation(
+            dayOffset: dayOffset,
+            dayTitle: dayTitle(offset: dayOffset, dayStart: dayStart, calendar: calendar),
+            canSelectPreviousDay: dayOffset < visibleDayCount - 1,
+            canSelectNextDay: dayOffset > 0,
+            content: content,
+            week: week
+        )
+    }
+
+    // MARK: - Day
+
+    private static func day(
+        snapshot: UsageHistorySnapshot,
+        state: AppPublishedState,
+        dayOffset: Int,
+        dayStart: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> WorkdayDayPresentation {
+        let localDay = LocalDay(date: dayStart, calendar: calendar)
+        let point = snapshot.points.first { $0.hourStart == nil && $0.localDay.value == localDay.value }
+        let workDay = snapshot.workPatterns?.days.first { $0.localDay.value == localDay.value }
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let isBeforeCoverage = snapshot.workPatterns.map { dayEnd <= $0.coverageStart } ?? true
+
+        let focusMinutes = workDay?.focusMinuteCount ?? 0
+        let focusTitle = isBeforeCoverage ? "—" : ValueFormatter.duration(minutes: focusMinutes)
+        let focusNote: String? = isBeforeCoverage
+            ? snapshot.workPatterns.map {
+                "Focus timing starts \($0.coverageStart.formatted(date: .abbreviated, time: .omitted))."
+            } ?? "Focus timing is unavailable for this day."
+            : nil
+
+        let tokens = point?.tokenTotal ?? 0
+        let breakdown = point?.breakdown
+        let scopeLabel = state.selectedTokenScope == .all ? "tokens" : "\(state.selectedTokenScope.rawValue) tokens"
+        let currency = state.selectedDisplayCurrency
+        let apiValueTitle: String
+        if let breakdown,
+           let converted = CurrencyConverter.convert(
+               usd: breakdown.knownAPIEquivalentUSD,
+               to: currency,
+               rates: breakdown.exchangeRates?.rates
+           ) {
+            apiValueTitle = "≈ \(ValueFormatter.currency(converted, currency: currency))"
+        } else if tokens == 0 {
+            apiValueTitle = "≈ \(ValueFormatter.currency(0, currency: currency))"
+        } else {
+            apiValueTitle = "\(currency.rawValue) estimate unavailable"
+        }
+
+        let activity = point?.agentActivity?.totals ?? .zero
+        let blocks = dayBlocks(snapshot: snapshot, dayStart: dayStart, dayEnd: dayEnd)
+        let longest = workDay?.longestFocusSessionMinutes ?? blocks.map(\.minuteCount).max() ?? 0
+        let blockCount = workDay?.focusSessionCount ?? blocks.count
+
+        return WorkdayDayPresentation(
+            focusTitle: focusTitle,
+            focusAccessibilityTitle: isBeforeCoverage
+                ? "Estimated focus unavailable"
+                : "\(spokenDuration(focusMinutes)) estimated focus",
+            focusNote: focusNote,
+            tokenTitle: "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)",
+            apiValueTitle: apiValueTitle,
+            pricingWarning: pricingWarning(breakdown: breakdown, presentation: state.presentation),
+            timeline: timeline(
+                blocks: blocks,
+                dayStart: dayStart,
+                dayEnd: dayEnd,
+                now: dayOffset == 0 ? now : nil,
+                calendar: calendar
+            ),
+            taskTitle: ValueFormatter.exactTokens(activity.tasks),
+            toolCallTitle: activity.toolCalls == 1
+                ? "1 tool call" : "\(ValueFormatter.exactTokens(activity.toolCalls)) tool calls",
+            linesAddedTitle: "+\(ValueFormatter.compactTokens(activity.linesAdded))",
+            linesRemovedTitle: "−\(ValueFormatter.compactTokens(activity.linesRemoved))",
+            blockCountTitle: "\(blockCount)",
+            longestBlockTitle: blockCount == 0 ? "no blocks" : "longest \(ValueFormatter.duration(minutes: longest))",
+            projects: nil,
+            emptyMessage: tokens == 0 && focusMinutes == 0
+                ? (dayOffset == 0 ? "No AI work recorded yet today." : "No AI work recorded on this day.")
+                : nil
+        )
+    }
+
+    /// Focus blocks that overlap the local day, clipped to it. A block running past midnight appears on both days.
+    static func dayBlocks(
+        snapshot: UsageHistorySnapshot,
+        dayStart: Date,
+        dayEnd: Date
+    ) -> [WorkPatternFocusBlock] {
+        (snapshot.workPatterns?.focusBlocks ?? []).compactMap { block in
+            let start = max(block.start, dayStart)
+            let end = min(block.end, dayEnd)
+            guard start < end else { return nil }
+            return WorkPatternFocusBlock(start: start, end: end, providers: block.providers)
+        }
+    }
+
+    static func timeline(
+        blocks: [WorkPatternFocusBlock],
+        dayStart: Date,
+        dayEnd: Date,
+        now: Date?,
+        calendar: Calendar
+    ) -> WorkdayTimeline {
+        let defaultStart = calendar.date(
+            byAdding: .hour,
+            value: WorkdayTimeline.defaultStartHour,
+            to: dayStart
+        ) ?? dayStart
+        let startsEarly = blocks.contains { $0.start < defaultStart }
+        let startHour = startsEarly ? 0 : WorkdayTimeline.defaultStartHour
+        let spanStart = startsEarly ? dayStart : defaultStart
+        let span = dayEnd.timeIntervalSince(spanStart)
+        func fraction(_ date: Date) -> Double {
+            guard span > 0 else { return 0 }
+            return min(max(date.timeIntervalSince(spanStart) / span, 0), 1)
+        }
+        let step = startsEarly ? 6 : 3
+        let marks = stride(from: startHour, through: 24, by: step).map { hour -> WorkdayTimelineMark in
+            let date = hour == 24 ? dayEnd : (calendar.date(byAdding: .hour, value: hour, to: dayStart) ?? dayEnd)
+            return WorkdayTimelineMark(label: String(format: "%02d", hour), fraction: fraction(date))
+        }
+        let clock = DateFormatter()
+        clock.calendar = calendar
+        clock.timeZone = calendar.timeZone
+        clock.locale = Locale(identifier: "en_GB")
+        clock.dateFormat = "HH:mm"
+        let timelineBlocks = blocks.map { block in
+            WorkdayTimelineBlock(
+                startFraction: fraction(block.start),
+                endFraction: fraction(block.end),
+                title: "\(clock.string(from: block.start))–\(clock.string(from: block.end)) · \(ValueFormatter.duration(minutes: block.minuteCount))",
+                projectIndex: nil
+            )
+        }
+        let nowFraction = now.flatMap { now in
+            now >= spanStart && now < dayEnd ? fraction(now) : nil
+        }
+        let summary = timelineBlocks.isEmpty
+            ? "No focus blocks"
+            : "\(timelineBlocks.count) focus \(timelineBlocks.count == 1 ? "block" : "blocks"): "
+                + timelineBlocks.map(\.title).joined(separator: ", ")
+        return WorkdayTimeline(
+            startHour: startHour,
+            blocks: timelineBlocks,
+            marks: marks,
+            nowFraction: nowFraction,
+            accessibilityTitle: summary
+        )
+    }
+
+    // MARK: - Week strip
+
+    private static func strip(
+        snapshot: UsageHistorySnapshot,
+        dayOffset selectedOffset: Int,
+        now: Date,
+        calendar: Calendar
+    ) -> [WorkdayStripDay] {
+        let focusByDay = Dictionary(
+            (snapshot.workPatterns?.days ?? []).map { ($0.localDay.value, $0.focusMinuteCount) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let offsets = Array((0..<visibleDayCount).reversed())
+        let minutes = offsets.map { offset in
+            focusByDay[LocalDay(date: dayStart(offset: offset, now: now, calendar: calendar), calendar: calendar).value] ?? 0
+        }
+        let maximum = max(minutes.max() ?? 0, 1)
+        let letters = calendar.veryShortStandaloneWeekdaySymbols
+        let names = calendar.standaloneWeekdaySymbols
+        return zip(offsets, minutes).map { offset, focus in
+            let start = dayStart(offset: offset, now: now, calendar: calendar)
+            let weekday = calendar.component(.weekday, from: start) - 1
+            let name = offset == 0 ? "Today" : names[weekday]
+            return WorkdayStripDay(
+                dayOffset: offset,
+                letter: letters[weekday],
+                focusMinutes: focus,
+                heightFraction: Double(focus) / Double(maximum),
+                isSelected: offset == selectedOffset,
+                accessibilityTitle: "\(name), \(spokenDuration(focus)) estimated focus"
+            )
+        }
+    }
+
+    // MARK: - Helpers
+
+    static func dayStart(offset: Int, now: Date, calendar: Calendar) -> Date {
+        let today = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+    }
+
+    private static func dayTitle(offset: Int, dayStart: Date, calendar: Calendar) -> String {
+        if offset == 0 { return "Today" }
+        if offset == 1 { return "Yesterday" }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate("EEE d MMM")
+        return formatter.string(from: dayStart)
+    }
+
+    private static func failureMessage(state: AppPublishedState, startupError: String?) -> String {
+        if let startupError { return startupError }
+        if case let .recoveryRequired(message) = state.health.database { return message }
+        if case let .failed(message) = state.lifecycle { return message }
+        if case let .failed(message) = state.historyState { return message }
+        return state.summaryError ?? "Local usage is unavailable."
+    }
+
+    static func pricingWarning(breakdown: UsageBreakdown?, presentation: MenuPresentation?) -> String? {
+        guard let breakdown, breakdown.unpricedTokens > 0 else { return nil }
+        let models = Set((presentation?.unpricedUsage ?? []).map { usage in
+            let model = usage.reason == .opaqueModel ? "Unidentified model" : usage.observedModelID
+            return "\(usage.provider.displayName): \(model)"
+        }).sorted()
+        let details = models.isEmpty ? "" : "\n\nMissing or incomplete pricing for:\n"
+            + models.map { "• \($0)" }.joined(separator: "\n")
+        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from ⚙︎ → Pricing."
+    }
+
+    static func spokenDuration(_ minutes: Int) -> String {
+        let hours = minutes / 60
+        let remainder = minutes % 60
+        switch (hours, remainder) {
+        case (0, let m): return m == 1 ? "1 minute" : "\(m) minutes"
+        case (let h, 0): return h == 1 ? "1 hour" : "\(h) hours"
+        case let (h, m): return "\(h == 1 ? "1 hour" : "\(h) hours") \(m == 1 ? "1 minute" : "\(m) minutes")"
+        }
+    }
+}

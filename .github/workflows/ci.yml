@@ -23,8 +23,6 @@ jobs:
         run: swift test
       - name: Run import resource benchmark
         run: Scripts/benchmark-import.sh
-      - name: Verify companion asset inventory
-        run: Scripts/verify-asset-rights.sh development
       - name: Verify tooling contracts
         run: Scripts/test-tooling-contracts.sh
       - name: Build release app

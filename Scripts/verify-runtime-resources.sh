@@ -64,8 +64,6 @@ CFFIXED_USER_HOME="$probe_home" HOME="$probe_home" "$probe_executable" \
   -sourceBookmark.claude_code "" \
   -sourceBookmark.codex "" \
   -historicalImportApproved NO \
-  -selectedCompanionTheme none \
-  -showCompanionInMenuBar NO \
   -discordPresenceEnabled NO \
   >"$probe_root/stdout" 2>"$probe_root/stderr" &
 probe_pid=$!

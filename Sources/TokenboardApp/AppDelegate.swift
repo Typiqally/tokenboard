@@ -5,10 +5,9 @@ import TokenboardCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: AppModel?
-    private var popoverController: RichPopoverController?
+    private var statusItemController: StatusItemController?
     private var onboardingController: OnboardingWindowController?
-    private var settingsController: SettingsWindowController?
-    private var historyController: HistoryWindowController?
+    private var recoveryController: DatabaseRecoveryWindowController?
     private var onboardingObservation: AnyCancellable?
     private var discordObservations: Set<AnyCancellable> = []
     private var terminationPending = false
@@ -53,21 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 discordPresence: discordPresence
             )
             self.model = model
-            popoverController = RichPopoverController(model: model)
+            statusItemController = StatusItemController(model: model)
             let onboardingController = OnboardingWindowController(model: model)
             self.onboardingController = onboardingController
-            let settingsController = SettingsWindowController(model: model)
-            self.settingsController = settingsController
-            let historyController = HistoryWindowController(model: model)
-            self.historyController = historyController
-            model.onOpenSettings = { [weak settingsController] in
-                settingsController?.show(section: .general)
-            }
-            model.onOpenPricing = { [weak settingsController] in
-                settingsController?.show(section: .pricing)
-            }
-            model.onOpenHistory = { [weak historyController] request in
-                historyController?.show(request)
+            let recoveryController = DatabaseRecoveryWindowController(model: model)
+            self.recoveryController = recoveryController
+            model.onOpenDatabaseRecovery = { [weak recoveryController] in
+                recoveryController?.show()
             }
             onboardingObservation = model.$state
                 .map(\.onboardingRequired)
@@ -78,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             observeDiscordLifecycle(model: model)
             Task { await model.start() }
         } catch {
-            popoverController = RichPopoverController(startupError: error)
+            statusItemController = StatusItemController(startupError: error)
         }
     }
 

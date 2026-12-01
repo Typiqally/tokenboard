@@ -6,54 +6,46 @@ import TokenboardCore
 
 @MainActor
 final class DiscordPresenceTests: XCTestCase {
-    func testDailySummaryUsesOnlyCompactTokensAndEstimatedFocusTime() throws {
+    func testDailySummaryLeadsWithFocusThenTasksAndCompactTokens() throws {
         let activity = DiscordPresencePresentation.activity(
-            tokenTotal: 12_345_678,
-            estimatedFocusMinutes: 85
+            tokenTotal: 412_640_118,
+            estimatedFocusMinutes: 340,
+            taskCount: 46
         )
 
-        XCTAssertEqual(activity.details, "Today's AI coding usage")
-        XCTAssertEqual(activity.state, "12.3M tokens · est. focus 1h 25m")
+        XCTAssertEqual(activity.details, "Focused 5h 40m today")
+        XCTAssertEqual(activity.state, "46 tasks · 413M tokens")
         XCTAssertEqual(activity.largeImageKey, "tokenboard")
         XCTAssertEqual(activity.largeImageText, "Tokenboard")
         XCTAssertEqual(
             DiscordPresencePresentation.accessibilityPreview(activity),
-            "Playing Tokenboard. Today's AI coding usage. 12.3M tokens, est. focus 1h 25m. Action: View on GitHub."
+            "Playing Tokenboard. Focused 5h 40m today. 46 tasks, 413M tokens. Action: View on GitHub."
         )
+        XCTAssertEqual(DiscordPresencePresentation.consentVersion, 4)
         XCTAssertTrue(DiscordPresencePresentation.disclosure.contains("public GitHub repository"))
+        XCTAssertTrue(DiscordPresencePresentation.disclosure.contains("never publishes project names"))
+        XCTAssertFalse(DiscordPresencePresentation.disclosure.localizedCaseInsensitiveContains("companion"))
     }
 
-    func testDailySummaryHandlesSingularMissingPatternsAndZeroUsage() {
-        XCTAssertEqual(
-            DiscordPresencePresentation.activity(
-                tokenTotal: 42,
-                estimatedFocusMinutes: 5
-            ).state,
-            "42 tokens · est. focus 5m"
-        )
-        XCTAssertEqual(
-            DiscordPresencePresentation.activity(
-                tokenTotal: 42,
-                estimatedFocusMinutes: nil
-            ).state,
-            "42 tokens today"
-        )
-        XCTAssertEqual(
-            DiscordPresencePresentation.activity(
-                tokenTotal: 0,
-                estimatedFocusMinutes: 0
-            ).state,
-            "No usage yet today"
-        )
+    func testDailySummaryHandlesSingularMissingFocusMissingTasksAndZeroUsage() {
+        let single = DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: 5, taskCount: 1)
+        XCTAssertEqual(single.details, "Focused 5m today")
+        XCTAssertEqual(single.state, "1 task · 42 tokens")
+
+        let noFocus = DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: nil)
+        XCTAssertEqual(noFocus.details, "Today's AI coding usage")
+        XCTAssertEqual(noFocus.state, "42 tokens today")
+
+        let zero = DiscordPresencePresentation.activity(tokenTotal: 0, estimatedFocusMinutes: 0, taskCount: 3)
+        XCTAssertEqual(zero.details, "Today's AI coding usage")
+        XCTAssertEqual(zero.state, "No usage yet today")
     }
 
     func testActivityPayloadIsStrictlyAllowlistedAndClearUsesNull() throws {
-        let artwork = try XCTUnwrap(DiscordCompanionArtwork.all.first { $0.theme == .forest })
         let activity = DiscordPresencePresentation.activity(
             tokenTotal: 12_345_678,
             estimatedFocusMinutes: 85,
-            companion: artwork.presentation,
-            availableArtworkKeys: [artwork.key]
+            taskCount: 12
         )
         let encoded = try DiscordRPCMessage.activity(
             activity,
@@ -74,8 +66,8 @@ final class DiscordPresenceTests: XCTestCase {
         XCTAssertEqual(Set(payload.keys), ["type", "details", "state", "assets", "buttons"])
         XCTAssertEqual(payload["type"] as? Int, 0)
         XCTAssertEqual(Set(assets.keys), ["large_image", "large_text"])
-        XCTAssertEqual(assets["large_image"] as? String, artwork.key)
-        XCTAssertEqual(assets["large_text"] as? String, artwork.tooltip)
+        XCTAssertEqual(assets["large_image"] as? String, "tokenboard")
+        XCTAssertEqual(assets["large_text"] as? String, "Tokenboard")
         XCTAssertEqual(buttons.count, 1)
         XCTAssertEqual(Set(buttons[0].keys), ["label", "url"])
         XCTAssertEqual(buttons[0]["label"] as? String, "View on GitHub")

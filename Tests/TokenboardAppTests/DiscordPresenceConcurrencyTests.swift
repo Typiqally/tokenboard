@@ -6,8 +6,8 @@ final class DiscordPresenceConcurrencyTests: XCTestCase {
     func testThemeChangeDuringConnectPublishesOnlyLatestArtwork() async throws {
         let client = SuspendedPresenceClient(suspendConnect: true)
         let coordinator = makeCoordinator(client)
-        let initial = activity(.forest)
-        let latest = activity(.pokemon)
+        let initial = activity(1_000)
+        let latest = activity(2_000)
         let connecting = Task { await coordinator.setEnabled(true, activity: initial) }
         await client.waitUntilSuspended()
         await coordinator.update(latest)
@@ -21,11 +21,11 @@ final class DiscordPresenceConcurrencyTests: XCTestCase {
     func testUpdatesDuringSendAreCoalescedAndNewestArtworkWins() async {
         let client = SuspendedPresenceClient(suspendConnect: false)
         let coordinator = makeCoordinator(client)
-        let initial = activity(.forest)
-        let latest = activity(.minecraft)
+        let initial = activity(1_000)
+        let latest = activity(3_000)
         let connecting = Task { await coordinator.setEnabled(true, activity: initial) }
         await client.waitUntilSuspended()
-        await coordinator.update(activity(.village))
+        await coordinator.update(activity(4_000))
         await coordinator.update(latest)
         await client.resume()
         await connecting.value
@@ -37,7 +37,7 @@ final class DiscordPresenceConcurrencyTests: XCTestCase {
     func testDisableDuringConnectCannotPublishOrResurrectPresence() async {
         let client = SuspendedPresenceClient(suspendConnect: true)
         let coordinator = makeCoordinator(client)
-        let initial = activity(.forest)
+        let initial = activity(1_000)
         let connecting = Task { await coordinator.setEnabled(true, activity: initial) }
         await client.waitUntilSuspended()
         let disabling = Task { await coordinator.setEnabled(false, activity: initial) }
@@ -61,12 +61,8 @@ final class DiscordPresenceConcurrencyTests: XCTestCase {
         )
     }
 
-    private func activity(_ theme: CompanionTheme) -> DiscordPresenceActivity {
-        let artwork = DiscordCompanionArtwork.all.first { $0.theme == theme }!
-        return DiscordPresencePresentation.activity(
-            tokenTotal: 0, estimatedFocusMinutes: nil,
-            companion: artwork.presentation, availableArtworkKeys: [artwork.key]
-        )
+    private func activity(_ tokens: Int64) -> DiscordPresenceActivity {
+        DiscordPresencePresentation.activity(tokenTotal: tokens, estimatedFocusMinutes: nil)
     }
 }
 

@@ -192,41 +192,18 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertNil(setup.model.state.presentation)
     }
 
-    func testNewestPeriodQueryWinsWhenOlderQueryCompletesLast() async throws {
-        let setup = try makeSetup(approved: false)
-        defer { setup.cleanup() }
-        await setup.model.start()
-        await setup.model.startHistoricalImport()
-        await setup.query.hold(periods: [.thisWeek, .thisMonth])
-
-        let older = Task { await setup.model.select(period: .thisWeek) }
-        await setup.query.waitUntilPending(.thisWeek)
-        let newer = Task { await setup.model.select(period: .thisMonth) }
-        await setup.query.waitUntilPending(.thisMonth)
-        await setup.query.resume(.thisMonth)
-        await newer.value
-        await setup.query.resume(.thisWeek)
-        await older.value
-
-        XCTAssertEqual(setup.model.state.selectedPeriod, .thisMonth)
-        XCTAssertEqual(setup.model.state.presentation?.tokenTitle, "3,000 tokens")
-        XCTAssertEqual(setup.preferences.selectedPeriod, .thisMonth)
-        let coordinatorCounts = await setup.coordinator.counts()
-        XCTAssertEqual(coordinatorCounts, [1, 0, 0])
-    }
-
     func testShutdownAwaitsSuspendedQueryAndRejectsItsLateResult() async throws {
         let setup = try makeSetup(approved: false)
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.model.startHistoricalImport()
-        await setup.query.hold(periods: [.thisWeek])
-        let selection = Task { await setup.model.select(period: .thisWeek) }
-        await setup.query.waitUntilPending(.thisWeek)
+        await setup.query.hold(periods: [.today])
+        let selection = Task { await setup.model.select(tokenScope: .output) }
+        await setup.query.waitUntilPending(.today)
 
         let shutdown = Task { await setup.model.shutdown() }
         await Task.yield()
-        await setup.query.resume(.thisWeek)
+        await setup.query.resume(.today)
         await selection.value
         _ = await shutdown.value
 
@@ -1211,7 +1188,7 @@ final class AppModelLifecycleTests: XCTestCase {
             providers: [.claudeCode: .success(discoveredFiles: 1, scannedFiles: 1)]
         ))
         await diagnosticsGate.waitUntilEntered()
-        await setup.model.select(displayMetric: .apiValue)
+        setup.model.select(menuBarValue: .apiValue)
         var recoveryState = setup.model.state
         recoveryState.health = recoveryState.health.replacing(
             database: .recoveryRequired(message: "newer health")
@@ -1245,7 +1222,7 @@ final class AppModelLifecycleTests: XCTestCase {
         await discoveryGate.waitUntilEntered()
         let selectionFinished = AsyncFlag()
         let selection = Task {
-            await setup.model.select(displayMetric: .apiValue)
+            setup.model.select(menuBarValue: .apiValue)
             await selectionFinished.set()
         }
         let selectedOffMain = await selectionFinished.wait(for: .milliseconds(75))

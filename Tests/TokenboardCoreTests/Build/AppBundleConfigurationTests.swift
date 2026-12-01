@@ -4,48 +4,24 @@ import XCTest
 @testable import TokenboardCore
 
 final class AppBundleConfigurationTests: XCTestCase {
-    func testCompanionArtworkIsBundledSourceMaterial() throws {
+    func testBundleShipsNoCompanionOrDiscordArtworkResources() throws {
         let root = TestRepository.root
-        let companions = root.appending(path: "Resources/Companions")
-        let representativeAssets = [
-            "Pokemon/scenes/01-pallet-town-a.jpg",
-            "Pokemon/scenes/12-indigo-plateau-c.jpg",
-            "Pokemon/art/001.png",
-            "Forest/scenes/01-a.png",
-            "Forest/scenes/12-c.png",
-            "Forest/sprites/oak-3.png",
-            "Forest/silhouettes/12.png",
-            "Village/scenes/12-b.png",
-            "Village/sprites/modern-3-lit.png",
-            "Village/silhouettes/12.png",
-            "OldSchoolRuneScape/Characters/12-masori.png",
-            "OldSchoolRuneScape/Backgrounds/12-tombs-of-amascut-b.jpg",
-            "AgeOfEmpiresII/scenes/12-imperial-capital-c.jpg",
-            "Minecraft/scenes/01-plains-a.jpg",
-            "Minecraft/scenes/12-end-city-c.jpg",
-            "Minecraft/characters/netherite.png"
-        ]
-        for resource in representativeAssets {
-            let url = companions.appending(path: resource)
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            let size = try XCTUnwrap(attributes[.size] as? NSNumber).intValue
-            XCTAssertGreaterThan(size, 1_000, resource)
-        }
-        let pokemonDirectory = root.appending(path: "Resources/Companions/Pokemon")
-        let pokemonArtworks = try FileManager.default.contentsOfDirectory(
-            at: pokemonDirectory.appending(path: "art"),
-            includingPropertiesForKeys: nil
-        ).filter { $0.pathExtension == "png" }
-        XCTAssertEqual(pokemonArtworks.count, 36)
-        XCTAssertTrue(FileManager.default.fileExists(
-            atPath: pokemonDirectory.appending(path: "POKEAPI-LICENCE.txt").path
-        ))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "Resources/Companions").path))
         let buildScript = try String(
             contentsOf: root.appending(path: "Scripts/build-app.sh"),
             encoding: .utf8
         )
-        XCTAssertTrue(buildScript.contains("Resources/Companions"))
+        XCTAssertFalse(buildScript.contains("Resources/Companions"))
+        XCTAssertFalse(buildScript.contains("Resources/Discord"))
+        // The upload copy of the Discord mark lives in the repository, not the app bundle.
+        let mark = root.appending(path: "Resources/Discord/tokenboard-mark-1024.png")
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(mark as CFURL, nil))
+        let properties = try XCTUnwrap(
+            CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        )
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 1_024)
     }
+
     func testBuildInfoPinsBundleAndDeploymentTarget() {
         XCTAssertEqual(BuildInfo.bundleIdentifier, "com.tokenboard.Tokenboard")
         XCTAssertEqual(BuildInfo.minimumMacOS, "14.0")
@@ -87,7 +63,6 @@ final class AppBundleConfigurationTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertFalse(runtimeGate.contains("--entitlements"))
-        XCTAssertTrue(runtimeGate.contains("-showCompanionInMenuBar NO"))
         XCTAssertTrue(runtimeGate.contains("-discordPresenceEnabled NO"))
     }
 

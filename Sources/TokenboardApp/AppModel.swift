@@ -12,9 +12,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var discordPresenceEnabled: Bool
     @Published private(set) var isBackfillingWorkPatternHistory = false
 
-    var onOpenPricing: (() -> Void)?
-    var onOpenSettings: (() -> Void)?
-    var onOpenHistory: ((HistoryOpenRequest) -> Void)?
+    var onOpenDatabaseRecovery: (() -> Void)?
 
     var presentation: MenuPresentation? { state.presentation }
     var health: TokenboardHealth { state.health }
@@ -22,16 +20,13 @@ final class AppModel: ObservableObject {
     var sourceFileCounts: [Provider: Int] { state.sourceFileCounts }
     var onboardingRequired: Bool { state.onboardingRequired }
     var selectedTokenScope: UsageTokenScope { state.selectedTokenScope }
-    var selectedPeriod: CalendarPeriod { state.selectedPeriod }
-    var selectedDisplayMetric: DisplayMetric { state.selectedDisplayMetric }
+    var menuBarValue: MenuBarValue { state.menuBarValue }
     var selectedDisplayCurrency: DisplayCurrency { state.selectedDisplayCurrency }
     func isDisplayCurrencyAvailable(_ currency: DisplayCurrency) -> Bool {
         currency == .usd
             || lastSummary?.exchangeRates?.rates[currency] != nil
             || settingsState.pricing.exchangeRates?.rates[currency] != nil
     }
-    var companionState: CompanionState { state.companion }
-    var selectedHistoryRange: UsageHistoryRange { state.selectedHistoryRange }
     var historyState: UsageHistoryLoadState { state.historyState }
     var lastUpdated: Date? { state.lastUpdated }
     var canStartHistoricalImport: Bool { state.canStartHistoricalImport }
@@ -171,16 +166,10 @@ final class AppModel: ObservableObject {
         )
         discordPresenceEnabled = preferences.discordPresenceEnabled
         state = .initial(
-            period: preferences.selectedPeriod,
-            displayMetric: preferences.selectedDisplayMetric,
+            menuBarValue: preferences.menuBarValue,
             displayCurrency: preferences.selectedDisplayCurrency,
             tokenScope: preferences.selectedTokenScope,
-            historicalImportApproved: preferences.historicalImportApproved,
-            companion: CompanionState(
-                theme: preferences.selectedCompanionTheme,
-                showInMenuBar: preferences.showCompanionInMenuBar,
-                seed: preferences.companionSeed
-            )
+            historicalImportApproved: preferences.historicalImportApproved
         )
         settingsState = .initial
     }
@@ -273,35 +262,19 @@ final class AppModel: ObservableObject {
         await queryUsagePresentations()
     }
 
-    func select(period: CalendarPeriod) async {
-        guard !isDatabaseRestoreInProgress,
+    func select(menuBarValue: MenuBarValue) {
+        guard menuBarValue != state.menuBarValue,
+              !isDatabaseRestoreInProgress,
               !isDatabaseRecoveryActionLocked,
               state.lifecycle != .stopped,
               state.lifecycle != .shuttingDown else { return }
-        let refreshesPricingCoverage = settingsState.pricing.coveragePeriod != nil
-        preferences.selectedPeriod = period
+        preferences.menuBarValue = menuBarValue
         var next = state
-        next.selectedPeriod = period
-        state = next
-        await requeryWithoutScanning()
-        if refreshesPricingCoverage {
-            await refreshSettings()
-        }
-    }
-
-    func select(displayMetric: DisplayMetric) async {
-        guard !isDatabaseRestoreInProgress,
-              !isDatabaseRecoveryActionLocked,
-              state.lifecycle != .stopped,
-              state.lifecycle != .shuttingDown else { return }
-        preferences.selectedDisplayMetric = displayMetric
-        var next = state
-        next.selectedDisplayMetric = displayMetric
+        next.menuBarValue = menuBarValue
         if let lastSummary {
             next.presentation = makePresentation(summary: lastSummary, state: next)
         }
         state = next
-        await requeryWithoutScanning()
     }
 
     func select(displayCurrency: DisplayCurrency) {
@@ -328,26 +301,6 @@ final class AppModel: ObservableObject {
               summary.exchangeRates?.rates[currency] == nil else { return }
         preferences.selectedDisplayCurrency = .usd
         state.selectedDisplayCurrency = .usd
-    }
-
-    func select(companionTheme: CompanionTheme) async {
-        guard !isDatabaseRestoreInProgress,
-              !isDatabaseRecoveryActionLocked,
-              state.lifecycle != .shuttingDown,
-              state.lifecycle != .stopped else { return }
-        preferences.selectedCompanionTheme = companionTheme
-        var next = state
-        next.companion.theme = companionTheme
-        commitState(next)
-        await reconcileDiscordPresence()
-    }
-
-    func setShowCompanionInMenuBar(_ enabled: Bool) {
-        guard !isDatabaseRestoreInProgress, !isDatabaseRecoveryActionLocked else { return }
-        preferences.showCompanionInMenuBar = enabled
-        var next = state
-        next.companion.showInMenuBar = enabled
-        commitState(next)
     }
 
     func confirmAndEnableDiscordPresence() async {
@@ -386,8 +339,17 @@ final class AppModel: ObservableObject {
         await discordPresence.update(makeDiscordPresenceActivity())
     }
 
-    func companionDailyTokenTotal(at date: Date) -> Int64 {
-        companionDailyTokenTotal(for: state, at: date)
+    /// Today's all-scope token total, independent of the selected token filter.
+    func todayTokenTotal(at date: Date) -> Int64 {
+        Self.todayTokenTotal(from: allTokenTodaySnapshot(for: state), at: date)
+    }
+
+    static func todayTokenTotal(from snapshot: UsageHistorySnapshot?, at date: Date) -> Int64 {
+        guard let snapshot,
+              snapshot.range == .today,
+              snapshot.provider == nil,
+              snapshot.currentInterval.contains(date) else { return 0 }
+        return max(0, snapshot.breakdown.tokenTotal)
     }
 
     func refreshForCalendarChange(_ updatedCalendar: Calendar) async {
@@ -401,18 +363,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func companionPresentation(
-        for state: AppPublishedState,
-        at date: Date
-    ) -> CompanionPresentation? {
-        CompanionPresentation.make(
-            state: state.companion,
-            dailyTokenTotal: companionDailyTokenTotal(for: state, at: date),
-            date: date,
-            calendar: calendar
-        )
-    }
-
     private func allTokenTodaySnapshot(for state: AppPublishedState) -> UsageHistorySnapshot? {
         if let today = state.historyState.snapshots?[.today], today.tokenScope == .all {
             return today
@@ -420,80 +370,13 @@ final class AppModel: ObservableObject {
         return state.allTokenTodaySnapshot
     }
 
-    private func companionDailyTokenTotal(
-        for state: AppPublishedState,
-        at date: Date
-    ) -> Int64 {
-        CompanionDailyTokenSource.total(
-            from: allTokenTodaySnapshot(for: state),
-            at: date,
-            calendar: calendar
-        )
-    }
-
-    /// The one entry every surface renders the companion from, on the model's
-    /// injected calendar — never `Calendar.current`, so the daily rotation
-    /// and the daily token source always agree about when a local day ends.
-    /// `overridingTheme` serves the settings shelf, which previews themes
-    /// that are not selected.
-    func companionPresentation(
-        at date: Date,
-        overridingTheme theme: CompanionTheme? = nil
-    ) -> CompanionPresentation? {
-        var companion = companionState
-        if let theme {
-            companion.theme = theme
-        }
-        return CompanionPresentation.make(
-            state: companion,
-            dailyTokenTotal: companionDailyTokenTotal(at: date),
-            date: date,
-            calendar: calendar
-        )
-    }
-
-    func select(historyRange: UsageHistoryRange) {
-        guard !isDatabaseRestoreInProgress,
-              !isDatabaseRecoveryActionLocked,
-              state.lifecycle != .stopped,
-              state.lifecycle != .shuttingDown else { return }
-        var next = state
-        next.selectedHistoryRange = historyRange
-        state = next
-    }
-
     func chooseSource(_ provider: Provider) async {
         guard !isDatabaseRecoveryActionLocked else { return }
         await startSourceMutation(.choose(provider))
     }
 
-    func openPricing() {
-        guard !isDatabaseRestoreInProgress,
-              !isDatabaseRecoveryActionLocked,
-              state.lifecycle != .stopped,
-              state.lifecycle != .shuttingDown else { return }
-        onOpenPricing?()
-    }
-
-    func openSettings() {
-        guard !isDatabaseRestoreInProgress else { return }
-        onOpenSettings?()
-    }
-
-    func openHistory(
-        provider: Provider? = nil,
-        range: UsageHistoryRange? = nil,
-        section: HistorySection = .usage
-    ) {
-        guard !isDatabaseRestoreInProgress,
-              !isDatabaseRecoveryActionLocked,
-              state.lifecycle != .stopped,
-              state.lifecycle != .shuttingDown else { return }
-        onOpenHistory?(HistoryOpenRequest(
-            provider: provider,
-            range: range ?? state.selectedHistoryRange,
-            section: section
-        ))
+    func openDatabaseRecovery() {
+        onOpenDatabaseRecovery?()
     }
 
     func historySnapshot(
@@ -585,10 +468,9 @@ final class AppModel: ObservableObject {
         let snapshot = allTokenTodaySnapshot(for: state)
         let isCurrent = snapshot?.currentInterval.contains(date) == true
         return DiscordPresencePresentation.activity(
-            tokenTotal: companionDailyTokenTotal(at: date),
+            tokenTotal: todayTokenTotal(at: date),
             estimatedFocusMinutes: isCurrent ? snapshot?.workPatterns?.totalFocusMinutes : 0,
-            companion: companionPresentation(at: date),
-            availableArtworkKeys: discordPresence.availableArtworkKeys
+            taskCount: isCurrent ? snapshot?.agentActivity.totals.tasks ?? 0 : 0
         )
     }
 

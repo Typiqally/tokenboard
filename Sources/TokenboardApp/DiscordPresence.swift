@@ -16,30 +16,36 @@ struct DiscordPresenceActivity: Equatable, Sendable {
 }
 
 enum DiscordPresencePresentation {
-    static let consentVersion = 3
-    static let disclosure = "Discord may show this activity on your profile, in friend lists, and in server member lists. Tokenboard publishes today's token total, estimated focus time, and a still of your selected companion's daily stage when its Discord artwork is available. The image follows companion changes and resets each local day. Tokenboard publishes only this preview and a static link to its public GitHub repository through the local Discord desktop client."
+    static let consentVersion = 4
+    /// The Rich Presence asset key of the Tokenboard mark uploaded to the Discord application.
+    static let largeImageKey = "tokenboard"
+    static let disclosure = "Discord may show this activity on your profile, in friend lists, and in server member lists. Tokenboard publishes today's estimated focus time, task count, and token total with the Tokenboard mark. It never publishes project names, prompts, or file paths. Tokenboard publishes only this preview and a static link to its public GitHub repository through the local Discord desktop client."
 
     static func activity(
         tokenTotal: Int64,
         estimatedFocusMinutes: Int?,
-        companion: CompanionPresentation? = nil,
-        availableArtworkKeys: Set<String> = []
+        taskCount: Int64 = 0
     ) -> DiscordPresenceActivity {
+        let details: String
+        if let estimatedFocusMinutes, estimatedFocusMinutes > 0 {
+            details = "Focused \(ValueFormatter.duration(minutes: estimatedFocusMinutes)) today"
+        } else {
+            details = "Today's AI coding usage"
+        }
         let state: String
         if tokenTotal == 0 {
             state = "No usage yet today"
-        } else if let estimatedFocusMinutes, estimatedFocusMinutes > 0 {
-            state = "\(ValueFormatter.compactTokens(tokenTotal)) tokens · est. focus \(ValueFormatter.duration(minutes: estimatedFocusMinutes))"
+        } else if taskCount > 0 {
+            let tasks = taskCount == 1 ? "1 task" : "\(ValueFormatter.exactTokens(taskCount)) tasks"
+            state = "\(tasks) · \(ValueFormatter.compactTokens(tokenTotal)) tokens"
         } else {
             state = "\(ValueFormatter.compactTokens(tokenTotal)) tokens today"
         }
-        let artwork = companion.flatMap(DiscordCompanionArtwork.init(companion:))
-            .flatMap { availableArtworkKeys.contains($0.key) ? $0 : nil }
         return DiscordPresenceActivity(
-            details: "Today's AI coding usage",
+            details: details,
             state: state,
-            largeImageKey: artwork?.key ?? "tokenboard",
-            largeImageText: artwork?.tooltip ?? "Tokenboard",
+            largeImageKey: largeImageKey,
+            largeImageText: "Tokenboard",
             buttons: [
                 DiscordPresenceButton(
                     label: "View on GitHub",
@@ -52,9 +58,7 @@ enum DiscordPresencePresentation {
     static func accessibilityPreview(_ activity: DiscordPresenceActivity) -> String {
         let spokenState = activity.state.replacingOccurrences(of: " · ", with: ", ")
         let action = activity.buttons.first.map { " Action: \($0.label)." } ?? ""
-        let artwork = activity.largeImageKey == "tokenboard"
-            ? "" : " Image: \(activity.largeImageText)."
-        return "Playing Tokenboard. \(activity.details). \(spokenState).\(artwork)\(action)"
+        return "Playing Tokenboard. \(activity.details). \(spokenState).\(action)"
     }
 }
 
@@ -119,7 +123,6 @@ final class DiscordPresenceCoordinator: ObservableObject {
     @Published private(set) var currentActivity: DiscordPresenceActivity?
 
     var isConfigured: Bool { configuration != nil }
-    let availableArtworkKeys: Set<String>
 
     private let configuration: DiscordApplicationConfiguration?
     private let client: any DiscordPresenceClient
@@ -127,13 +130,10 @@ final class DiscordPresenceCoordinator: ObservableObject {
 
     init(
         configuration: DiscordApplicationConfiguration?,
-        client: any DiscordPresenceClient,
-        artworkAvailability: DiscordArtworkAvailability? = nil
+        client: any DiscordPresenceClient
     ) {
         self.configuration = configuration
         self.client = client
-        availableArtworkKeys = (artworkAvailability ?? DiscordArtworkResources.availability)
-            .keys(for: configuration)
         status = configuration == nil ? .unavailable : .disabled
     }
 

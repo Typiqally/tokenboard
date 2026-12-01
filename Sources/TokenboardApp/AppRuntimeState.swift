@@ -178,14 +178,15 @@ struct AppPublishedState: Equatable, Sendable {
     var historicalImportApproved: Bool
     var selectedTokenScope: UsageTokenScope = .all
     var allTokenTodaySnapshot: UsageHistorySnapshot?
-    var selectedPeriod: CalendarPeriod
-    var selectedDisplayMetric: DisplayMetric
+    var menuBarValue: MenuBarValue
     var selectedDisplayCurrency: DisplayCurrency
-    var companion: CompanionState
-    var selectedHistoryRange: UsageHistoryRange
     var historyState: UsageHistoryLoadState
     var health: TokenboardHealth
     var isImporting: Bool
+
+    /// The token summary always covers today: the popover's day view and the menu bar value are daily.
+    var selectedPeriod: CalendarPeriod { .today }
+    var selectedDisplayMetric: DisplayMetric { menuBarValue.displayMetric }
 
     var sourceHealth: [Provider: SourceHealth] {
         get { [.claudeCode: health.claude, .codex: health.codex] }
@@ -208,16 +209,10 @@ struct AppPublishedState: Equatable, Sendable {
     }
 
     static func initial(
-        period: CalendarPeriod,
-        displayMetric: DisplayMetric,
+        menuBarValue: MenuBarValue = .focusTime,
         displayCurrency: DisplayCurrency = .usd,
         tokenScope: UsageTokenScope = .all,
-        historicalImportApproved: Bool = false,
-        companion: CompanionState = CompanionState(
-            theme: .none,
-            showInMenuBar: false,
-            seed: 0
-        )
+        historicalImportApproved: Bool = false
     ) -> AppPublishedState {
         AppPublishedState(
             lifecycle: .idle,
@@ -227,11 +222,8 @@ struct AppPublishedState: Equatable, Sendable {
             onboardingRequired: false,
             historicalImportApproved: historicalImportApproved,
             selectedTokenScope: tokenScope,
-            selectedPeriod: period,
-            selectedDisplayMetric: displayMetric,
+            menuBarValue: menuBarValue,
             selectedDisplayCurrency: displayCurrency,
-            companion: companion,
-            selectedHistoryRange: .thirtyDays,
             historyState: .idle,
             health: TokenboardHealth(
                 claude: .notGranted,

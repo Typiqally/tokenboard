@@ -23,90 +23,50 @@ final class AppPreferencesTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AppPreferences(defaults: defaults)
 
-        XCTAssertEqual(preferences.selectedPeriod, .today)
-        XCTAssertEqual(preferences.selectedDisplayMetric, .tokens)
+        XCTAssertEqual(preferences.menuBarValue, .focusTime)
         XCTAssertEqual(preferences.selectedDisplayCurrency, .usd)
         XCTAssertFalse(preferences.historicalImportApproved)
-        XCTAssertEqual(preferences.selectedCompanionTheme, .none)
-        XCTAssertFalse(preferences.showCompanionInMenuBar)
         XCTAssertFalse(preferences.discordPresenceEnabled)
         XCTAssertEqual(preferences.discordPresenceConsentVersion, 0)
 
-        preferences.selectedPeriod = .thisYear
-        preferences.selectedDisplayMetric = .apiValue
+        preferences.menuBarValue = .apiValue
         preferences.selectedDisplayCurrency = .gbp
         preferences.historicalImportApproved = true
-        preferences.selectedCompanionTheme = .forest
-        preferences.showCompanionInMenuBar = true
-        preferences.companionSeed = 42
         preferences.discordPresenceEnabled = true
-        preferences.discordPresenceConsentVersion = 1
-        preferences.companionAcknowledgedMilestone = CompanionMilestoneAcknowledgement(
-            day: "2026-08-28",
-            stage: 4
-        )
+        preferences.discordPresenceConsentVersion = 4
 
         let persisted = defaults.persistentDomain(forName: suiteName) ?? [:]
         XCTAssertEqual(
             Set(persisted.keys),
             [
-                "selectedPeriod", "selectedDisplayMetric", "selectedDisplayCurrency",
-                "historicalImportApproved", "selectedCompanionTheme",
-                "showCompanionInMenuBar", "companionSeed",
-                "discordPresenceEnabled", "discordPresenceConsentVersion",
-                "companionAcknowledgedMilestone"
+                "menuBarValue", "selectedDisplayCurrency", "historicalImportApproved",
+                "discordPresenceEnabled", "discordPresenceConsentVersion"
             ]
         )
-        XCTAssertEqual(persisted["selectedPeriod"] as? String, "this_year")
-        XCTAssertEqual(persisted["selectedDisplayMetric"] as? String, "api_value")
+        XCTAssertEqual(persisted["menuBarValue"] as? String, "api_value")
         XCTAssertEqual(persisted["selectedDisplayCurrency"] as? String, "GBP")
         XCTAssertEqual(persisted["historicalImportApproved"] as? Bool, true)
-        XCTAssertEqual(persisted["selectedCompanionTheme"] as? String, "forest")
-        XCTAssertEqual(persisted["showCompanionInMenuBar"] as? Bool, true)
-        XCTAssertEqual(persisted["companionSeed"] as? String, "42")
         XCTAssertEqual(persisted["discordPresenceEnabled"] as? Bool, true)
-        XCTAssertEqual(persisted["discordPresenceConsentVersion"] as? Int, 1)
-        XCTAssertEqual(persisted["companionAcknowledgedMilestone"] as? String, "2026-08-28:4")
+        XCTAssertEqual(persisted["discordPresenceConsentVersion"] as? Int, 4)
         XCTAssertFalse(persisted.values.compactMap { $0 as? String }.contains { value in
             value.contains("/Users/") || value.contains("warning") || value.contains("project")
         })
     }
 
-    func testMilestoneAcknowledgmentRoundTripsAndMalformedReadsAsNothing() {
-        let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let preferences = AppPreferences(defaults: defaults)
+    func testMenuBarValueCarriesAnEarlierTokensOrAPIValueChoice() {
+        for (legacy, expected) in [("tokens", MenuBarValue.tokens), ("api_value", .apiValue), ("bogus", .focusTime)] {
+            let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            defaults.set(legacy, forKey: "selectedDisplayMetric")
 
-        XCTAssertNil(preferences.companionAcknowledgedMilestone)
-        let acknowledged = CompanionMilestoneAcknowledgement(day: "2026-08-28", stage: 3)
-        preferences.companionAcknowledgedMilestone = acknowledged
-        XCTAssertEqual(preferences.companionAcknowledgedMilestone, acknowledged)
+            let preferences = AppPreferences(defaults: defaults)
+            XCTAssertEqual(preferences.menuBarValue, expected, legacy)
 
-        defaults.set("not a milestone", forKey: "companionAcknowledgedMilestone")
-        XCTAssertNil(preferences.companionAcknowledgedMilestone)
-
-        preferences.companionAcknowledgedMilestone = nil
-        let persisted = defaults.persistentDomain(forName: suiteName) ?? [:]
-        XCTAssertNil(persisted["companionAcknowledgedMilestone"])
-    }
-
-    func testLegacyPurgeSparesTheMilestoneAcknowledgment() {
-        let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        // The retired lifetime-journey key names are close neighbours of the
-        // daily milestone key; only they may be purged.
-        defaults.set(7, forKey: "companionLastAcknowledgedStage")
-        defaults.set("2026-08-28:4", forKey: "companionAcknowledgedMilestone")
-
-        let preferences = AppPreferences(defaults: defaults)
-
-        XCTAssertNil(defaults.object(forKey: "companionLastAcknowledgedStage"))
-        XCTAssertEqual(
-            preferences.companionAcknowledgedMilestone,
-            CompanionMilestoneAcknowledgement(day: "2026-08-28", stage: 4)
-        )
+            preferences.menuBarValue = .focusTime
+            XCTAssertNil(defaults.object(forKey: "selectedDisplayMetric"))
+            XCTAssertEqual(AppPreferences(defaults: defaults).menuBarValue, .focusTime)
+        }
     }
 
     func testUnknownPersistedCurrencyFallsBackToUSD() {
@@ -118,16 +78,7 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertEqual(AppPreferences(defaults: defaults).selectedDisplayCurrency, .usd)
     }
 
-    func testUnknownPersistedCompanionThemeFallsBackToNone() {
-        let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        defaults.set("castle", forKey: "selectedCompanionTheme")
-
-        XCTAssertEqual(AppPreferences(defaults: defaults).selectedCompanionTheme, .none)
-    }
-
-    func testLegacyCompanionProgressIsRemovedInsteadOfUsedAsASecondTokenSource() {
+    func testRemovedFeaturePreferencesArePurgedOnLaunch() {
         let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -135,8 +86,18 @@ final class AppPreferencesTests: XCTestCase {
         defaults.set(1_422_581_001, forKey: "companionEarnedTokens")
         defaults.set(104_310_953_065, forKey: "companionLastObservedLifetimeTotal")
         defaults.set(11, forKey: "companionLastAcknowledgedStage")
+        defaults.set("forest", forKey: "selectedCompanionTheme")
+        defaults.set(true, forKey: "showCompanionInMenuBar")
+        defaults.set("42", forKey: "companionSeed")
+        defaults.set("2026-08-28:4", forKey: "companionAcknowledgedMilestone")
+        defaults.set("this_year", forKey: "selectedPeriod")
 
         _ = AppPreferences(defaults: defaults)
+
+        for key in ["selectedCompanionTheme", "showCompanionInMenuBar", "companionSeed",
+                    "companionAcknowledgedMilestone", "selectedPeriod"] {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
 
         XCTAssertNil(defaults.object(forKey: "companionProgressInitialized"))
         XCTAssertNil(defaults.object(forKey: "companionEarnedTokens"))
