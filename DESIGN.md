@@ -19,9 +19,9 @@ The approved direction is **B — Workday** (design session `work-performance`, 
 - Native transient `NSPopover`, 350 pt wide; its height follows the SwiftUI content. It opens without an entrance animation and dismisses on a click outside or Escape.
 - **Header:** `‹ Today ›` day navigation covering today and the six previous local days (`›` is disabled on today; titles read `Today`, `Yesterday`, then e.g. `Sat 28 Nov`). On the right: the recency label as the explicit refresh action (`Refreshing…` with an activity indicator while scanning) and the ⚙︎ button.
 - **Hero:** eyebrow `ESTIMATED FOCUS`, the day's focus duration in a 34 pt rounded semibold face with tabular digits, then `412,640,118 tokens · ≈ €98.40`. When the day has unpriced tokens, a warning triangle follows with a tooltip and VoiceOver label listing the affected models and pointing to ⚙︎ → Pricing. Days before activity-slice coverage show `—` and the coverage start date.
-- **Timeline:** the day's focus blocks on a 06–24 track (00–24 when work started before 06:00), hour marks every three hours (six on the full day), and a `now` marker on today. A block that runs past midnight is clipped to each day. Blocks are neutral until per-project detail exists; then they take the project colour.
+- **Timeline:** the day's focus blocks on a 06–24 track (00–24 when work started before 06:00), hour marks every three hours (six on the full day), and a `now` marker on today. A block that runs past midnight is clipped to each day. With Track projects on, a block takes the colour of its majority project and its tooltip names it; otherwise blocks are neutral.
 - **Stats row:** three divider-separated cells — `TASKS` (tool calls), `LINES` (+added in green, −removed in orange), `BLOCKS` (longest block).
-- **Projects:** name, focus, tasks per project with a colour swatch. Hidden until per-project detail is collected.
+- **Projects:** with Track projects off, one quiet row: `Show time per project` and an `Enable` button. On: a `PROJECTS · focus · tokens` list, one row per project (colour swatch, folder name, focus, compact tokens in the selected scope), sorted by focus, then a neutral `Unattributed` row for focus and tokens without project detail so the rows add up to the hero. A day without detail says `No project detail for this day.` (`Collecting project detail…` while importing). Rows show tokens, not tasks: the adapters do not count tasks yet, so a per-project task count would be a misleading zero. Switching to tasks needs task parsing plus its own project backfill.
 - **This week:** seven bars of focus per day, oldest to today, with single-letter weekdays; the selected day is emphasised and clicking a bar opens that day.
 - No footer. Quit lives in the ⚙︎ menu (`⌘Q`).
 
@@ -35,6 +35,7 @@ A native `NSMenu` anchored to the ⚙︎ button. It replaces the Settings window
 - **Pricing ▸** the active catalog status (disabled info line), unpriced models when present, and Copy Pricing Update Prompt.
 - **Log Folders ▸** per provider: its folder, Choose … Folder…, Revoke … Access (when granted); then Show Local Data in Finder.
 - **Launch at Login** (checkmark).
+- **Track projects** (checkmark; off by default) and **Delete project detail…**, which confirms in a native alert, turns tracking off, and keeps token totals, focus and pricing.
 - **Share Activity on Discord** (checkmark). The first enable shows a native alert with the exact preview, the Tokenboard mark, and the disclosure; Cancel leaves it off. While enabled, a disabled status line shows the connection state and `Retry Discord` appears for recoverable failures. Disabled with a tooltip in builds without a Discord application ID.
 - **Database Recovery…** only when the ledger needs recovery; it opens a small standalone window with Reveal Data, Restore Latest Backup, Retry Preservation and Quit.
 - **About Tokenboard** (standard About panel) and **Quit Tokenboard** `⌘Q`.
@@ -66,6 +67,7 @@ System appearance, increased contrast, reduced motion, Dynamic Type behaviour, k
 - Token scope (All / Input / Output) filters token totals and API-equivalent estimates. Focus, blocks, and the timeline come from activity slices and are the same in every scope.
 - One activity slice is one provider-only five-minute bucket containing additive usage; multiple providers in the same slice count once. Slices up to 15 minutes apart form one estimated focus block. The surface says “estimated focus,” never “hours worked” or “productivity.”
 - Tasks are human prompts that received at least one billed response; tool calls are tool invocations the model requested; lines are lines changed by successful agent edit tools (shell edits are invisible to the logs).
+- Project focus: each five-minute activity slice of a block goes to the project with the most tokens in that slice's UTC quarter hour (all tokens, whatever the scope); bridged minutes take the block's majority project; slices without project tokens are unattributed. Ties go to more tokens, then the smaller project id. A project's colour is one of six slots picked from a stable hash of its id, so it does not change with rank; two projects that prefer the same slot on a day are separated in id order.
 - API-equivalent value is an estimate from the effective-dated local pricing catalog, never a bill. An explicit zero price is known-free; only a missing price is unpriced, and unpriced tokens stay in the token total.
 
 ## State behavior
@@ -84,6 +86,7 @@ System appearance, increased contrast, reduced motion, Dynamic Type behaviour, k
 - `SettingsMenuState` derives the menu's checkmarks, enabled currencies, sources, and Discord status from the model; `SettingsMenuBuilder` builds the `NSMenu` and routes `SettingsMenuCommand`s.
 - `TokenboardMark` is the single source of the dial's geometry for the menu bar glyph, the consent preview, and (through the debug-only `--export-mark` command) the app icon and Discord asset.
 - `AppModel` queries and caches only the Today and 7D snapshots. After authoritative imports it refreshes immediately; incremental ingestion refreshes at most once a minute while the popover is open and every five minutes while it is closed.
+- `ProjectDaySplit` (pure) splits one day's blocks by project from `ProjectUsageSnapshot`, which `AppModel` reads with the same instant and calendar as the week snapshot. The scanner replays opt-in project detail into the v10 quarter-hour tables after each usage scan; see `IncrementalScanner.replayProjectDetail`.
 - `WorkPatternCalculator` derives focus blocks (`WorkPatternSnapshot.focusBlocks`), per-day focus, and block counts on demand from activity slices without storing sessions or scores.
 - `FSEventWatcher` uses native file events as the fast path, with bounded read-only metadata reconciliation for missed appends. Neither path reads source contents beyond the incremental scan.
 - `DiscordPresenceCoordinator` owns opt-in state and serializes lifecycle reconciliation; `DiscordIPCClient` implements Discord's framed same-user Unix-socket protocol and serializes only the allowlisted fields.
