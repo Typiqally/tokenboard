@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum SourceScanFileOperation: Equatable {
     case didOpenSource
@@ -7,23 +8,34 @@ enum SourceScanFileOperation: Equatable {
 public actor IncrementalScanner {
     private static let maximumBatchLines = 500
 
+    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "project-detail")
+
     private let ledger: any LedgerStore
     private let reader: JSONLReader
     private let sourceProbe: SourceProbe
     private let sourceOperation: @Sendable (SourceScanFileOperation) throws -> Void
     /// Bounds accepted record timestamps; see `UsageTimestampPolicy`.
     private let now: @Sendable () -> Date
+    /// Where opt-in project detail goes; `nil` means it can never be collected.
+    private let projectDetail: (any ProjectDetailStore)?
+    private var projectDetailEnabled = false
+    /// Bumped on every toggle so a replay started under an earlier setting stops at its next step.
+    private var projectDetailGeneration: UInt64 = 0
+    private var projectDetailReplaysInFlight = 0
+    private var projectDetailDrainWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(
         ledger: any LedgerStore,
         reader: JSONLReader = JSONLReader(),
         sourceProbe: SourceProbe = SourceProbe(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        projectDetail: (any ProjectDetailStore)? = nil
     ) {
         self.ledger = ledger
         self.reader = reader
         self.sourceProbe = sourceProbe
         self.now = now
+        self.projectDetail = projectDetail
         sourceOperation = { _ in }
     }
 
@@ -38,9 +50,44 @@ public actor IncrementalScanner {
         self.sourceProbe = sourceProbe
         self.sourceOperation = sourceOperation
         now = { Date() }
+        projectDetail = nil
     }
 
+    /// Turns opt-in project detail on or off. Turning it off returns only after every replay in flight has
+    /// stopped, so the caller can delete detail without a late batch writing it back.
+    public func setProjectDetailCollectionEnabled(_ enabled: Bool) async {
+        projectDetailEnabled = enabled
+        projectDetailGeneration &+= 1
+        guard !enabled, projectDetailReplaysInFlight > 0 else { return }
+        await withCheckedContinuation { projectDetailDrainWaiters.append($0) }
+    }
+
+    /// Imports new usage, then, when project detail is on, replays the part of the source that usage import has
+    /// accepted into project detail. Detail never changes a usage total; a failed replay is retried on the next
+    /// scan of the source.
     public func scan(file: URL, provider: Provider) async throws -> ScanOutcome {
+        let outcome = try await scanUsage(file: file, provider: provider)
+        guard projectDetailEnabled, outcome.attention == nil, let projectDetail else { return outcome }
+        projectDetailReplaysInFlight += 1
+        defer {
+            projectDetailReplaysInFlight -= 1
+            if projectDetailReplaysInFlight == 0 {
+                let waiters = projectDetailDrainWaiters
+                projectDetailDrainWaiters.removeAll()
+                waiters.forEach { $0.resume() }
+            }
+        }
+        do {
+            try await replayProjectDetail(file: file, provider: provider, store: projectDetail)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Project detail replay paused: \(String(describing: type(of: error)), privacy: .public)")
+        }
+        return outcome
+    }
+
+    private func scanUsage(file: URL, provider: Provider) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -361,6 +408,78 @@ public actor IncrementalScanner {
         return ScanOutcome(committedUsageRecords: requestCount, skippedRecords: 0, finalOffset: countedFrom)
     }
 
+    /// Replays the prefix that usage import already accepted, from the source's own detail checkpoint, and
+    /// attributes each deduplicated usage record to the project in effect on its line.
+    ///
+    /// It reproduces the usage import exactly (same adapter, deduplicator, and timestamp policy, from the same
+    /// starting state), never reads past the usage checkpoint, and commits each batch with a compare-and-swap on
+    /// its own checkpoint, so it is resumable and a repeat or crash never counts a line twice.
+    private func replayProjectDetail(file: URL, provider: Provider, store: any ProjectDetailStore) async throws {
+        let generation = projectDetailGeneration
+        func isCurrent() -> Bool { projectDetailEnabled && projectDetailGeneration == generation }
+
+        let source = try RetainedSourceFile(url: file)
+        let stableSourceID = try sourceProbe.stableID(in: source, provider: provider)
+        let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
+        guard let base = try await ledger.checkpoint(for: fingerprint),
+              try await preflightAttention(for: base, in: source, size: source.size) == nil else { return }
+        var checkpoint = try await store.projectDetailCheckpoint(for: fingerprint)
+        guard checkpoint.offset < base.byteOffset else { return }
+        if checkpoint.offset > 0 {
+            // The detail checkpoint must still point at the bytes it was taken from.
+            guard let line = try reader.lineEnding(at: checkpoint.offset, in: source),
+                  try await hash(line) == checkpoint.lineHash else { return }
+        }
+
+        let scanNow = now()
+        var adapter = ScannerAdapter(
+            provider: provider,
+            stableSourceID: stableSourceID,
+            currentModel: checkpoint.currentModel
+        )
+        var deduplicator = UsageDeduplicator(
+            lastUsageIdentity: checkpoint.usageHash,
+            cumulativeMetrics: checkpoint.cumulative
+        )
+        var projects = ProjectResolver(ledger: ledger)
+        while checkpoint.offset < base.byteOffset {
+            try Task.checkCancellation()
+            guard isCurrent() else { return }
+            let expectedOffset = checkpoint.offset
+            let batch = try reader.batch(from: source, startingAt: expectedOffset, maxLines: Self.maximumBatchLines)
+            var aggregator = ProjectUsageAggregator(sessionID: fingerprint)
+            for line in batch.lines where line.endOffset <= base.byteOffset {
+                try Task.checkCancellation()
+                if let project = try await projects.project(onLine: line.data, provider: provider) {
+                    checkpoint.project = project
+                }
+                let parsed: AdapterResult = line.data.isEmpty ? .ignored : adapter.consume(line: line.data, now: scanNow)
+                let contribution = try await contribution(
+                    of: parsed,
+                    deduplicator: &deduplicator,
+                    sourceFingerprint: fingerprint
+                )
+                if let usage = contribution.usage, let project = checkpoint.project {
+                    try aggregator.add(usage, project: project)
+                }
+                checkpoint.offset = line.endOffset
+                checkpoint.lineHash = try await hash(line.data)
+            }
+            guard checkpoint.offset > expectedOffset else { return }
+            checkpoint.usageHash = deduplicator.lastUsageIdentity
+            checkpoint.cumulative = deduplicator.cumulativeMetrics
+            checkpoint.currentModel = try await storageSafeAdapterState(adapter.checkpointState)["current_model"]
+            guard isCurrent() else { return }
+            guard try await store.commitProjectDetail(
+                aggregator.rows,
+                labels: aggregator.projects,
+                fingerprint: fingerprint,
+                expectedOffset: expectedOffset,
+                checkpoint: checkpoint
+            ) else { return }
+        }
+    }
+
     private func emptyCheckpoint(
         fingerprint: String,
         provider: Provider,
@@ -482,6 +601,110 @@ public actor IncrementalScanner {
         return "unknown-\(try await ledger.recordIdentityHash(rawModelID))"
     }
 
+}
+
+/// Tracks the working directory a log line names and turns it into a stored project identity. Claude Code
+/// writes `cwd` on every record; Codex writes it on `session_meta` and `turn_context`. The hash input is the
+/// normalised path and is kept only in memory, for one replay, so unchanged lines are not rehashed.
+private struct ProjectResolver {
+    private static let marker = Data("\"cwd\"".utf8)
+    let ledger: any LedgerStore
+    private var lastPath: String?
+    private var lastIdentity: ProjectIdentity?
+
+    init(ledger: any LedgerStore) {
+        self.ledger = ledger
+    }
+
+    mutating func project(onLine line: Data, provider: Provider) async throws -> ProjectIdentity? {
+        guard line.range(of: Self.marker) != nil,
+              let metadata = try? JSONDecoder().decode(ProjectSourceMetadata.self, from: line),
+              let raw = metadata.workingDirectory(provider: provider),
+              let directory = ProjectWorkingDirectory(raw) else { return nil }
+        if directory.normalizedPath == lastPath, let lastIdentity { return lastIdentity }
+        let identity = ProjectIdentity(
+            id: try await ledger.recordIdentityHash("project:" + directory.normalizedPath),
+            label: directory.label
+        )
+        lastPath = directory.normalizedPath
+        lastIdentity = identity
+        return identity
+    }
+}
+
+private struct ProjectSourceMetadata: Decodable {
+    let type: String?
+    let cwd: String?
+    let payload: Payload?
+
+    struct Payload: Decodable {
+        let cwd: String?
+    }
+
+    func workingDirectory(provider: Provider) -> String? {
+        switch provider {
+        case .claudeCode: cwd
+        case .codex: type == "session_meta" || type == "turn_context" ? payload?.cwd : nil
+        }
+    }
+}
+
+/// Sums replayed usage per UTC quarter hour, project, model, and metric for one source.
+private struct ProjectUsageAggregator {
+    private struct Key: Hashable {
+        let bucketStart: Int64
+        let provider: Provider
+        let projectID: String
+        let observedModelID: String
+        let metric: UsageMetric
+    }
+
+    let sessionID: String
+    private var quantities: [Key: Int64] = [:]
+    private var labels: [String: ProjectIdentity] = [:]
+
+    init(sessionID: String) {
+        self.sessionID = sessionID
+    }
+
+    mutating func add(_ usage: NormalizedUsage, project: ProjectIdentity) throws {
+        labels[project.id] = project
+        let bucket = UsageBucket.start(of: usage.timestamp)
+        for (metric, quantity) in usage.metrics where quantity > 0 {
+            let key = Key(
+                bucketStart: bucket,
+                provider: usage.provider,
+                projectID: project.id,
+                observedModelID: usage.observedModelID,
+                metric: metric
+            )
+            let (total, overflow) = quantities[key, default: 0].addingReportingOverflow(quantity)
+            guard !overflow else { throw LedgerError.quantityOverflow }
+            quantities[key] = total
+        }
+    }
+
+    var projects: [ProjectIdentity] {
+        labels.values.sorted { $0.id < $1.id }
+    }
+
+    var rows: [ProjectUsageBucketRow] {
+        quantities.map { key, quantity in
+            ProjectUsageBucketRow(
+                bucketStart: key.bucketStart,
+                provider: key.provider,
+                projectID: key.projectID,
+                sessionID: sessionID,
+                observedModelID: key.observedModelID,
+                metric: key.metric,
+                quantity: quantity
+            )
+        }
+        .sorted {
+            ($0.bucketStart, $0.provider.rawValue, $0.projectID, $0.observedModelID, $0.metric.rawValue)
+                < ($1.bucketStart, $1.provider.rawValue, $1.projectID, $1.observedModelID, $1.metric.rawValue)
+        }
+    }
 }
 
 private struct FileMetadata {

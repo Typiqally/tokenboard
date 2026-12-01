@@ -1,6 +1,7 @@
 import Foundation
 
 public protocol IngestionScanning: Sendable {
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) async
     func scan(file: URL, provider: Provider) async throws -> ScanOutcome
     func backfillActivityHistory(
         file: URL,
@@ -10,6 +11,11 @@ public protocol IngestionScanning: Sendable {
         file: URL,
         provider: Provider
     ) async throws -> ScanOutcome
+}
+
+public extension IngestionScanning {
+    /// Scanners without project detail have nothing to turn on or drain.
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) async {}
 }
 
 extension IncrementalScanner: IngestionScanning {}
@@ -397,6 +403,11 @@ public actor IngestionCoordinator {
             )
         }
         return runID
+    }
+
+    /// Turns project detail on or off in the scanner; off returns once no replay is writing.
+    public func setProjectDetailCollectionEnabled(_ enabled: Bool) async {
+        await scanner.setProjectDetailCollectionEnabled(enabled)
     }
 
     public func refreshAll() async -> IngestionBatchResult {

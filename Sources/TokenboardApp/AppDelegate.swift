@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let bundledCatalogURL = try bundledCatalogURL()
             let bundledCatalogData = try Data(contentsOf: bundledCatalogURL)
             let ledger = try SQLiteLedger(databaseURL: paths.ledger, backupDirectory: paths.backups)
-            let scanner = IncrementalScanner(ledger: ledger)
+            let scanner = IncrementalScanner(ledger: ledger, projectDetail: ledger)
             let coordinator = IngestionCoordinator(scanner: scanner)
             let pricingInbox = PricingInbox(
                 ledger: ledger,

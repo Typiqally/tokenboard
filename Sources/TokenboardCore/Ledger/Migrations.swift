@@ -298,5 +298,37 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9]
+    /// Opt-in project detail at the same UTC quarter-hour grain as `usage_buckets`, so a project's day is cut in
+    /// the viewing zone like every other number. v8's `web_usage` keyed hours in the zone a line was scanned in,
+    /// which misplaces day edges for viewers in :30 and :45 zones; it is left untouched for rollback and no longer
+    /// written. A project is an opaque salted hash of its working directory plus that directory's last path
+    /// component; full paths are never stored. Detail has its own resumable checkpoints because v8's describe
+    /// how far `web_usage` was filled, not these tables.
+    public static let v10 = Migration(
+        version: 10,
+        name: "store opt-in project detail in utc quarter-hour buckets",
+        sql: """
+        CREATE TABLE project_labels(
+          project_id TEXT PRIMARY KEY,
+          label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 80)
+        ) WITHOUT ROWID;
+        CREATE TABLE project_usage_buckets(
+          bucket_start INTEGER NOT NULL
+            CHECK(typeof(bucket_start) = 'integer' AND bucket_start % 900 = 0),
+          provider TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          observed_model_id TEXT NOT NULL,
+          metric TEXT NOT NULL,
+          quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity >= 0),
+          PRIMARY KEY(bucket_start, provider, project_id, session_id, observed_model_id, metric)
+        ) WITHOUT ROWID;
+        CREATE TABLE project_detail_checkpoints(
+          fingerprint TEXT PRIMARY KEY,
+          state_json TEXT NOT NULL
+        ) WITHOUT ROWID;
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10]
 }

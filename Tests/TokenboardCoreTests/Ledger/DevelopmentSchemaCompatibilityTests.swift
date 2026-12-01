@@ -105,6 +105,8 @@ final class DevelopmentSchemaCompatibilityTests: XCTestCase {
             CREATE INDEX web_usage_session_idx ON web_usage(session_id, hour_start);
             """
         )
+        XCTAssertEqual(Migrations.v8.sql, v8.sql, "v8 must stay byte-identical to the shipped build")
+        XCTAssertEqual(Migrations.v8.name, v8.name)
         try DatabaseMigrator(
             connection: connection, backupDirectory: backups,
             migrations: Array(Migrations.all.prefix(7)) + [v8]
