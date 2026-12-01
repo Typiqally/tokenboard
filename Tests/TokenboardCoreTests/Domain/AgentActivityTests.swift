@@ -21,7 +21,7 @@ final class AgentActivityTests: XCTestCase {
     }
 
     func testUsageBecomesRequestContextAndActivityTokenCounters() throws {
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+        var aggregator = AgentActivityAggregator()
         try aggregator.add(usage(metrics: [.inputUncached: 100, .inputCacheRead: 900, .output: 20]))
         try aggregator.add(usage(metrics: [.inputUncached: 50, .output: 5], hour: 11))
 
@@ -34,23 +34,24 @@ final class AgentActivityTests: XCTestCase {
     }
 
     func testResponsesWithoutBilledTokensAreNotRequests() throws {
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+        var aggregator = AgentActivityAggregator()
         try aggregator.add(usage(metrics: [:]))
         try aggregator.add(usage(metrics: [.detailReasoningOutput: 7]))
 
         XCTAssertTrue(aggregator.isEmpty)
     }
 
-    func testObservationsSumPerLocalDayAndModelAndSkipZeroCounters() throws {
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+    func testObservationsSumPerBucketAndModelAndSkipZeroCounters() throws {
+        var aggregator = AgentActivityAggregator()
         try aggregator.add(observation(delta: .init(tasks: 1, toolCalls: 3), hour: 8))
         try aggregator.add(observation(delta: .init(toolCalls: 2, linesAdded: 12, linesRemoved: 4), hour: 9))
         try aggregator.add(observation(model: "gpt-other", delta: .init(tasks: 1), hour: 9))
         try aggregator.add(observation(delta: .init(tasks: 1), day: 12, hour: 1))
 
         let rows = aggregator.rows
+        let twelfth = UsageBucket.start(of: date(day: 12, hour: 0))
         XCTAssertEqual(
-            quantities(rows.filter { $0.localDay.value == "2026-08-11" && $0.observedModelID == "gpt-test" }),
+            quantities(rows.filter { $0.bucketStart < twelfth && $0.observedModelID == "gpt-test" }),
             [.tasks: 1, .toolCalls: 5, .linesAdded: 12, .linesRemoved: 4]
         )
         XCTAssertEqual(
@@ -58,27 +59,27 @@ final class AgentActivityTests: XCTestCase {
             [.tasks: 1]
         )
         XCTAssertEqual(
-            quantities(rows.filter { $0.localDay.value == "2026-08-12" }),
+            quantities(rows.filter { $0.bucketStart >= twelfth }),
             [.tasks: 1]
         )
-        XCTAssertEqual(Set(rows.map(\.localDay.timeZoneIdentifier)), ["Europe/Amsterdam"])
+        XCTAssertTrue(rows.allSatisfy { $0.bucketStart % UsageBucket.seconds == 0 })
     }
 
-    func testLocalDayFollowsTheCalendarTimeZone() throws {
-        var aggregator = AgentActivityAggregator(calendar: calendar)
-        // 23:30 UTC on 11 August is already 12 August in Amsterdam.
+    func testObservationsLandInTheirUTCQuarterHourWithoutAnyZone() throws {
+        var aggregator = AgentActivityAggregator()
+        // 23:30 UTC on 11 August, plus 14 minutes 59 seconds: still the same quarter hour.
         try aggregator.add(AgentActivityObservation(
             provider: .codex,
             observedModelID: "gpt-test",
-            timestamp: Date(timeIntervalSince1970: 1_786_491_000),
+            timestamp: Date(timeIntervalSince1970: 1_786_491_000 + 899),
             delta: .init(tasks: 1)
         ))
-        XCTAssertEqual(aggregator.rows.map(\.localDay.value), ["2026-08-12"])
+        XCTAssertEqual(aggregator.rows.map(\.bucketStart), [1_786_491_000])
     }
 
     func testRowsAreDeterministicallyOrdered() throws {
-        var first = AgentActivityAggregator(calendar: calendar)
-        var second = AgentActivityAggregator(calendar: calendar)
+        var first = AgentActivityAggregator()
+        var second = AgentActivityAggregator()
         let observations = [
             observation(model: "b-model", delta: .init(tasks: 1, toolCalls: 1)),
             observation(model: "a-model", delta: .init(linesAdded: 1)),
@@ -88,11 +89,11 @@ final class AgentActivityTests: XCTestCase {
         for entry in observations.reversed() { try second.add(entry) }
 
         XCTAssertEqual(first.rows, second.rows)
-        XCTAssertEqual(first.rows.first?.localDay.value, "2026-08-10")
+        XCTAssertEqual(first.rows.first?.bucketStart, UsageBucket.start(of: date(day: 10, hour: 10)))
     }
 
     func testOverflowAndNegativeQuantitiesFailInsteadOfWrapping() throws {
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+        var aggregator = AgentActivityAggregator()
         try aggregator.add(observation(delta: .init(toolCalls: .max)))
         XCTAssertThrowsError(try aggregator.add(observation(delta: .init(toolCalls: 1)))) { error in
             XCTAssertEqual(error as? LedgerError, .quantityOverflow)
@@ -193,5 +194,13 @@ final class AgentActivityTests: XCTestCase {
 
     private func quantities(_ rows: [AgentActivityRow]) -> [AgentActivityCounter: Int64] {
         rows.reduce(into: [:]) { result, row in result[row.counter, default: 0] += row.quantity }
+    }
+
+    private func quantities(_ rows: [AgentActivityBucketRow]) -> [AgentActivityCounter: Int64] {
+        rows.reduce(into: [:]) { result, row in
+            result[row.counter] = row.counter.aggregation == .maximum
+                ? max(result[row.counter, default: 0], row.quantity)
+                : result[row.counter, default: 0] + row.quantity
+        }
     }
 }

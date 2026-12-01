@@ -18,8 +18,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         _ = try await setup.scanner.scan(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
         let fingerprint = try await setup.ledger.sourceFingerprint(
             provider: .claudeCode,
@@ -35,13 +34,11 @@ final class IncrementalScannerTests: XCTestCase {
 
         let first = try await setup.scanner.backfillActivityHistory(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
         let second = try await setup.scanner.backfillActivityHistory(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
 
         XCTAssertEqual(first.committedUsageRecords, 1)
@@ -62,11 +59,11 @@ final class IncrementalScannerTests: XCTestCase {
         setup: (directory: URL, file: URL, ledger: SQLiteLedger, scanner: IncrementalScanner)
     ) async throws -> Int64 {
         try Data(lines.map { "\($0)\n" }.joined().utf8).write(to: setup.file)
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let connection = try SQLiteConnection(url: setup.directory.appending(path: "ledger.sqlite"))
         try connection.execute(
             """
-            DELETE FROM daily_agent_activity;
+            DELETE FROM agent_activity_buckets;
             UPDATE source_checkpoints SET agent_activity_counted_from_offset = byte_offset;
             """
         )
@@ -93,7 +90,7 @@ final class IncrementalScannerTests: XCTestCase {
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("\(claudeLine(requestID: "request-b", messageID: "message-b"))\n".utf8))
         try handle.close()
-        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let afterUpgradeOnly = try await agentActivityTotals(setup.ledger)
         XCTAssertEqual(afterUpgradeOnly[.requests], 1)
         let usageBefore = try await setup.ledger.usageRows(in: nil, calendar: calendar)
@@ -102,13 +99,11 @@ final class IncrementalScannerTests: XCTestCase {
 
         let first = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
         let second = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
 
         XCTAssertEqual(first, ScanOutcome(committedUsageRecords: 1, skippedRecords: 0, finalOffset: upgradeOffset))
@@ -133,8 +128,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
 
         XCTAssertEqual(outcome.attention, .replaced)
@@ -159,8 +153,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
 
         XCTAssertEqual(outcome.attention, .replaced)
@@ -175,14 +168,12 @@ final class IncrementalScannerTests: XCTestCase {
 
         let unknown = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
-        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let countedFromTheStart = try await setup.scanner.backfillAgentActivity(
             file: setup.file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
 
         let nothing = ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
@@ -206,16 +197,16 @@ final class IncrementalScannerTests: XCTestCase {
         let duplicateBytes = Data("\(claudeLine(requestID: "request-a", messageID: "message-a"))\n\(claudeLine(requestID: "request-a", messageID: "message-a"))\n".utf8)
         try duplicateBytes.write(to: file)
 
-        let first = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
-        let second = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+        let first = try await scanner.scan(file: file, provider: .claudeCode)
+        let second = try await scanner.scan(file: file, provider: .claudeCode)
         try FileManager.default.removeItem(at: file)
         try duplicateBytes.write(to: file)
-        let recreated = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+        let recreated = try await scanner.scan(file: file, provider: .claudeCode)
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("\(claudeLine(requestID: "request-b", messageID: "message-b"))\n".utf8))
         try handle.close()
-        let appended = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+        let appended = try await scanner.scan(file: file, provider: .claudeCode)
         let rows = try await ledger.usageRows(in: nil, calendar: calendar)
 
         XCTAssertEqual(first.committedUsageRecords, 1)
@@ -230,11 +221,11 @@ final class IncrementalScannerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: setup.directory) }
         let original = "\(claudeLine(requestID: "request-a", messageID: "message-a"))\n"
         try Data(original.utf8).write(to: setup.file)
-        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let before = try await setup.ledger.usageRows(in: nil, calendar: calendar)
         try Data((#"{"type":"user","sessionId":"session-a"}"# + "\n").utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let after = try await setup.ledger.usageRows(in: nil, calendar: calendar)
 
         XCTAssertEqual(outcome.attention, .truncated)
@@ -248,12 +239,12 @@ final class IncrementalScannerTests: XCTestCase {
         let usage = claudeLine(requestID: "request-a", messageID: "message-a")
         try Data("\(metadata)\n\(usage)".utf8).write(to: setup.file)
 
-        let partial = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let partial = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let handle = try FileHandle(forWritingTo: setup.file)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("\n".utf8))
         try handle.close()
-        let completed = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let completed = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
 
         XCTAssertEqual(partial.committedUsageRecords, 0)
         XCTAssertEqual(completed.committedUsageRecords, 1)
@@ -271,14 +262,12 @@ final class IncrementalScannerTests: XCTestCase {
         try Data((records.joined(separator: "\n") + "\n").utf8).write(to: file)
         let ledger = ScannerTestLedger(cancelAfterCommit: true)
         let scanner = IncrementalScanner(ledger: ledger)
-        let scanCalendar = calendar
 
         let result = await Task {
             do {
                 let outcome = try await scanner.scan(
                     file: file,
-                    provider: .claudeCode,
-                    calendar: scanCalendar
+                    provider: .claudeCode
                 )
                 return "success:\(outcome)"
             } catch is CancellationError {
@@ -301,7 +290,7 @@ final class IncrementalScannerTests: XCTestCase {
         let token = #"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":3,"cached_input_tokens":1,"output_tokens":2,"total_tokens":5}}}}"#
         try Data("\(codexPreamble(model: "gpt-test"))\n\(token)\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .codex, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .codex)
         let rows = try await setup.ledger.usageRows(in: nil, calendar: calendar)
 
         XCTAssertEqual(outcome.committedUsageRecords, 1)
@@ -315,7 +304,7 @@ final class IncrementalScannerTests: XCTestCase {
         let reset = #"{"timestamp":"2026-08-05T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1,"total_tokens":2},"total_token_usage":{"input_tokens":2,"cached_input_tokens":1,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0,"total_tokens":3}}}}"#
         try Data("\(codexPreamble(model: "gpt-test"))\n\(first)\n\(reset)\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .codex, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .codex)
         let rows = try await setup.ledger.usageRows(in: nil, calendar: calendar)
         let fingerprint = try await setup.ledger.sourceFingerprint(provider: .codex, stableID: "session-a")
         let checkpoint = try await setup.ledger.checkpoint(for: fingerprint)
@@ -337,8 +326,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await setup.scanner.scan(
             file: setup.file,
-            provider: .codex,
-            calendar: calendar
+            provider: .codex
         )
         let rows = try await setup.ledger.usageRows(in: nil, calendar: calendar)
 
@@ -356,7 +344,7 @@ final class IncrementalScannerTests: XCTestCase {
         let token = #"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1,"total_tokens":2}}}}"#
         try Data("\(codexPreamble(model: rawModel))\n\(token)\n".utf8).write(to: setup.file)
 
-        _ = try await setup.scanner.scan(file: setup.file, provider: .codex, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .codex)
         let rows = try await setup.ledger.usageRows(in: nil, calendar: calendar)
         let fingerprint = try await setup.ledger.sourceFingerprint(provider: .codex, stableID: "session-a")
         let checkpoint = try await setup.ledger.checkpoint(for: fingerprint)
@@ -373,12 +361,12 @@ final class IncrementalScannerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: setup.directory) }
         let original = claudeLine(requestID: "request-a", messageID: "message-a")
         try Data("\(original)\n".utf8).write(to: setup.file)
-        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let changed = original.replacingOccurrences(of: "claude-opus-test", with: "claude-echo-test")
         XCTAssertEqual(changed.utf8.count, original.utf8.count)
         try Data("\(changed)\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
 
         XCTAssertEqual(outcome.attention, .replaced)
         XCTAssertEqual(outcome.committedUsageRecords, 0)
@@ -389,7 +377,7 @@ final class IncrementalScannerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: setup.directory) }
         try Data("{\"type\":\"user\"}\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
         let rows = try await setup.ledger.usageRows(in: nil, calendar: calendar)
 
         XCTAssertEqual(outcome.attention, .missingStableIdentity)
@@ -417,7 +405,7 @@ final class IncrementalScannerTests: XCTestCase {
         let malformed = #"{"type":"assistant","message":{}}"#
         try Data("\(metadata)\n\(malformed)\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
 
         XCTAssertEqual(outcome.skippedRecords, 1)
         XCTAssertEqual(outcome.attention, nil)
@@ -429,7 +417,7 @@ final class IncrementalScannerTests: XCTestCase {
         let metadata = #"{"type":"user","sessionId":"session-a"}"#
         try Data("\(metadata)\n\n".utf8).write(to: setup.file)
 
-        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        let outcome = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
 
         XCTAssertEqual(outcome.skippedRecords, 0)
         XCTAssertEqual(outcome.finalOffset, Int64(Data("\(metadata)\n\n".utf8).count))
@@ -447,8 +435,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await IncrementalScanner(ledger: ledger).scan(
             file: file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
         let commits = await ledger.capturedSuccessfulCommits()
         let skipped = try XCTUnwrap(commits.first?.skipped.first)
@@ -472,12 +459,12 @@ final class IncrementalScannerTests: XCTestCase {
         let database = directory.appending(path: "ledger.sqlite")
         let rawSourceID = "RAW_SOURCE_ID_SENTINEL_91D7"
         let unsafeModelID = "vendor/model:RAW_MODEL_SENTINEL@91D7"
-        let stableUsageID = "2042-01-02T03:04:05Z:424242"
+        let stableUsageID = "2026-01-02T03:04:05Z:424242"
         let lineMarker = "RAW_LINE_BYTES_SENTINEL_91D7"
         let diagnosticMessage = "Codex record is malformed"
         let session = #"{"type":"session_meta","payload":{"id":"\#(rawSourceID)"}}"#
         let context = #"{"type":"turn_context","payload":{"model":"\#(unsafeModelID)"}}"#
-        let usage = #"{"timestamp":"2042-01-02T03:04:05Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":5,"total_tokens":15},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":40,"total_tokens":424242}}}}"#
+        let usage = #"{"timestamp":"2026-01-02T03:04:05Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"cached_input_tokens":2,"output_tokens":5,"total_tokens":15},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":40,"total_tokens":424242}}}}"#
         let malformed = #"{"type":"event_msg","payload":"\#(lineMarker)"}"#
         try Data("\(session)\n\(context)\n\(usage)\n\(malformed)\n".utf8).write(to: file)
         let ledger = try SQLiteLedger(
@@ -488,8 +475,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await IncrementalScanner(ledger: ledger).scan(
             file: file,
-            provider: .codex,
-            calendar: calendar
+            provider: .codex
         )
         let rows = try await ledger.usageRows(in: nil, calendar: calendar)
         let fingerprint = try await ledger.sourceFingerprint(provider: .codex, stableID: rawSourceID)
@@ -545,7 +531,7 @@ final class IncrementalScannerTests: XCTestCase {
         let scanner = IncrementalScanner(ledger: ledger)
 
         do {
-            _ = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+            _ = try await scanner.scan(file: file, provider: .claudeCode)
             XCTFail("expected the injected commit failure")
         } catch let error as ScannerTestLedgerError {
             XCTAssertEqual(error, .injectedCommitFailure)
@@ -554,8 +540,8 @@ final class IncrementalScannerTests: XCTestCase {
         let failedAttempts = await ledger.capturedAttempts()
         let failedAttempt = try XCTUnwrap(failedAttempts.first)
 
-        let retried = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
-        let alreadyCurrent = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+        let retried = try await scanner.scan(file: file, provider: .claudeCode)
+        let alreadyCurrent = try await scanner.scan(file: file, provider: .claudeCode)
         let attempts = await ledger.capturedAttempts()
         let successful = await ledger.capturedSuccessfulCommits()
         let firstAttempt = try XCTUnwrap(attempts.first)
@@ -608,8 +594,7 @@ final class IncrementalScannerTests: XCTestCase {
 
         let outcome = try await IncrementalScanner(ledger: ledger).scan(
             file: file,
-            provider: .claudeCode,
-            calendar: calendar
+            provider: .claudeCode
         )
         let commits = await ledger.capturedSuccessfulCommits()
         let firstCommit = try XCTUnwrap(commits.first)
@@ -653,8 +638,8 @@ final class IncrementalScannerTests: XCTestCase {
             reader: JSONLReader(maximumRecordBytes: 1_024)
         )
 
-        let first = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
-        let restarted = try await scanner.scan(file: file, provider: .claudeCode, calendar: calendar)
+        let first = try await scanner.scan(file: file, provider: .claudeCode)
+        let restarted = try await scanner.scan(file: file, provider: .claudeCode)
         let checkpoint = await ledger.capturedCheckpoint()
 
         XCTAssertEqual(first.committedUsageRecords, 1)
@@ -685,8 +670,7 @@ final class IncrementalScannerTests: XCTestCase {
 
             let outcome = try await IncrementalScanner(ledger: ScannerTestLedger()).scan(
                 file: source,
-                provider: .claudeCode,
-                calendar: calendar
+                provider: .claudeCode
             )
 
             XCTAssertEqual(outcome.attention, .unsafeSource, "accepted \(kind)")
@@ -753,7 +737,7 @@ final class IncrementalScannerTests: XCTestCase {
             }
         )
 
-        let outcome = try await scanner.scan(file: source, provider: .claudeCode, calendar: calendar)
+        let outcome = try await scanner.scan(file: source, provider: .claudeCode)
         let commits = await ledger.capturedSuccessfulCommits()
         let expectedFingerprint = await ledger.sourceFingerprint(
             provider: .claudeCode,
@@ -775,7 +759,7 @@ final class IncrementalScannerTests: XCTestCase {
             claudeLine(requestID: "request-b", messageID: "message-b")
         ].joined(separator: "\n").appending("\n").utf8).write(to: setup.file)
 
-        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode, calendar: calendar)
+        _ = try await setup.scanner.scan(file: setup.file, provider: .claudeCode)
 
         let rows = try await setup.ledger.agentActivityRows(in: nil, calendar: calendar)
         let quantities = rows.reduce(into: [AgentActivityCounter: Int64]()) { result, row in

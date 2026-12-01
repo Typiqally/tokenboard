@@ -101,8 +101,7 @@ private struct BenchmarkImportEnvironment {
         for log in claudeLogs {
             let outcome = try await scanner.scan(
                 file: log,
-                provider: .claudeCode,
-                calendar: calendar
+                provider: .claudeCode
             )
             if let attention = outcome.attention {
                 throw BenchmarkImportError.sourceAttention(.claudeCode, attention, log.path)
@@ -112,8 +111,7 @@ private struct BenchmarkImportEnvironment {
         for log in codexLogs {
             let outcome = try await scanner.scan(
                 file: log,
-                provider: .codex,
-                calendar: calendar
+                provider: .codex
             )
             if let attention = outcome.attention {
                 throw BenchmarkImportError.sourceAttention(.codex, attention, log.path)

@@ -14,7 +14,7 @@ struct CapturedScannerCommit: Equatable, Sendable {
 }
 
 struct CapturedAgentActivityBackfill: Equatable, Sendable {
-    let rows: [AgentActivityRow]
+    let rows: [AgentActivityBucketRow]
     let fingerprint: String
     let expectedOffset: Int64
 }
@@ -40,8 +40,7 @@ actor ScannerTestLedger: LedgerStore {
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) throws {
         let captured = CapturedScannerCommit(
             usage: usage,
@@ -62,8 +61,7 @@ actor ScannerTestLedger: LedgerStore {
     }
 
     func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
+        _ observations: [ActivityObservation]
     ) {}
 
     func agentActivityBackfillOffset(for fingerprint: String) -> Int64? {
@@ -71,7 +69,7 @@ actor ScannerTestLedger: LedgerStore {
     }
 
     func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) throws {

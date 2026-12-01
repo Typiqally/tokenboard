@@ -76,8 +76,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
                 lastCommittedLineHash: String(repeating: "f", count: 64),
                 cumulativeMetrics: [:],
                 adapterState: ["current_model": "gpt-test"]
-            ),
-            calendar: calendar
+            )
         )
         let service = DatabaseRecoveryService(
             databaseURL: setup.database,
@@ -1661,8 +1660,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
                 lastCommittedLineHash: String(repeating: "c", count: 64),
                 cumulativeMetrics: [:],
                 adapterState: ["current_model": "gpt-test"]
-            ),
-            calendar: calendar
+            )
         )
         return (directory, database, ledger)
     }

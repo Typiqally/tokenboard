@@ -11,15 +11,19 @@ public actor IncrementalScanner {
     private let reader: JSONLReader
     private let sourceProbe: SourceProbe
     private let sourceOperation: @Sendable (SourceScanFileOperation) throws -> Void
+    /// Bounds accepted record timestamps; see `UsageTimestampPolicy`.
+    private let now: @Sendable () -> Date
 
     public init(
         ledger: any LedgerStore,
         reader: JSONLReader = JSONLReader(),
-        sourceProbe: SourceProbe = SourceProbe()
+        sourceProbe: SourceProbe = SourceProbe(),
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.ledger = ledger
         self.reader = reader
         self.sourceProbe = sourceProbe
+        self.now = now
         sourceOperation = { _ in }
     }
 
@@ -33,9 +37,10 @@ public actor IncrementalScanner {
         self.reader = reader
         self.sourceProbe = sourceProbe
         self.sourceOperation = sourceOperation
+        now = { Date() }
     }
 
-    public func scan(file: URL, provider: Provider, calendar: Calendar) async throws -> ScanOutcome {
+    public func scan(file: URL, provider: Provider) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -60,6 +65,7 @@ public actor IncrementalScanner {
             return attention(reason, offset: checkpoint.byteOffset)
         }
 
+        let scanNow = now()
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
@@ -104,7 +110,7 @@ public actor IncrementalScanner {
                 let lineHash = try await hash(line.data)
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
-                    : adapter.consume(line: line.data)
+                    : adapter.consume(line: line.data, now: scanNow)
                 let contribution = try await contribution(
                     of: adapterResult,
                     deduplicator: &deduplicator,
@@ -143,8 +149,7 @@ public actor IncrementalScanner {
                 usageBatch,
                 agentActivity: agentActivityBatch,
                 skipped: skippedBatch,
-                checkpoint: checkpoint,
-                calendar: calendar
+                checkpoint: checkpoint
             )
             try Task.checkCancellation()
             usageCount += usageBatch.count
@@ -169,8 +174,7 @@ public actor IncrementalScanner {
 
     public func backfillActivityHistory(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
@@ -187,6 +191,7 @@ public actor IncrementalScanner {
             return attention(.missingStableIdentity, offset: 0)
         }
 
+        let scanNow = now()
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
@@ -224,7 +229,7 @@ public actor IncrementalScanner {
                 try Task.checkCancellation()
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
-                    : adapter.consume(line: line.data)
+                    : adapter.consume(line: line.data, now: scanNow)
                 switch adapterResult {
                 case let .usage(parsed):
                     if deduplicator.admit(
@@ -246,7 +251,7 @@ public actor IncrementalScanner {
                 offset = line.endOffset
             }
 
-            try await ledger.backfillActivitySlices(observations, calendar: calendar)
+            try await ledger.backfillActivitySlices(observations)
             try Task.checkCancellation()
             activityCount += observations.count
             if result.oversizedRecordOffset != nil {
@@ -274,8 +279,7 @@ public actor IncrementalScanner {
     /// never counts it twice, and a source whose bytes changed is left for attention instead of guessed at.
     public func backfillAgentActivity(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         let source: RetainedSourceFile
         do {
@@ -305,9 +309,10 @@ public actor IncrementalScanner {
             return attention(.replaced, offset: countedFrom)
         }
 
+        let scanNow = now()
         var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, currentModel: nil)
         var deduplicator = UsageDeduplicator()
-        var aggregator = AgentActivityAggregator(calendar: calendar)
+        var aggregator = AgentActivityAggregator()
         var requestCount = 0
         var offset: Int64 = 0
         while offset < countedFrom {
@@ -324,7 +329,7 @@ public actor IncrementalScanner {
                 }
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
-                    : adapter.consume(line: line.data)
+                    : adapter.consume(line: line.data, now: scanNow)
                 let contribution = try await contribution(
                     of: adapterResult,
                     deduplicator: &deduplicator,
@@ -541,17 +546,28 @@ private enum ScannerAdapter {
         }
     }
 
-    mutating func consume(line: Data) -> AdapterResult {
+    /// Parses one line, skipping records whose timestamp falls outside `UsageTimestampPolicy` at `now`. The
+    /// adapter still consumes the line, so cumulative and model state stay in step with the log.
+    mutating func consume(line: Data, now: Date) -> AdapterResult {
+        let result: AdapterResult
         switch self {
         case var .claude(adapter):
-            let result = adapter.consume(line: line)
+            result = adapter.consume(line: line)
             self = .claude(adapter)
-            return result
         case var .codex(adapter):
-            let result = adapter.consume(line: line)
+            result = adapter.consume(line: line)
             self = .codex(adapter)
-            return result
         }
+        let timestamp: Date? = switch result {
+        case let .usage(parsed): parsed.usage.timestamp
+        case let .activity(observation): observation.timestamp
+        case .ignored, .skipped: nil
+        }
+        guard let timestamp, !UsageTimestampPolicy.accepts(timestamp, now: now) else { return result }
+        return .skipped(AdapterDiagnostic(
+            kind: .timestampOutOfRange,
+            message: "record timestamp is outside the accepted range"
+        ))
     }
 
     static func parserVersion(for provider: Provider) -> Int {

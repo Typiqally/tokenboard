@@ -27,8 +27,8 @@ final class TokenboardPipelineTests: XCTestCase {
         try claudeOriginal.write(to: claude)
         try codexOriginal.write(to: codex)
 
-        _ = try await scanner.scan(file: claude, provider: .claudeCode, calendar: calendar)
-        _ = try await scanner.scan(file: codex, provider: .codex, calendar: calendar)
+        _ = try await scanner.scan(file: claude, provider: .claudeCode)
+        _ = try await scanner.scan(file: codex, provider: .codex)
         let imported = try await query.summary(period: .allTime, now: pipelineNow(), calendar: calendar)
         XCTAssertEqual(imported.tokenTotal, 455)
         XCTAssertEqual(imported.unpricedTokens, 455)
@@ -52,8 +52,8 @@ final class TokenboardPipelineTests: XCTestCase {
 
         try claudeOriginal.write(to: claude)
         try codexOriginal.write(to: codex)
-        _ = try await scanner.scan(file: claude, provider: .claudeCode, calendar: calendar)
-        _ = try await scanner.scan(file: codex, provider: .codex, calendar: calendar)
+        _ = try await scanner.scan(file: claude, provider: .claudeCode)
+        _ = try await scanner.scan(file: codex, provider: .codex)
         let afterIdenticalRecreation = try await query.summary(
             period: .allTime,
             now: pipelineNow(),
@@ -72,8 +72,8 @@ final class TokenboardPipelineTests: XCTestCase {
             output: 4,
             timestamp: "2026-08-06T10:00:00Z"
         ).utf8), to: codex)
-        _ = try await scanner.scan(file: claude, provider: .claudeCode, calendar: calendar)
-        _ = try await scanner.scan(file: codex, provider: .codex, calendar: calendar)
+        _ = try await scanner.scan(file: claude, provider: .claudeCode)
+        _ = try await scanner.scan(file: codex, provider: .codex)
         let afterAppend = try await query.summary(period: .allTime, now: pipelineNow(), calendar: calendar)
         XCTAssertEqual(afterAppend.tokenTotal, 655)
         XCTAssertEqual(afterAppend.knownAPIEquivalentUSD, Decimal(string: "0.000855"))

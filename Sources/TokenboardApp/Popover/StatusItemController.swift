@@ -70,7 +70,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let activateApplication: () -> Void
     private let launchAtLogin: LaunchAtLoginController
     private var stateObservation: AnyCancellable?
-    private var calendarObservations: Set<AnyCancellable> = []
     private lazy var menuBuilder = SettingsMenuBuilder { [weak self] command in
         self?.perform(command)
     }
@@ -107,7 +106,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         stateObservation = model.$state.sink { [weak self] state in
             self?.updateStatus(for: state)
         }
-        observeCalendarChanges()
         updateStatus(for: model.state)
     }
 
@@ -265,20 +263,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
-    }
-
-    private func observeCalendarChanges() {
-        let center = NotificationCenter.default
-        center.publisher(for: .NSCalendarDayChanged)
-            .merge(with: center.publisher(for: .NSSystemTimeZoneDidChange))
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, let model = self.model else { return }
-                Task { @MainActor in
-                    await model.refreshForCalendarChange(.current)
-                }
-            }
-            .store(in: &calendarObservations)
     }
 
     @objc private func togglePopover() {

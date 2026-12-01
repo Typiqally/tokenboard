@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recoveryController: DatabaseRecoveryWindowController?
     private var onboardingObservation: AnyCancellable?
     private var discordObservations: Set<AnyCancellable> = []
+    private var calendarObservations: Set<AnyCancellable> = []
     private var terminationPending = false
 
     override init() {
@@ -67,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.onboardingController?.update(isRequired: required)
                 }
             observeDiscordLifecycle(model: model)
+            observeCalendarChanges(model: model)
             Task { await model.start() }
         } catch {
             statusItemController = StatusItemController(startupError: error)
@@ -102,8 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func observeDiscordLifecycle(
         model: AppModel,
-        workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
-        calendarCenter: NotificationCenter = .default
+        workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
         workspaceCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
             .compactMap(Self.runningApplication(from:))
@@ -134,15 +135,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &discordObservations)
 
+    }
+
+    /// The one observer of day and zone changes. The model re-cuts every surface, Discord included, in the zone
+    /// the Mac is in now.
+    func observeCalendarChanges(
+        model: AppModel,
+        calendarCenter: NotificationCenter = .default,
+        currentCalendar: @escaping @MainActor () -> Calendar = ViewingCalendar.current
+    ) {
         calendarCenter.publisher(for: .NSCalendarDayChanged)
             .merge(with: calendarCenter.publisher(for: .NSSystemTimeZoneDidChange))
             .receive(on: DispatchQueue.main)
-            .sink { _ in
-                Task { @MainActor [weak model] in
-                    await model?.refreshDiscordPresenceForCalendarChange()
+            .sink { [weak model] _ in
+                Task { @MainActor in
+                    await model?.refreshForCalendarChange(currentCalendar())
                 }
             }
-            .store(in: &discordObservations)
+            .store(in: &calendarObservations)
     }
 
     private static func runningApplication(from notification: Notification) -> NSRunningApplication? {

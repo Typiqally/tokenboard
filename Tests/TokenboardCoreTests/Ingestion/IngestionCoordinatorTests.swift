@@ -17,8 +17,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         do {
@@ -59,8 +58,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         _ = try await coordinator.start(roots: setup.roots)
         let changedA = setup.claudeRoot.appending(path: "a.jsonl")
@@ -110,8 +108,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         let initial = try await coordinator.start(roots: setup.roots)
@@ -152,8 +149,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -185,8 +181,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -209,8 +204,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: RecordingScanner(),
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         let result = await coordinator.backfillAgentActivity()
@@ -232,8 +226,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         let result = try await coordinator.startMonitoring(
@@ -257,8 +250,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -299,8 +291,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         _ = try await coordinator.revokeSource(
@@ -338,8 +329,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -369,8 +359,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -406,8 +395,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         await scanner.reset()
@@ -436,8 +424,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: IncrementalScanner(ledger: ledger),
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         _ = try await coordinator.start(roots: setup.roots)
         let changed = setup.codexRoot.appending(path: "replayed.jsonl")
@@ -489,8 +476,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: IncrementalScanner(ledger: ledger),
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         _ = try await coordinator.start(roots: setup.roots)
         let changed = setup.codexRoot.appending(path: "wrapped-recovery.jsonl")
@@ -548,8 +534,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: scanner,
             watcher: watcher,
             clock: clock,
-            discovery: discovery,
-            calendar: calendar
+            discovery: discovery
         )
         _ = try await coordinator.start(roots: setup.roots)
         discovery.resetMetrics()
@@ -615,8 +600,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         let result = try await coordinator.start(roots: setup.roots)
@@ -641,8 +625,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         let result = try await coordinator.start(roots: setup.roots)
@@ -665,8 +648,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: RecordingScanner(),
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock(),
-            discovery: ProviderFailingDiscovery(failingRoot: setup.claudeRoot),
-            calendar: calendar
+            discovery: ProviderFailingDiscovery(failingRoot: setup.claudeRoot)
         )
 
         let result = try await coordinator.start(roots: setup.roots)
@@ -684,8 +666,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: RecordingScanner(),
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         let results = await coordinator.results()
         let completion = Task { () -> IngestionBatchResult? in
@@ -720,8 +701,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         let stream = await coordinator.results()
         let received = Task { () -> IngestionBatchResult? in
@@ -753,8 +733,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         let initial = try await coordinator.start(roots: setup.roots)
         try Data().write(to: firstFile)
@@ -795,8 +774,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         let stream = await coordinator.results()
         let initial = try await coordinator.start(roots: setup.roots)
@@ -829,8 +807,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         try Data().write(to: changed)
@@ -862,8 +839,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         let stream = await coordinator.results()
         let received = Task { () -> IngestionBatchResult? in
@@ -914,8 +890,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
         let stream = await coordinator.results()
         let received = Task { () -> [IngestionBatchResult] in
@@ -982,8 +957,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         _ = try await coordinator.start(roots: setup.roots)
         let changed = setup.claudeRoot.appending(path: "manual.jsonl")
@@ -1026,8 +1000,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: scanner,
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock(),
-            discovery: discovery,
-            calendar: calendar
+            discovery: discovery
         )
 
         let result = try await coordinator.start(roots: setup.roots)
@@ -1064,8 +1037,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: scanner,
             watcher: watcher,
             clock: clock,
-            discovery: discovery,
-            calendar: calendar
+            discovery: discovery
         )
         let initial = try await coordinator.start(roots: setup.roots)
         discovery.configure(
@@ -1183,7 +1155,6 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock,
             discovery: discovery,
-            calendar: calendar,
             drainEntryHook: { await drainEntry.wait() }
         )
         let stream = await coordinator.results()
@@ -1302,8 +1273,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: scanner,
             watcher: watcher,
             clock: clock,
-            discovery: discovery,
-            calendar: calendar
+            discovery: discovery
         )
         _ = try await coordinator.start(roots: setup.roots)
         discovery.configure(
@@ -1412,8 +1382,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             scanner: scanner,
             watcher: watcher,
             clock: clock,
-            discovery: discovery,
-            calendar: calendar
+            discovery: discovery
         )
         let stream = await coordinator.results()
         let recorder = IngestionResultRecorder()
@@ -1554,7 +1523,6 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock,
             discovery: discovery,
-            calendar: calendar,
             drainEntryHook: nil,
             eventTimerCompletionHook: { timerCompletions.record() }
         )
@@ -1715,8 +1683,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: clock,
-            calendar: calendar
+            clock: clock
         )
 
         let startTask = Task { try await coordinator.start(roots: setup.roots) }
@@ -1776,8 +1743,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
 
         _ = try await coordinator.start(roots: setup.roots)
@@ -1821,8 +1787,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let coordinator = IngestionCoordinator(
             scanner: scanner,
             watcher: watcher,
-            clock: ManualIngestionClock(),
-            calendar: calendar
+            clock: ManualIngestionClock()
         )
         do {
             _ = try await coordinator.start(roots: roots)
@@ -2081,7 +2046,7 @@ private actor RecordingScanner: IngestionScanning {
         self.failingProviders = failingProviders
     }
 
-    func scan(file: URL, provider: Provider, calendar: Calendar) async throws -> ScanOutcome {
+    func scan(file: URL, provider: Provider) async throws -> ScanOutcome {
         activeScans += 1
         maximumConcurrentScans = max(maximumConcurrentScans, activeScans)
         scannedURLs.append(file)
@@ -2109,8 +2074,7 @@ private actor RecordingScanner: IngestionScanning {
 
     func backfillActivityHistory(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         activityHistoryURLs.append(file)
         return outcomes[provider] ?? ScanOutcome(
@@ -2123,8 +2087,7 @@ private actor RecordingScanner: IngestionScanning {
 
     func backfillAgentActivity(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
         agentActivityURLs.append(file)
         return outcomes[provider] ?? ScanOutcome(
@@ -2191,7 +2154,7 @@ private actor ChunkCountingScanner: IngestionScanning {
     private var activeScans = 0
     private var maximumActiveScans = 0
 
-    func scan(file: URL, provider: Provider, calendar: Calendar) async throws -> ScanOutcome {
+    func scan(file: URL, provider: Provider) async throws -> ScanOutcome {
         activeScans += 1
         maximumActiveScans = max(maximumActiveScans, activeScans)
         scansByProvider[provider, default: 0] += 1
@@ -2207,18 +2170,16 @@ private actor ChunkCountingScanner: IngestionScanning {
 
     func backfillActivityHistory(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
-        try await scan(file: file, provider: provider, calendar: calendar)
+        try await scan(file: file, provider: provider)
     }
 
     func backfillAgentActivity(
         file: URL,
-        provider: Provider,
-        calendar: Calendar
+        provider: Provider
     ) async throws -> ScanOutcome {
-        try await scan(file: file, provider: provider, calendar: calendar)
+        try await scan(file: file, provider: provider)
     }
 
     func reset() {

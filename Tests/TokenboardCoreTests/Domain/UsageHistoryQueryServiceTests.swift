@@ -421,8 +421,7 @@ private actor HistoryQueryTestLedger: LedgerStore {
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         skipped: [SkippedRecord],
-        checkpoint: SourceCheckpoint,
-        calendar: Calendar
+        checkpoint: SourceCheckpoint
     ) throws {
         throw HistoryQueryTestLedgerError.unsupported
     }
@@ -432,7 +431,7 @@ private actor HistoryQueryTestLedger: LedgerStore {
     }
 
     func commitAgentActivityBackfill(
-        _ rows: [AgentActivityRow],
+        _ rows: [AgentActivityBucketRow],
         fingerprint: String,
         expectedOffset: Int64
     ) throws {
@@ -440,8 +439,7 @@ private actor HistoryQueryTestLedger: LedgerStore {
     }
 
     func backfillActivitySlices(
-        _ observations: [ActivityObservation],
-        calendar: Calendar
+        _ observations: [ActivityObservation]
     ) throws {
         throw HistoryQueryTestLedgerError.unsupported
     }

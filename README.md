@@ -219,6 +219,6 @@ Found a bug or have a focused proposal? [Open an issue](https://github.com/Typiq
 - Totals depend on supported Claude Code and Codex local JSONL formats.
 - Logs deleted before the first successful import cannot be recovered.
 - Unknown formats are skipped and reported; unknown models remain counted but unpriced.
-- Calendar buckets use the Mac's local timezone at ingestion and are not rewritten after a timezone change.
+- Usage is stored in UTC quarter hours, so days and hours always follow the zone the Mac is in now, including after travel. Older history that only has a daily record keeps its original day, placed at local noon of the zone it was recorded in.
 - Refresh remains available for an immediate full rescan if a filesystem event is missed.
 - Tokenboard is currently ad-hoc signed and not Apple-notarized.

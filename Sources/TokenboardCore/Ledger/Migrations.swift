@@ -243,5 +243,60 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7]
+    /// Shipped by the web start page development build. Kept byte-for-byte so ledgers that ran it still open.
+    public static let v8 = Migration(
+        version: 8, name: "store opt-in web detail summaries", sql: """
+        CREATE TABLE web_detail_checkpoints(
+          fingerprint TEXT PRIMARY KEY,
+          state_json TEXT NOT NULL
+        );
+        CREATE TABLE web_usage(
+          hour_start INTEGER NOT NULL,
+          provider TEXT NOT NULL,
+          project_id TEXT NOT NULL,
+          project_label TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          observed_model_id TEXT NOT NULL,
+          metric TEXT NOT NULL,
+          quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity >= 0),
+          first_observed REAL NOT NULL,
+          last_observed REAL NOT NULL,
+          PRIMARY KEY(hour_start, provider, project_id, session_id, observed_model_id, metric)
+        );
+        CREATE INDEX web_usage_project_idx ON web_usage(project_id, hour_start);
+        CREATE INDEX web_usage_session_idx ON web_usage(session_id, hour_start);
+        """
+    )
+
+    /// Usage and agent activity keyed by UTC-aligned quarter hours instead of the local day of the zone they were
+    /// scanned in, so days and hours can be cut in whatever zone the user is in when viewing. Every current UTC
+    /// offset is a multiple of 15 minutes, so any local day or hour is an exact union of buckets. The day-keyed
+    /// tables stay for rollback; `SQLiteLedger` copies them into buckets once, after this migration.
+    public static let v9 = Migration(
+        version: 9,
+        name: "store usage in utc quarter-hour buckets",
+        sql: """
+        CREATE TABLE usage_buckets(
+          bucket_start INTEGER NOT NULL
+            CHECK(typeof(bucket_start) = 'integer' AND bucket_start % 900 = 0),
+          provider TEXT NOT NULL,
+          observed_model_id TEXT NOT NULL,
+          metric TEXT NOT NULL,
+          aggregation TEXT NOT NULL,
+          quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity >= 0),
+          PRIMARY KEY(bucket_start, provider, observed_model_id, metric)
+        ) WITHOUT ROWID;
+        CREATE TABLE agent_activity_buckets(
+          bucket_start INTEGER NOT NULL
+            CHECK(typeof(bucket_start) = 'integer' AND bucket_start % 900 = 0),
+          provider TEXT NOT NULL,
+          observed_model_id TEXT NOT NULL,
+          counter TEXT NOT NULL,
+          quantity INTEGER NOT NULL CHECK(typeof(quantity) = 'integer' AND quantity >= 0),
+          PRIMARY KEY(bucket_start, provider, observed_model_id, counter)
+        ) WITHOUT ROWID;
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9]
 }
