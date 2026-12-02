@@ -684,7 +684,8 @@ public actor IncrementalScanner {
                     identifyingResponses: isRecorded
                 )
                 if let usage = contribution.usage, let project = checkpoint.project {
-                    attributed.append((usage, project, line.startOffset, isRecorded ? contribution.responseID : nil))
+                    let id: BilledResponseID? = isRecorded ? contribution.responseID : nil
+                    attributed.append((usage: usage, project: project, lineOffset: line.startOffset, id: id))
                 }
                 checkpoint.offset = line.endOffset
                 checkpoint.lineHash = try await hash(line.data)

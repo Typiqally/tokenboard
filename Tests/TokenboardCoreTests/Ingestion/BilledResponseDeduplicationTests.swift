@@ -62,6 +62,80 @@ final class BilledResponseDeduplicationTests: XCTestCase {
         XCTAssertEqual(pruned, 2)
     }
 
+    /// A source whose history never corrects stops holding responses back once v13 is older than the retention.
+    func testUncorrectedHistoryBlocksPruningForOneRetentionPeriodAtMost() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_785_920_400)) // 2026-08-05T09:00:00Z
+        let setup = try await makeSetup(clock: clock)
+        defer { try? FileManager.default.removeItem(at: setup.directory) }
+        try ForkedSessions.write(ForkedSessions.original("session-a"), to: setup.file("session-a"))
+        _ = try await setup.scanner.scan(file: setup.file("session-a"), provider: .claudeCode)
+        try ForkedSessions.execute(
+            """
+            UPDATE source_checkpoints SET billed_responses_recorded_from_offset = 1;
+            UPDATE schema_migrations SET applied_at = '2026-08-05T09:00:00Z' WHERE version = 13;
+            """,
+            in: setup.directory
+        )
+        clock.date = clock.date.addingTimeInterval(BilledResponseRetention.interval + 86_400)
+
+        let pruned = try await setup.ledger.pruneExpiredBilledResponses()
+
+        XCTAssertEqual(pruned, 2)
+    }
+
+    /// The scanner decides from the owners it read; a response recorded since by another source refuses the
+    /// whole batch, so nothing is counted twice and the batch is retried with fresh owners.
+    func testACommitClaimingAResponseAnotherSourceRecordedMeanwhileChangesNothing() async throws {
+        let setup = try await makeSetup()
+        defer { try? FileManager.default.removeItem(at: setup.directory) }
+        let id = try XCTUnwrap(BilledResponseID(bytes: Data(repeating: 7, count: 16)))
+        let usage = try NormalizedUsage(
+            provider: .claudeCode,
+            observedModelID: "claude-opus-test",
+            timestamp: Date(timeIntervalSince1970: 1_785_924_000),
+            metrics: [.output: 10],
+            stableSourceID: "s",
+            stableUsageID: nil
+        )
+        func commit(_ session: String) async throws {
+            let fingerprint = try await setup.ledger.sourceFingerprint(provider: .claudeCode, stableID: session)
+            let source = try XCTUnwrap(BilledResponseSource(fingerprint: fingerprint))
+            let checkpoint = SourceCheckpoint(
+                fingerprint: fingerprint,
+                provider: .claudeCode,
+                parserVersion: ClaudeCodeAdapter.parserVersion,
+                byteOffset: 10,
+                fileSize: 10,
+                modificationTime: nil,
+                lastUsageIdentityHash: nil,
+                cumulativeMetrics: [:]
+            )
+            try await setup.ledger.commit(
+                [usage],
+                agentActivity: [],
+                billedResponses: [BilledResponseClaim(
+                    id: id,
+                    owner: BilledResponseOwner(source: source, lineOffset: 0),
+                    respondedAt: usage.timestamp
+                )],
+                skipped: [],
+                checkpoint: checkpoint
+            )
+        }
+        try await commit("session-a")
+
+        do {
+            try await commit("session-b")
+            XCTFail("a second claim must be refused")
+        } catch LedgerError.staleBilledResponseClaim {}
+
+        let totals = try await ForkedSessions.totals(setup.ledger)
+        XCTAssertEqual(totals.usage, [.output: 10])
+        let second = try await setup.ledger.sourceFingerprint(provider: .claudeCode, stableID: "session-b")
+        let checkpoint = try await setup.ledger.checkpoint(for: second)
+        XCTAssertNil(checkpoint)
+    }
+
     // MARK: - Harness
 
     private struct Setup {

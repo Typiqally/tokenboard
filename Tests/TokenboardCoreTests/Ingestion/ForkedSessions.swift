@@ -53,15 +53,18 @@ enum ForkedSessions {
         activity: [AgentActivityCounter: Int64],
         project: Int64
     ) {
-        let usage: [UsageMetric: Int64] = try await ledger.usageRows(in: nil, calendar: utc)
-            .reduce(into: [:]) { result, row in result[row.metric, default: 0] += row.quantity }
-            .filter { $0.value != 0 }
-        let activity: [AgentActivityCounter: Int64] = try await ledger.agentActivityRows(in: nil, calendar: utc)
-            .reduce(into: [:]) { result, row in
-                result[row.counter] = row.counter == .contextPeak
-                    ? max(result[row.counter] ?? 0, row.quantity)
-                    : result[row.counter, default: 0] + row.quantity
+        var usage: [UsageMetric: Int64] = [:]
+        for row in try await ledger.usageRows(in: nil, calendar: utc) where row.quantity != 0 {
+            usage[row.metric, default: 0] += row.quantity
+        }
+        var activity: [AgentActivityCounter: Int64] = [:]
+        for row in try await ledger.agentActivityRows(in: nil, calendar: utc) {
+            if row.counter == .contextPeak {
+                activity[row.counter] = max(activity[row.counter] ?? 0, row.quantity)
+            } else {
+                activity[row.counter, default: 0] += row.quantity
             }
+        }
         let project = try await ledger.projectUsage(in: day, tokenScope: .all).buckets
             .reduce(Int64(0)) { $0 + $1.scopedTokens }
         return (usage, activity, project)

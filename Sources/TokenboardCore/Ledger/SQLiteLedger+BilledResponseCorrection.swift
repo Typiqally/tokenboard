@@ -333,6 +333,15 @@ private struct LegacyPlacement {
         )
         guard !days.isEmpty else { return [quarter] }
         let hours = try ledger.legacyHours(key.provider, key.model, key.metric, covering: timestamp, using: connection)
+        if hours.isEmpty {
+            // No hour row covers it: it was imported after v9 when the day's hourly rows hold all its usage, and
+            // may sit in a day-only residual at noon otherwise.
+            for day in days {
+                let residual = try ledger.legacyDayResidual(day, key.provider, key.model, key.metric, using: connection)
+                if residual != 0 { return nil }
+            }
+            return [quarter]
+        }
         guard hours.count == 1, let hour = hours.first else { return nil }
         let legacy = (hour.start / UsageBucket.seconds) * UsageBucket.seconds
         guard legacy != quarter else { return [quarter] }
@@ -423,6 +432,34 @@ private extension SQLiteLedger {
             guard LocalDay(date: timestamp, calendar: calendar).value == day else { continue }
             rows.append(LegacyDay(day: day, zone: zone, quantity: sqlite3_column_int64(statement, 2)))
         }
+    }
+
+    /// The part of a legacy day row its hour rows do not hold, which v9 placed at that day's noon.
+    func legacyDayResidual(
+        _ day: LegacyDay,
+        _ provider: Provider,
+        _ model: String,
+        _ metric: UsageMetric,
+        using connection: SQLiteConnection
+    ) throws -> Int64 {
+        let statement = try prepare(
+            """
+            SELECT ? - COALESCE(SUM(quantity), 0) FROM hourly_usage
+            WHERE local_day = ? AND time_zone = ? AND provider = ? AND observed_model_id = ? AND metric = ?;
+            """,
+            using: connection
+        )
+        defer { sqlite3_finalize(statement) }
+        try bind(day.quantity, to: statement, at: 1, using: connection)
+        try bind(day.day, to: statement, at: 2, using: connection)
+        try bind(day.zone, to: statement, at: 3, using: connection)
+        try bind(provider.rawValue, to: statement, at: 4, using: connection)
+        try bind(model, to: statement, at: 5, using: connection)
+        try bind(metric.rawValue, to: statement, at: 6, using: connection)
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw failure(sqlite3_errcode(connection.handle), using: connection)
+        }
+        return sqlite3_column_int64(statement, 0)
     }
 
     /// Legacy hour rows of one series whose hour contains `timestamp`, one per distinct hour start.

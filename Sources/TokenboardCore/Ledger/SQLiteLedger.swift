@@ -255,7 +255,7 @@ public actor SQLiteLedger: LedgerStore {
             throw error
         }
         if !claims.isEmpty {
-            try pruneBilledResponsesIfDue()
+            pruneBilledResponsesIfDue()
         }
     }
 
