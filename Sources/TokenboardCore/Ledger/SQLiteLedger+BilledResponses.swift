@@ -9,9 +9,11 @@ extension SQLiteLedger {
 
     // MARK: - Recording
 
+    /// The defaulted `LedgerStore` reads and writes here are `async`, so a call on the concrete ledger never
+    /// resolves to the protocol's default.
     public func billedResponseOwners(
         _ ids: Set<BilledResponseID>
-    ) throws -> [BilledResponseID: BilledResponseOwner] {
+    ) async throws -> [BilledResponseID: BilledResponseOwner] {
         guard !ids.isEmpty else { return [:] }
         let connection = try requiredConnection()
         let statement = try prepare(
@@ -104,7 +106,7 @@ extension SQLiteLedger {
 
     /// The end of the prefix a source imported before billed responses were recorded, `0` once it is corrected,
     /// or `nil` when the source has no checkpoint.
-    public func billedResponsesRecordedFrom(for fingerprint: String) throws -> Int64? {
+    public func billedResponsesRecordedFrom(for fingerprint: String) async throws -> Int64? {
         let connection = try requiredConnection()
         let statement = try prepare(
             "SELECT billed_responses_recorded_from_offset FROM source_checkpoints WHERE fingerprint = ?;",

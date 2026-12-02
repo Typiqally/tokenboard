@@ -839,6 +839,26 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(counts, [1, 1, 0])
     }
 
+    func testDuplicateCorrectionRunsAfterImportUntilACompletePassReleasesWhatIsLeft() async throws {
+        let setup = try makeSetup(approved: true, pendingBilledResponseCorrection: [.claudeCode: 3])
+        defer { setup.cleanup() }
+
+        await setup.model.start()
+
+        var corrections = await setup.coordinator.billedResponseCorrectionCount()
+        let released = await setup.ledger.releasedBilledResponseCorrectionProviders()
+        let backfills = await setup.coordinator.agentActivityBackfillCount()
+        XCTAssertEqual(corrections, 1)
+        XCTAssertEqual(Set(released), Set(Provider.allCases))
+        XCTAssertEqual(backfills, 0)
+        XCTAssertFalse(setup.model.state.isImporting)
+
+        await setup.model.refresh()
+
+        corrections = await setup.coordinator.billedResponseCorrectionCount()
+        XCTAssertEqual(corrections, 1, "a released provider is not corrected again")
+    }
+
     func testBackfillPassThatStoppedEarlyKeepsHistoryPendingForTheNextImport() async throws {
         let setup = try makeSetup(approved: true, pendingAgentActivity: [.claudeCode: 1])
         defer { setup.cleanup() }
@@ -1288,6 +1308,7 @@ final class AppModelLifecycleTests: XCTestCase {
         skippedCountGate: AsyncTestGate? = nil,
         catalogCommitBeforeFailure: Bool = false,
         pendingAgentActivity: [Provider: Int] = [:],
+        pendingBilledResponseCorrection: [Provider: Int] = [:],
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_775_000_000) }
     ) throws -> LifecycleSetup {
         let suite = "AppModelLifecycleTests.\(UUID().uuidString)"
@@ -1311,7 +1332,8 @@ final class AppModelLifecycleTests: XCTestCase {
             durableSkipped: durableSkipped,
             skippedCountGateCall: skippedCountGateCall,
             skippedCountGate: skippedCountGate,
-            pendingAgentActivity: pendingAgentActivity
+            pendingAgentActivity: pendingAgentActivity,
+            pendingBilledResponseCorrection: pendingBilledResponseCorrection
         )
         let inbox = LifecycleInbox(
             failure: failure == .inbox,
@@ -1497,6 +1519,8 @@ private actor LifecycleLedger: AppLedgerRuntime {
     private var skippedCountCalls = 0
     private var pendingAgentActivity: [Provider: Int]
     private var releasedAgentActivityProviders: [Provider] = []
+    private var pendingBilledResponseCorrection: [Provider: Int]
+    private var releasedBilledResponseProviders: [Provider] = []
 
     init(
         failure: StartupFailurePoint?,
@@ -1507,7 +1531,8 @@ private actor LifecycleLedger: AppLedgerRuntime {
         durableSkipped: [Provider: Int],
         skippedCountGateCall: Int?,
         skippedCountGate: AsyncTestGate?,
-        pendingAgentActivity: [Provider: Int] = [:]
+        pendingAgentActivity: [Provider: Int] = [:],
+        pendingBilledResponseCorrection: [Provider: Int] = [:]
     ) {
         self.failure = failure
         self.failureIsOneShot = failureIsOneShot
@@ -1518,6 +1543,7 @@ private actor LifecycleLedger: AppLedgerRuntime {
         self.skippedCountGate = skippedCountGate
         self.appliedCatalog = appliedCatalog
         self.pendingAgentActivity = pendingAgentActivity
+        self.pendingBilledResponseCorrection = pendingBilledResponseCorrection
     }
 
     func agentActivityBackfillPendingCountsByProvider() async -> [Provider: Int] { pendingAgentActivity }
@@ -1527,6 +1553,13 @@ private actor LifecycleLedger: AppLedgerRuntime {
         return released
     }
     func releasedProviders() -> [Provider] { releasedAgentActivityProviders }
+    func billedResponseCorrectionPendingCountsByProvider() async -> [Provider: Int] { pendingBilledResponseCorrection }
+    func releaseUncorrectedBilledResponses(provider: Provider) async -> Int {
+        let released = pendingBilledResponseCorrection.removeValue(forKey: provider) ?? 0
+        releasedBilledResponseProviders.append(provider)
+        return released
+    }
+    func releasedBilledResponseCorrectionProviders() -> [Provider] { releasedBilledResponseProviders }
 
     func migrate() async throws {
         migrations += 1
@@ -1620,6 +1653,7 @@ private actor LifecycleCoordinator: AppIngestionCoordinating {
     private var refreshes = 0
     private var stops = 0
     private var agentActivityBackfills = 0
+    private var billedResponseCorrections = 0
     private var stopsAgentActivityBackfillEarly = false
     private(set) var currentRunID: UInt64 = 0
     private var currentSequence: UInt64 = 0
@@ -1712,6 +1746,11 @@ private actor LifecycleCoordinator: AppIngestionCoordinating {
         )
     }
     func agentActivityBackfillCount() -> Int { agentActivityBackfills }
+    func correctBilledResponses() -> IngestionBatchResult {
+        billedResponseCorrections += 1
+        return successResult(scope: .billedResponseCorrection)
+    }
+    func billedResponseCorrectionCount() -> Int { billedResponseCorrections }
     func stopAgentActivityBackfillsEarly() { stopsAgentActivityBackfillEarly = true }
     func replaceSource(
         _ provider: Provider,

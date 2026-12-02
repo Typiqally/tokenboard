@@ -178,10 +178,22 @@ public actor SQLiteLedger: LedgerStore {
         skipped: [SkippedRecord],
         checkpoint: SourceCheckpoint
     ) throws {
-        try commit(usage, agentActivity: agentActivity, billedResponses: [], skipped: skipped, checkpoint: checkpoint)
+        try commitBatch(usage, agentActivity: agentActivity, billedResponses: [], skipped: skipped, checkpoint: checkpoint)
     }
 
+    /// `async` like the protocol requirement, so a call on the concrete ledger never resolves to the protocol's
+    /// default for stores that do not record billed responses.
     public func commit(
+        _ usage: [NormalizedUsage],
+        agentActivity: [AgentActivityObservation],
+        billedResponses claims: [BilledResponseClaim],
+        skipped: [SkippedRecord],
+        checkpoint: SourceCheckpoint
+    ) async throws {
+        try commitBatch(usage, agentActivity: agentActivity, billedResponses: claims, skipped: skipped, checkpoint: checkpoint)
+    }
+
+    private func commitBatch(
         _ usage: [NormalizedUsage],
         agentActivity: [AgentActivityObservation],
         billedResponses claims: [BilledResponseClaim],

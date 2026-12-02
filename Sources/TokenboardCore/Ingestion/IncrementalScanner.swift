@@ -307,6 +307,128 @@ public actor IncrementalScanner {
         return (usage, agentActivity, claims)
     }
 
+    /// Corrects the part of a source imported before billed responses were recorded, once: responses another
+    /// source already counted, or this source counted on an earlier line, were counted again by that import and
+    /// are subtracted; the responses it counted first are recorded so later copies count nothing.
+    ///
+    /// The prefix is re-read from its first byte with a fresh adapter and deduplicator, which reproduces the old
+    /// import exactly, and the correction is committed in one compare-and-swap on the source's marker, so a crash,
+    /// cancellation or repeat never subtracts twice. It waits for the agent-activity backfill, whose counters
+    /// would otherwise not be there to subtract yet, and leaves a source whose bytes changed for attention.
+    public func correctBilledResponses(
+        file: URL,
+        provider: Provider
+    ) async throws -> ScanOutcome {
+        let nothing = ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+        guard recordsBilledResponses else { return nothing }
+        let source: RetainedSourceFile
+        do {
+            source = try RetainedSourceFile(url: file)
+        } catch RetainedSourceFileError.unsafeSource {
+            return attention(.unsafeSource, offset: 0)
+        }
+        try sourceOperation(.didOpenSource)
+        try Task.checkCancellation()
+        let stableSourceID: String
+        do {
+            stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
+        } catch SourceProbeError.missingStableIdentity {
+            return attention(.missingStableIdentity, offset: 0)
+        }
+
+        let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
+        guard let prefixEnd = try await ledger.billedResponsesRecordedFrom(for: fingerprint), prefixEnd > 0,
+              let checkpoint = try await ledger.checkpoint(for: fingerprint),
+              try await ledger.agentActivityBackfillPrefix(for: fingerprint)?.isCounted == true,
+              let responseSource = BilledResponseSource(fingerprint: fingerprint) else {
+            return nothing
+        }
+        if let reason = try await preflightAttention(for: checkpoint, in: source, size: source.size) {
+            return attention(reason, offset: prefixEnd)
+        }
+        guard prefixEnd <= checkpoint.byteOffset else {
+            return attention(.replaced, offset: prefixEnd)
+        }
+
+        let scanNow = now()
+        var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, state: [:])
+        var deduplicator = UsageDeduplicator()
+        var contributions: [(lineOffset: Int64, contribution: LineContribution)] = []
+        var offset: Int64 = 0
+        while offset < prefixEnd {
+            try Task.checkCancellation()
+            let result = try reader.batch(from: source, startingAt: offset, maxLines: Self.maximumBatchLines)
+            for line in result.lines where offset < prefixEnd {
+                try Task.checkCancellation()
+                guard line.endOffset <= prefixEnd else { return attention(.replaced, offset: offset) }
+                let adapterResult: AdapterResult = line.data.isEmpty
+                    ? .ignored
+                    : adapter.consume(line: line.data, now: scanNow)
+                let contribution = try await contribution(
+                    of: adapterResult,
+                    deduplicator: &deduplicator,
+                    sourceFingerprint: fingerprint,
+                    identifyingResponses: true
+                )
+                if !contribution.isEmpty {
+                    contributions.append((line.startOffset, contribution))
+                }
+                offset = line.endOffset
+            }
+            guard offset < prefixEnd else { break }
+            if result.oversizedRecordOffset != nil {
+                return attention(.oversizedRecord, offset: offset)
+            }
+            if result.lines.isEmpty || result.reachedEndOfFile {
+                return attention(.replaced, offset: offset)
+            }
+        }
+
+        // The old import counted every admitted usage record and all activity; keep what counts once.
+        let owners = try await ledger.billedResponseOwners(Set(contributions.compactMap(\.contribution.responseID)))
+        var filter = BilledResponseFilter(source: responseSource, followsCopy: false, owners: owners)
+        var correction = BilledResponseCorrection()
+        for (lineOffset, contribution) in contributions {
+            var extraUsage = false
+            var extraActivity = false
+            if let id = contribution.responseID {
+                switch filter.classify(id, lineOffset: lineOffset, usageAdmitted: contribution.usage != nil) {
+                case .first:
+                    if let admitted = contribution.usage {
+                        correction.claims.append(BilledResponseClaim(
+                            id: id,
+                            owner: BilledResponseOwner(source: responseSource, lineOffset: lineOffset),
+                            respondedAt: admitted.timestamp
+                        ))
+                    }
+                case .ownLine:
+                    break
+                case .ownRepeat:
+                    extraUsage = true
+                case .copy:
+                    extraUsage = true
+                    extraActivity = true
+                }
+            } else if !contribution.isResponse {
+                extraActivity = filter.followsCopy
+            }
+            if extraUsage, let usage = contribution.usage { correction.extraUsage.append(usage) }
+            if extraActivity, let observation = contribution.agentActivity {
+                correction.extraActivity.append(observation)
+            }
+        }
+        try await ledger.commitBilledResponseCorrection(
+            correction,
+            fingerprint: fingerprint,
+            expectedPrefixEnd: prefixEnd
+        )
+        return ScanOutcome(
+            committedUsageRecords: correction.extraUsage.count,
+            skippedRecords: 0,
+            finalOffset: prefixEnd
+        )
+    }
+
     public func backfillActivityHistory(
         file: URL,
         provider: Provider

@@ -21,6 +21,9 @@ protocol AppLedgerRuntime: Sendable {
     func agentActivityBackfillPendingCountsByProvider() async throws -> [Provider: Int]
     @discardableResult
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int
+    func billedResponseCorrectionPendingCountsByProvider() async throws -> [Provider: Int]
+    @discardableResult
+    func releaseUncorrectedBilledResponses(provider: Provider) async throws -> Int
     func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot
     func hasProjectDetail() async throws -> Bool
     func hasCountedAgentActivity() async throws -> Bool
@@ -39,6 +42,11 @@ extension AppLedgerRuntime {
 
     @discardableResult
     func releaseUncountedAgentActivity(provider: Provider) async throws -> Int { 0 }
+
+    func billedResponseCorrectionPendingCountsByProvider() async throws -> [Provider: Int] { [:] }
+
+    @discardableResult
+    func releaseUncorrectedBilledResponses(provider: Provider) async throws -> Int { 0 }
 
     func projectUsage(in interval: DateInterval, tokenScope: UsageTokenScope) async throws -> ProjectUsageSnapshot {
         ProjectUsageSnapshot(interval: interval, tokenScope: tokenScope, buckets: [], labels: [:])
@@ -135,6 +143,7 @@ protocol AppIngestionCoordinating: Sendable {
     func refreshAll() async -> IngestionBatchResult
     func backfillActivityHistory() async -> IngestionBatchResult
     func backfillAgentActivity() async -> IngestionBatchResult
+    func correctBilledResponses() async -> IngestionBatchResult
     func replaceSource(
         _ provider: Provider,
         with root: URL,
@@ -173,6 +182,11 @@ extension AppDatabaseRecovering {
 
 extension AppIngestionCoordinating {
     func setProjectDetailCollectionEnabled(_ enabled: Bool) async {}
+
+    /// Coordinators without billed-response history report a batch no run accepts.
+    func correctBilledResponses() async -> IngestionBatchResult {
+        IngestionBatchResult(runID: 0, sequence: 0, scope: .billedResponseCorrection, providers: [:])
+    }
 }
 
 extension SQLiteLedger: AppLedgerRuntime {}

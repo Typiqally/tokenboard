@@ -133,6 +133,7 @@ extension AppModel {
                 completesInventoryRequest: true
             )
             await backfillAgentActivityIfPending(generation: generation)
+            await correctBilledResponsesIfPending(generation: generation)
         } catch {
             guard readyGeneration == generation, accepts(generation) else { return }
             coordinatorStatus = .inactive
@@ -146,18 +147,44 @@ extension AppModel {
     /// still has uncounted belongs to logs that are gone or unreadable and is released, so later imports stop
     /// asking.
     func backfillAgentActivityIfPending(generation: UInt64) async {
+        await runHistoryPassIfPending(
+            generation: generation,
+            pending: { try await self.ledger.agentActivityBackfillPendingCountsByProvider() },
+            pass: { await self.coordinator.backfillAgentActivity() },
+            release: { try await self.ledger.releaseUncountedAgentActivity(provider: $0) }
+        )
+    }
+
+    /// Subtracts billed responses that history imported before they were recorded counted in more than one log,
+    /// the same way and right after the agent-activity backfill, which it waits for per source. Logs that are
+    /// gone cannot be corrected and are released after a complete pass.
+    func correctBilledResponsesIfPending(generation: UInt64) async {
+        await runHistoryPassIfPending(
+            generation: generation,
+            pending: { try await self.ledger.billedResponseCorrectionPendingCountsByProvider() },
+            pass: { await self.coordinator.correctBilledResponses() },
+            release: { try await self.ledger.releaseUncorrectedBilledResponses(provider: $0) }
+        )
+    }
+
+    private func runHistoryPassIfPending(
+        generation: UInt64,
+        pending: () async throws -> [Provider: Int],
+        pass: () async -> IngestionBatchResult,
+        release: (Provider) async throws -> Int
+    ) async {
         let grantedProviders = Set(activeRoots().keys)
         guard readyGeneration == generation,
               accepts(generation),
               case let .active(runID) = coordinatorStatus,
-              let pending = try? await ledger.agentActivityBackfillPendingCountsByProvider(),
-              pending.contains(where: { grantedProviders.contains($0.key) && $0.value > 0 }),
+              let pendingCounts = try? await pending(),
+              pendingCounts.contains(where: { grantedProviders.contains($0.key) && $0.value > 0 }),
               readyGeneration == generation,
               accepts(generation),
               coordinatorStatus == .active(runID: runID) else { return }
 
         beginCoordinatorInventoryRequest()
-        let result = await coordinator.backfillAgentActivity()
+        let result = await pass()
         guard readyGeneration == generation,
               accepts(generation),
               result.runID == runID else {
@@ -168,7 +195,7 @@ extension AppModel {
             switch outcome {
             case let .success(discoveredFiles, scannedFiles), let .attention(discoveredFiles, scannedFiles):
                 guard scannedFiles == discoveredFiles else { continue }
-                _ = try? await ledger.releaseUncountedAgentActivity(provider: provider)
+                _ = try? await release(provider)
             case .failure:
                 continue
             }

@@ -11,11 +11,20 @@ public protocol IngestionScanning: Sendable {
         file: URL,
         provider: Provider
     ) async throws -> ScanOutcome
+    func correctBilledResponses(
+        file: URL,
+        provider: Provider
+    ) async throws -> ScanOutcome
 }
 
 public extension IngestionScanning {
     /// Scanners without project detail have nothing to turn on or drain.
     func setProjectDetailCollectionEnabled(_ enabled: Bool) async {}
+
+    /// Scanners that do not record billed responses have no history to correct.
+    func correctBilledResponses(file: URL, provider: Provider) async throws -> ScanOutcome {
+        ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+    }
 }
 
 extension IncrementalScanner: IngestionScanning {}
@@ -50,6 +59,7 @@ public enum IngestionBatchScope: Equatable, Sendable {
     case incremental
     case activityBackfill
     case agentActivityBackfill
+    case billedResponseCorrection
 }
 
 public struct ProviderIngestionDiagnostics: Equatable, Sendable {
@@ -435,6 +445,12 @@ public actor IngestionCoordinator {
     /// Counts agent activity in history imported before activity counting existed, once per source.
     public func backfillAgentActivity() async -> IngestionBatchResult {
         await enqueueRootBatchAndWait(scope: .agentActivityBackfill)
+    }
+
+    /// Subtracts billed responses counted more than once in history imported before they were recorded, once
+    /// per source.
+    public func correctBilledResponses() async -> IngestionBatchResult {
+        await enqueueRootBatchAndWait(scope: .billedResponseCorrection)
     }
 
     private func enqueueRootBatchAndWait(scope: IngestionBatchScope) async -> IngestionBatchResult {
@@ -1009,6 +1025,11 @@ public actor IngestionCoordinator {
                     )
                 case .agentActivityBackfill:
                     try await scanner.backfillAgentActivity(
+                        file: file,
+                        provider: provider
+                    )
+                case .billedResponseCorrection:
+                    try await scanner.correctBilledResponses(
                         file: file,
                         provider: provider
                     )

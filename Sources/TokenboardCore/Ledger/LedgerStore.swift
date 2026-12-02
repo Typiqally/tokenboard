@@ -157,6 +157,13 @@ public protocol LedgerStore: Sendable {
     /// The end of the prefix a source imported before billed responses were recorded (`0` once corrected), or
     /// `nil` when the source has no checkpoint.
     func billedResponsesRecordedFrom(for fingerprint: String) async throws -> Int64?
+    /// Subtracts the copies a source's old import counted and marks it corrected, only while its prefix is still
+    /// `expectedPrefixEnd`. Either all of it happens or none of it does.
+    func commitBilledResponseCorrection(
+        _ correction: BilledResponseCorrection,
+        fingerprint: String,
+        expectedPrefixEnd: Int64
+    ) async throws
     /// Reads cut days and hours in `calendar`, the zone the user is viewing from, whatever zone the usage was
     /// recorded in. Every returned `LocalDay` is in that calendar's zone.
     func usageRows(in interval: DateInterval?, calendar: Calendar) async throws -> [DailyUsageRow]
@@ -211,6 +218,12 @@ public extension LedgerStore {
     }
 
     func billedResponsesRecordedFrom(for fingerprint: String) async throws -> Int64? { 0 }
+
+    func commitBilledResponseCorrection(
+        _ correction: BilledResponseCorrection,
+        fingerprint: String,
+        expectedPrefixEnd: Int64
+    ) async throws {}
 
     func commit(
         _ usage: [NormalizedUsage],
