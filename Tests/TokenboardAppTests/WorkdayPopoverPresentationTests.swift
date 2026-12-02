@@ -204,6 +204,38 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertNotEqual(rows[0].projectIndex, rows[1].projectIndex)
     }
 
+    func testOnlyTheTopProjectsGetRowsAndTheRestShareOneSoTheListStillAddsUp() throws {
+        var state = try Self.projectState()
+        guard case let .on(usage?) = state.projectDetail else { return XCTFail("expected project detail") }
+        var buckets = usage.buckets
+        var labels = usage.labels
+        for (index, tokens) in [Int64(300_000), 200_000, 100_000].enumerated() {
+            let id = "minor-\(index)"
+            labels[id] = "minor\(index)"
+            buckets.append(ProjectTokenBucket(
+                bucketStart: Int64(Self.date("2026-12-01T09:15:00Z").timeIntervalSince1970),
+                projectID: id,
+                attributionTokens: tokens,
+                scopedTokens: tokens
+            ))
+        }
+        state.projectDetail = .on(ProjectUsageSnapshot(
+            interval: usage.interval, tokenScope: usage.tokenScope, buckets: buckets, labels: labels
+        ))
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+
+        guard case let .rows(_, rows) = today.projects else {
+            return XCTFail("expected project rows, got \(today.projects)")
+        }
+        XCTAssertEqual(rows.map(\.name), ["alpha", "beta", "minor0", "2 other projects", "Unattributed"])
+        XCTAssertEqual(rows[3].id, WorkdayProjectRow.otherProjectsID)
+        XCTAssertNil(rows[3].projectIndex, "the folded row is neutral, not a project colour")
+        XCTAssertEqual(rows[3].tokenTitle, ValueFormatter.compactTokens(300_000))
+        XCTAssertEqual(rows.map(\.focusTitle), ["1h 20m", "1h", "0m", "0m", "20m"], "rows add up to the 2h 40m hero")
+    }
+
     func testAProjectKeepsItsColourOnADayWhereItRanksLower() throws {
         let state = try Self.projectState()
         let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(

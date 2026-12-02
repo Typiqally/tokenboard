@@ -165,12 +165,13 @@ struct WorkdayTimeline: Equatable, Sendable {
 /// One row of the Projects section. Rows are keyed by project id: two folders with the same name are two rows.
 struct WorkdayProjectRow: Equatable, Sendable, Identifiable {
     static let unattributedID = "unattributed"
+    static let otherProjectsID = "other-projects"
 
     let id: String
     let name: String
     let focusTitle: String
     let tokenTitle: String
-    /// Colour slot; `nil` for the neutral unattributed row.
+    /// Colour slot; `nil` for the neutral "other projects" and unattributed rows.
     let projectIndex: Int?
     let accessibilityTitle: String
 }
@@ -434,6 +435,9 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         )
     }
 
+    /// Projects listed by name; the rest of the day's projects share one row.
+    static let visibleProjectCount = 3
+
     private static func projectsSection(
         state: AppPublishedState,
         split: DayProjects?,
@@ -448,7 +452,11 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 ? "Collecting project detail…"
                 : "No project detail for this day.")
         }
-        var rows = split.split.projects.map { project in
+        // Only the projects that carried the day get their own row; the rest fold into one, so the list stays
+        // short and the rows still add up to the hero.
+        let shown = split.split.projects.prefix(visibleProjectCount)
+        let folded = split.split.projects.dropFirst(visibleProjectCount)
+        var rows = shown.map { project in
             row(
                 id: project.id,
                 name: project.label,
@@ -457,6 +465,19 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 scopeLabel: scopeLabel,
                 index: split.slots[project.id]
             )
+        }
+        if !folded.isEmpty {
+            rows.append(row(
+                id: WorkdayProjectRow.otherProjectsID,
+                name: folded.count == 1 ? "1 other project" : "\(folded.count) other projects",
+                focusMinutes: folded.reduce(0) { $0 + $1.focusMinutes },
+                tokens: folded.reduce(Int64(0)) { total, project in
+                    let (sum, overflow) = total.addingReportingOverflow(project.tokens)
+                    return overflow ? .max : sum
+                },
+                scopeLabel: scopeLabel,
+                index: nil
+            ))
         }
         let attributedTokens = split.split.projects.reduce(Int64(0)) { total, project in
             let (sum, overflow) = total.addingReportingOverflow(project.tokens)
