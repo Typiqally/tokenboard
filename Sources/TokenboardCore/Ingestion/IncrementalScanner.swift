@@ -23,6 +23,9 @@ public actor IncrementalScanner {
     private var projectDetailGeneration: UInt64 = 0
     private var projectDetailReplaysInFlight = 0
     private var projectDetailDrainWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Whether billed responses are recorded so a copy in another log counts once. Only tests turn it off, to
+    /// import the way releases before it did.
+    private let recordsBilledResponses: Bool
 
     public init(
         ledger: any LedgerStore,
@@ -31,11 +34,30 @@ public actor IncrementalScanner {
         now: @escaping @Sendable () -> Date = { Date() },
         projectDetail: (any ProjectDetailStore)? = nil
     ) {
+        self.init(
+            ledger: ledger,
+            reader: reader,
+            sourceProbe: sourceProbe,
+            now: now,
+            projectDetail: projectDetail,
+            recordsBilledResponses: true
+        )
+    }
+
+    init(
+        ledger: any LedgerStore,
+        reader: JSONLReader = JSONLReader(),
+        sourceProbe: SourceProbe = SourceProbe(),
+        now: @escaping @Sendable () -> Date = { Date() },
+        projectDetail: (any ProjectDetailStore)? = nil,
+        recordsBilledResponses: Bool
+    ) {
         self.ledger = ledger
         self.reader = reader
         self.sourceProbe = sourceProbe
         self.now = now
         self.projectDetail = projectDetail
+        self.recordsBilledResponses = recordsBilledResponses
         sourceOperation = { _ in }
     }
 
@@ -51,6 +73,7 @@ public actor IncrementalScanner {
         self.sourceOperation = sourceOperation
         now = { Date() }
         projectDetail = nil
+        recordsBilledResponses = true
     }
 
     /// Turns opt-in project detail on or off. Turning it off returns only after every replay in flight has
@@ -133,6 +156,11 @@ public actor IncrementalScanner {
             lastUsageIdentity: checkpoint.lastUsageIdentityHash,
             cumulativeMetrics: checkpoint.cumulativeMetrics
         )
+        guard let responseSource = BilledResponseSource(fingerprint: fingerprint) else {
+            throw LedgerValidationError.invalidCheckpointFingerprint
+        }
+        var followsCopiedResponse = checkpoint.adapterState[AdapterStateKey.followsCopiedResponse.rawValue]
+            == AdapterStateKey.flagValue
         var usageCount = 0
         var skippedCount = 0
         var reachedEndOfFile = false
@@ -157,10 +185,9 @@ public actor IncrementalScanner {
                 break
             }
 
-            var usageBatch: [NormalizedUsage] = []
-            var agentActivityBatch: [AgentActivityObservation] = []
+            var contributions: [(lineOffset: Int64, contribution: LineContribution)] = []
             var skippedBatch: [SkippedRecord] = []
-            usageBatch.reserveCapacity(result.lines.count)
+            contributions.reserveCapacity(result.lines.count)
             skippedBatch.reserveCapacity(result.lines.count)
 
             for line in result.lines {
@@ -172,13 +199,11 @@ public actor IncrementalScanner {
                 let contribution = try await contribution(
                     of: adapterResult,
                     deduplicator: &deduplicator,
-                    sourceFingerprint: fingerprint
+                    sourceFingerprint: fingerprint,
+                    identifyingResponses: recordsBilledResponses
                 )
-                if let usage = contribution.usage {
-                    usageBatch.append(usage)
-                }
-                if let observation = contribution.agentActivity {
-                    agentActivityBatch.append(observation)
+                if !contribution.isEmpty {
+                    contributions.append((line.startOffset, contribution))
                 }
                 switch adapterResult {
                 case let .skipped(diagnostic):
@@ -197,15 +222,25 @@ public actor IncrementalScanner {
                 checkpoint.lastCommittedLineHash = lineHash
             }
 
+            let counted = try await countedOnce(
+                contributions,
+                source: responseSource,
+                followsCopiedResponse: &followsCopiedResponse
+            )
+            let usageBatch = counted.usage
             checkpoint.lastUsageIdentityHash = deduplicator.lastUsageIdentity
             checkpoint.cumulativeMetrics = deduplicator.cumulativeMetrics
             checkpoint.parserVersion = adapter.parserVersion
             checkpoint.fileSize = metadata.size
             checkpoint.modificationTime = metadata.modificationTime
             checkpoint.adapterState = try await storageSafeAdapterState(adapter.checkpointState)
+            if followsCopiedResponse {
+                checkpoint.adapterState[AdapterStateKey.followsCopiedResponse.rawValue] = AdapterStateKey.flagValue
+            }
             try await ledger.commit(
                 usageBatch,
-                agentActivity: agentActivityBatch,
+                agentActivity: counted.agentActivity,
+                billedResponses: counted.claims,
                 skipped: skippedBatch,
                 checkpoint: checkpoint
             )
@@ -228,6 +263,48 @@ public actor IncrementalScanner {
             finalOffset: checkpoint.byteOffset,
             attention: nil
         )
+    }
+
+    /// What newly scanned lines add once responses already counted are known, and the responses they count
+    /// first. A line whose response this source already counted on that same line was committed before, so it
+    /// adds nothing again.
+    private func countedOnce(
+        _ contributions: [(lineOffset: Int64, contribution: LineContribution)],
+        source: BilledResponseSource,
+        followsCopiedResponse: inout Bool
+    ) async throws -> (usage: [NormalizedUsage], agentActivity: [AgentActivityObservation], claims: [BilledResponseClaim]) {
+        var usage: [NormalizedUsage] = []
+        var agentActivity: [AgentActivityObservation] = []
+        var claims: [BilledResponseClaim] = []
+        let owners = try await ledger.billedResponseOwners(Set(contributions.compactMap(\.contribution.responseID)))
+        var filter = BilledResponseFilter(source: source, followsCopy: followsCopiedResponse, owners: owners)
+        for (lineOffset, contribution) in contributions {
+            var countsUsage = true
+            var countsActivity = true
+            if let id = contribution.responseID {
+                switch filter.classify(id, lineOffset: lineOffset, usageAdmitted: contribution.usage != nil) {
+                case .first:
+                    if let admitted = contribution.usage {
+                        claims.append(BilledResponseClaim(
+                            id: id,
+                            owner: BilledResponseOwner(source: source, lineOffset: lineOffset),
+                            respondedAt: admitted.timestamp
+                        ))
+                    }
+                case .ownRepeat:
+                    countsUsage = false
+                case .ownLine, .copy:
+                    countsUsage = false
+                    countsActivity = false
+                }
+            } else if !contribution.isResponse {
+                countsActivity = !filter.followsCopy
+            }
+            if countsUsage, let admitted = contribution.usage { usage.append(admitted) }
+            if countsActivity, let observation = contribution.agentActivity { agentActivity.append(observation) }
+        }
+        followsCopiedResponse = filter.followsCopy
+        return (usage, agentActivity, claims)
     }
 
     public func backfillActivityHistory(
@@ -392,7 +469,8 @@ public actor IncrementalScanner {
                 let contribution = try await contribution(
                     of: adapterResult,
                     deduplicator: &deduplicator,
-                    sourceFingerprint: fingerprint
+                    sourceFingerprint: fingerprint,
+                    identifyingResponses: false
                 )
                 if let usage = contribution.usage, line.endOffset <= prefix.usageEnd {
                     try aggregator.add(usage)
@@ -456,28 +534,46 @@ public actor IncrementalScanner {
             cumulativeMetrics: checkpoint.cumulative
         )
         var projects = ProjectResolver(ledger: ledger)
+        // Lines imported before responses were recorded keep the old rule until their correction, which rebuilds
+        // this detail if it changes anything; later lines count the line that counted the response.
+        var recordedFrom = Int64.max
+        if recordsBilledResponses {
+            recordedFrom = try await ledger.billedResponsesRecordedFrom(for: fingerprint) ?? 0
+        }
+        guard let responseSource = BilledResponseSource(fingerprint: fingerprint) else { return }
         while checkpoint.offset < base.byteOffset {
             try Task.checkCancellation()
             guard isCurrent() else { return }
             let expectedOffset = checkpoint.offset
             let batch = try reader.batch(from: source, startingAt: expectedOffset, maxLines: Self.maximumBatchLines)
             var aggregator = ProjectUsageAggregator(sessionID: fingerprint)
+            var attributed: [(usage: NormalizedUsage, project: ProjectIdentity, lineOffset: Int64, id: BilledResponseID?)] = []
             for line in batch.lines where line.endOffset <= base.byteOffset {
                 try Task.checkCancellation()
                 if let project = try await projects.project(onLine: line.data, provider: provider) {
                     checkpoint.project = project
                 }
                 let parsed: AdapterResult = line.data.isEmpty ? .ignored : adapter.consume(line: line.data, now: scanNow)
+                let isRecorded = line.endOffset > recordedFrom
                 let contribution = try await contribution(
                     of: parsed,
                     deduplicator: &deduplicator,
-                    sourceFingerprint: fingerprint
+                    sourceFingerprint: fingerprint,
+                    identifyingResponses: isRecorded
                 )
                 if let usage = contribution.usage, let project = checkpoint.project {
-                    try aggregator.add(usage, project: project)
+                    attributed.append((usage, project, line.startOffset, isRecorded ? contribution.responseID : nil))
                 }
                 checkpoint.offset = line.endOffset
                 checkpoint.lineHash = try await hash(line.data)
+            }
+            let owners = try await ledger.billedResponseOwners(Set(attributed.compactMap(\.id)))
+            for entry in attributed {
+                if let id = entry.id, let owner = owners[id],
+                   owner != BilledResponseOwner(source: responseSource, lineOffset: entry.lineOffset) {
+                    continue
+                }
+                try aggregator.add(entry.usage, project: entry.project)
             }
             guard checkpoint.offset > expectedOffset else { return }
             checkpoint.usageHash = deduplicator.lastUsageIdentity
@@ -583,10 +679,12 @@ public actor IncrementalScanner {
     }
 
     /// What one adapter result adds to storage once repeated usage is dropped and identifiers are made safe.
+    /// `identifyingResponses` derives the billed-response identity, which costs one more salted hash.
     private func contribution(
         of result: AdapterResult,
         deduplicator: inout UsageDeduplicator,
-        sourceFingerprint: String
+        sourceFingerprint: String,
+        identifyingResponses: Bool
     ) async throws -> LineContribution {
         switch result {
         case let .usage(parsed):
@@ -596,7 +694,16 @@ public actor IncrementalScanner {
             } else {
                 usageIdentityHash = nil
             }
-            var contribution = LineContribution()
+            var contribution = LineContribution(isResponse: true)
+            if identifyingResponses, let responseID = parsed.billedResponseID {
+                let digest = try await ledger.recordIdentityHash(
+                    BilledResponseID.hashInput(provider: parsed.usage.provider, responseID: responseID)
+                )
+                guard let id = BilledResponseID(digest: digest) else {
+                    throw LedgerError.corruptData("record identity hash is invalid")
+                }
+                contribution.responseID = id
+            }
             if deduplicator.admit(identity: usageIdentityHash, cumulativeMetrics: parsed.cumulativeMetrics) {
                 contribution.usage = try await storageSafeUsage(
                     parsed.usage,
@@ -762,6 +869,11 @@ private struct FileMetadata {
 private struct LineContribution {
     var usage: NormalizedUsage?
     var agentActivity: AgentActivityObservation?
+    /// Whether the line carried billed usage, admitted or not, as opposed to activity alone.
+    var isResponse = false
+    var responseID: BilledResponseID?
+
+    var isEmpty: Bool { usage == nil && agentActivity == nil && responseID == nil }
 }
 
 /// Drops a usage record that repeats the previous one: Claude Code writes one line per content block with the

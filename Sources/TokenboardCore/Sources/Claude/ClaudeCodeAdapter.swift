@@ -138,13 +138,15 @@ public struct ClaudeCodeAdapter: StatefulLogAdapter {
         }
 
         do {
+            // `requestId` plus `message.id` is one billed response, as Claude Code's own usage tools count it.
+            let responseID = record.requestID.map { "\($0):\(messageID)" } ?? messageID
             let normalized = try NormalizedUsage(
                 provider: .claudeCode,
                 observedModelID: model,
                 timestamp: timestamp,
                 metrics: metrics,
                 stableSourceID: sessionID,
-                stableUsageID: record.requestID.map { "\($0):\(messageID)" } ?? messageID
+                stableUsageID: responseID
             )
             let isRealModel = model != Self.syntheticModel
             if isRealModel {
@@ -155,7 +157,13 @@ public struct ClaudeCodeAdapter: StatefulLogAdapter {
                 activity.tasks = 1
                 pendingTask = false
             }
-            return .usage(.init(usage: normalized, cumulativeMetrics: [:], diagnostics: [], activity: activity))
+            return .usage(.init(
+                usage: normalized,
+                cumulativeMetrics: [:],
+                diagnostics: [],
+                activity: activity,
+                billedResponseID: responseID
+            ))
         } catch {
             return .skipped(.init(kind: .malformedRecord, message: "Claude record has invalid counters"))
         }

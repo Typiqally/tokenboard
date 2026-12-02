@@ -26,17 +26,22 @@ public struct ParsedUsageRecord: Equatable, Sendable {
     /// Agent activity on the same line, attributed to this record's provider, model, and timestamp. It is
     /// counted even when the usage itself repeats the previous record.
     public let activity: AgentActivityDelta
+    /// The identifier the provider issued for this billed response, when it issues one that survives being copied
+    /// into another log file. Only such an identifier can tell a copy from a new response.
+    public let billedResponseID: String?
 
     public init(
         usage: NormalizedUsage,
         cumulativeMetrics: [UsageMetric: Int64],
         diagnostics: [AdapterDiagnostic],
-        activity: AgentActivityDelta = .zero
+        activity: AgentActivityDelta = .zero,
+        billedResponseID: String? = nil
     ) {
         self.usage = usage
         self.cumulativeMetrics = cumulativeMetrics
         self.diagnostics = diagnostics
         self.activity = activity
+        self.billedResponseID = billedResponseID
     }
 }
 
@@ -57,13 +62,16 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
     case pendingTask = "pending_task"
     /// A Codex session started by another agent or by Codex itself, whose prompts are not human tasks.
     case automatedSession = "automated_session"
+    /// The scanner's, not an adapter's: the last response was a copy counted by another source, so the activity
+    /// lines after it are copies too.
+    case followsCopiedResponse = "follows_copied_response"
 
     public static let flagValue = "true"
 
     public func accepts(_ value: String) -> Bool {
         switch self {
         case .currentModel: ModelIdentifierPolicy.isContentSafe(value)
-        case .pendingTask, .automatedSession: value == Self.flagValue
+        case .pendingTask, .automatedSession, .followsCopiedResponse: value == Self.flagValue
         }
     }
 }

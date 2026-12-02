@@ -56,7 +56,7 @@ private struct BenchmarkImportEnvironment {
         for index in 0..<claudeLogCount {
             let sessionID = "claude-benchmark-\(index)"
             let log = claudeRoot.appending(path: "\(index).jsonl")
-            let record = #"{"type":"assistant","timestamp":"2026-08-05T10:00:00.000Z","sessionId":"\#(sessionID)","requestId":"request-0","message":{"id":"message-0","model":"claude-benchmark","usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":1,"output_tokens":3}}}"#
+            let record = #"{"type":"assistant","timestamp":"2026-08-05T10:00:00.000Z","sessionId":"\#(sessionID)","requestId":"request-\#(index)","message":{"id":"message-\#(index)","model":"claude-benchmark","usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":1,"output_tokens":3}}}"#
             try Data("\(record)\n".utf8).write(to: log)
             claudeLogs.append(log)
         }

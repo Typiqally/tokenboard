@@ -142,6 +142,21 @@ public protocol LedgerStore: Sendable {
         expected: AgentActivityBackfillPrefix
     ) async throws
     func backfillActivitySlices(_ observations: [ActivityObservation]) async throws
+    /// `commit`, plus the billed responses counted for the first time on these lines. A response recorded by
+    /// another commit since the caller read its owner fails the whole commit with
+    /// `LedgerError.staleBilledResponseClaim`.
+    func commit(
+        _ usage: [NormalizedUsage],
+        agentActivity: [AgentActivityObservation],
+        billedResponses: [BilledResponseClaim],
+        skipped: [SkippedRecord],
+        checkpoint: SourceCheckpoint
+    ) async throws
+    /// Who counted each of these responses, for those already counted.
+    func billedResponseOwners(_ ids: Set<BilledResponseID>) async throws -> [BilledResponseID: BilledResponseOwner]
+    /// The end of the prefix a source imported before billed responses were recorded (`0` once corrected), or
+    /// `nil` when the source has no checkpoint.
+    func billedResponsesRecordedFrom(for fingerprint: String) async throws -> Int64?
     /// Reads cut days and hours in `calendar`, the zone the user is viewing from, whatever zone the usage was
     /// recorded in. Every returned `LocalDay` is in that calendar's zone.
     func usageRows(in interval: DateInterval?, calendar: Calendar) async throws -> [DailyUsageRow]
@@ -180,6 +195,23 @@ public protocol LedgerStore: Sendable {
 }
 
 public extension LedgerStore {
+    /// Stores that do not record billed responses count every line, as before.
+    func commit(
+        _ usage: [NormalizedUsage],
+        agentActivity: [AgentActivityObservation],
+        billedResponses: [BilledResponseClaim],
+        skipped: [SkippedRecord],
+        checkpoint: SourceCheckpoint
+    ) async throws {
+        try await commit(usage, agentActivity: agentActivity, skipped: skipped, checkpoint: checkpoint)
+    }
+
+    func billedResponseOwners(_ ids: Set<BilledResponseID>) async throws -> [BilledResponseID: BilledResponseOwner] {
+        [:]
+    }
+
+    func billedResponsesRecordedFrom(for fingerprint: String) async throws -> Int64? { 0 }
+
     func commit(
         _ usage: [NormalizedUsage],
         skipped: [SkippedRecord],

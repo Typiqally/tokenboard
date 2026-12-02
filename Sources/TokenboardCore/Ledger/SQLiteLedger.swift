@@ -11,6 +11,10 @@ public enum LedgerError: Error, Equatable {
     case randomSaltGenerationFailed(Int32)
     /// The source's uncounted agent-activity prefix changed after a backfill read it.
     case staleAgentActivityBackfill
+    /// Another commit recorded a billed response after the scanner read who had counted it.
+    case staleBilledResponseClaim
+    /// The source's uncorrected prefix changed after the duplicate correction read it.
+    case staleBilledResponseCorrection
 }
 
 public enum LedgerValidationError: Error, Equatable, Sendable {
@@ -24,6 +28,7 @@ public enum LedgerValidationError: Error, Equatable, Sendable {
     case invalidAdapterStateKey
     case invalidAdapterStateModelID
     case invalidAdapterStateValue
+    case invalidBilledResponseOwner
 }
 
 public enum PricingLedgerError: Error, Equatable, Sendable {
@@ -39,21 +44,37 @@ public actor SQLiteLedger: LedgerStore {
     private var isClosed = false
     /// Bounds All Time reads; see `UsageTimestampPolicy`.
     let now: @Sendable () -> Date
+    private let migrations: [Migration]
+    /// When expired billed responses were last pruned by this process; see `pruneBilledResponsesIfDue`.
+    var lastBilledResponsePrune: Date?
 
     public init(
         databaseURL: URL,
         backupDirectory: URL,
         now: @escaping @Sendable () -> Date = { Date() }
     ) throws {
+        try self.init(databaseURL: databaseURL, backupDirectory: backupDirectory, now: now, migrations: Migrations.all)
+    }
+
+    /// Opens a ledger that migrates only as far as `migrations`, so tests can build the schema an earlier release
+    /// left behind.
+    init(
+        databaseURL: URL,
+        backupDirectory: URL,
+        now: @escaping @Sendable () -> Date = { Date() },
+        migrations: [Migration]
+    ) throws {
         connection = try SQLiteConnection(url: databaseURL)
         self.backupDirectory = backupDirectory
         self.now = now
+        self.migrations = migrations
     }
 
     init(recoveryConnection: SQLiteConnection, backupDirectory: URL) {
         connection = recoveryConnection
         self.backupDirectory = backupDirectory
         now = { Date() }
+        migrations = Migrations.all
     }
 
     public func migrate() throws {
@@ -69,7 +90,7 @@ public actor SQLiteLedger: LedgerStore {
         try DatabaseMigrator(
             connection: connection,
             backupDirectory: backupDirectory,
-            migrations: Migrations.all
+            migrations: migrations
         ).migrate(createPreMigrationBackup: createPreMigrationBackup)
         try copyDayKeyedHistoryIntoBucketsOnce(using: connection)
         privacyHasher = try loadOrCreatePrivacyHasher(using: connection)
@@ -157,6 +178,16 @@ public actor SQLiteLedger: LedgerStore {
         skipped: [SkippedRecord],
         checkpoint: SourceCheckpoint
     ) throws {
+        try commit(usage, agentActivity: agentActivity, billedResponses: [], skipped: skipped, checkpoint: checkpoint)
+    }
+
+    public func commit(
+        _ usage: [NormalizedUsage],
+        agentActivity: [AgentActivityObservation],
+        billedResponses claims: [BilledResponseClaim],
+        skipped: [SkippedRecord],
+        checkpoint: SourceCheckpoint
+    ) throws {
         let connection = try requiredConnection()
         try validateStorageBoundary(
             usage: usage,
@@ -164,6 +195,10 @@ public actor SQLiteLedger: LedgerStore {
             skipped: skipped,
             checkpoint: checkpoint
         )
+        let source = BilledResponseSource(fingerprint: checkpoint.fingerprint)
+        for claim in claims where claim.owner.source != source {
+            throw LedgerValidationError.invalidBilledResponseOwner
+        }
         let usageBuckets = try Self.usageBuckets(usage)
         let activitySlices = Self.activitySlices(usage.compactMap { entry in
             entry.metrics.contains { metric, quantity in metric.aggregation == .additive && quantity > 0 }
@@ -183,6 +218,7 @@ public actor SQLiteLedger: LedgerStore {
 
         try connection.beginTransaction()
         do {
+            try insertBilledResponseClaims(claims, using: connection)
             for row in usageBuckets {
                 try upsertUsageBucket(row, using: connection)
             }
@@ -205,6 +241,9 @@ public actor SQLiteLedger: LedgerStore {
         } catch {
             try? connection.rollbackTransaction()
             throw error
+        }
+        if !claims.isEmpty {
+            try pruneBilledResponsesIfDue()
         }
     }
 
@@ -466,6 +505,7 @@ public actor SQLiteLedger: LedgerStore {
                 try bind(legacyFingerprint, to: statement, at: 2, using: connection)
                 try stepDone(statement, using: connection)
             }
+            try moveBilledResponses(from: legacyFingerprint, to: fingerprint, using: connection)
             try connection.commitTransaction()
             return true
         } catch {

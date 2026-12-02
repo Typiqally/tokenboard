@@ -358,5 +358,28 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12]
+    /// Billed responses already counted, so a response Claude Code copied into another session's log counts once.
+    /// Each row is a 16-byte salted identity, the 8-byte prefix of the counting source's fingerprint, that line's
+    /// byte offset and the response time; rows are pruned 60 days after the response. Existing Claude Code sources
+    /// record how far they were imported without it, so a one-time pass can find copies in that history.
+    public static let v13 = Migration(
+        version: 13,
+        name: "count each billed response once across log files",
+        sql: """
+        CREATE TABLE billed_responses(
+          response_id BLOB PRIMARY KEY CHECK(typeof(response_id) = 'blob' AND length(response_id) = 16),
+          source_key BLOB NOT NULL CHECK(typeof(source_key) = 'blob' AND length(source_key) = 8),
+          line_offset INTEGER NOT NULL CHECK(typeof(line_offset) = 'integer' AND line_offset >= 0),
+          responded_at INTEGER NOT NULL CHECK(typeof(responded_at) = 'integer')
+        ) WITHOUT ROWID;
+        ALTER TABLE source_checkpoints
+          ADD COLUMN billed_responses_recorded_from_offset INTEGER NOT NULL DEFAULT 0
+          CHECK(typeof(billed_responses_recorded_from_offset) = 'integer'
+                AND billed_responses_recorded_from_offset >= 0);
+        UPDATE source_checkpoints SET billed_responses_recorded_from_offset = byte_offset
+          WHERE provider = 'claude_code';
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13]
 }
