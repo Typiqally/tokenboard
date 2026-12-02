@@ -252,11 +252,11 @@ private actor PricingCatalogTestLedger: LedgerStore {
         skipped: [SkippedRecord],
         checkpoint: SourceCheckpoint
     ) {}
-    func agentActivityBackfillOffset(for fingerprint: String) -> Int64? { nil }
+    func agentActivityBackfillPrefix(for fingerprint: String) -> AgentActivityBackfillPrefix? { nil }
     func commitAgentActivityBackfill(
         _ rows: [AgentActivityBucketRow],
         fingerprint: String,
-        expectedOffset: Int64
+        expected: AgentActivityBackfillPrefix
     ) {}
     func backfillActivitySlices(
         _ observations: [ActivityObservation]

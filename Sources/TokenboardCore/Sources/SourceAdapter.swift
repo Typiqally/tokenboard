@@ -48,6 +48,24 @@ public enum AdapterResult: Equatable, Sendable {
     case skipped(AdapterDiagnostic)
 }
 
+/// The only keys an adapter may persist in its checkpoint, and the values each accepts. State is stored next to
+/// usage, so it must never carry log content.
+public enum AdapterStateKey: String, CaseIterable, Sendable {
+    /// The model later lines are attributed to; stored through the same content-safe alias as usage.
+    case currentModel = "current_model"
+    /// A human prompt that has not received a billed response yet.
+    case pendingTask = "pending_task"
+
+    public static let flagValue = "true"
+
+    public func accepts(_ value: String) -> Bool {
+        switch self {
+        case .currentModel: ModelIdentifierPolicy.isContentSafe(value)
+        case .pendingTask: value == Self.flagValue
+        }
+    }
+}
+
 public protocol StatefulLogAdapter: Sendable {
     static var parserVersion: Int { get }
     var checkpointState: [String: String] { get }

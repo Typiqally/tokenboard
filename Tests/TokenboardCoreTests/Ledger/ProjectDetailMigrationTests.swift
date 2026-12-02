@@ -42,7 +42,8 @@ final class ProjectDetailMigrationTests: XCTestCase {
 
             let reopened = try SQLiteConnection(url: database)
             defer { try? reopened.close() }
-            XCTAssertEqual(try reopened.userVersion, 10, "from v\(startingVersion)")
+            // Later migrations run too; the latest schema is what an upgrade from any prior version lands on.
+            XCTAssertEqual(try reopened.userVersion, Migrations.all.last?.version, "from v\(startingVersion)")
             XCTAssertEqual(rows.reduce(Int64(0)) { $0 + $1.quantity }, 12, "from v\(startingVersion)")
             XCTAssertEqual(try reopened.queryStrings("SELECT * FROM price_rates;"), prices, "from v\(startingVersion)")
             for table in ["project_usage_buckets", "project_labels", "project_detail_checkpoints"] {

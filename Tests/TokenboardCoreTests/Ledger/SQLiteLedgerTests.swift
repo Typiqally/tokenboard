@@ -749,7 +749,7 @@ final class SQLiteLedgerTests: XCTestCase {
                     quantity: 1
                 )],
                 fingerprint: self.fingerprintA,
-                expectedOffset: 120
+                expected: AgentActivityBackfillPrefix(usageEnd: 120, adapterEnd: 0)
             )
         }
 
@@ -784,7 +784,7 @@ final class SQLiteLedgerTests: XCTestCase {
     func testNewSourcesAreCountedFromTheirFirstByte() async throws {
         let (ledger, _) = try makeLedger()
         try await ledger.migrate()
-        let missing = try await ledger.agentActivityBackfillOffset(for: fingerprintA)
+        let missing = try await ledger.agentActivityBackfillPrefix(for: fingerprintA)
         XCTAssertNil(missing)
 
         try await ledger.commit([try usage()], skipped: [], checkpoint: checkpoint())
@@ -794,8 +794,8 @@ final class SQLiteLedgerTests: XCTestCase {
             checkpoint: checkpoint(byteOffset: 240)
         )
 
-        let offset = try await ledger.agentActivityBackfillOffset(for: fingerprintA)
-        XCTAssertEqual(offset, 0)
+        let offset = try await ledger.agentActivityBackfillPrefix(for: fingerprintA)
+        XCTAssertEqual(offset, .counted)
         let pending = try await ledger.agentActivityBackfillPendingCountsByProvider()
         XCTAssertEqual(pending, [:])
     }
@@ -824,14 +824,14 @@ final class SQLiteLedgerTests: XCTestCase {
         )
 
         do {
-            try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expectedOffset: 60)
+            try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expected: .init(usageEnd: 60, adapterEnd: 0))
             XCTFail("Expected a stale offset to be rejected")
         } catch let error as LedgerError {
             XCTAssertEqual(error, .staleAgentActivityBackfill)
         }
-        try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expectedOffset: 120)
+        try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expected: .init(usageEnd: 120, adapterEnd: 0))
         do {
-            try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expectedOffset: 120)
+            try await ledger.commitAgentActivityBackfill([backfilledRow], fingerprint: fingerprintA, expected: .init(usageEnd: 120, adapterEnd: 0))
             XCTFail("Expected a repeated backfill to be rejected")
         } catch let error as LedgerError {
             XCTAssertEqual(error, .staleAgentActivityBackfill)
@@ -839,8 +839,8 @@ final class SQLiteLedgerTests: XCTestCase {
 
         let rows = try await ledger.agentActivityRows(in: nil, calendar: calendar)
         XCTAssertEqual(rows.filter { $0.counter == .tasks }.map(\.quantity), [4])
-        let offset = try await ledger.agentActivityBackfillOffset(for: fingerprintA)
-        XCTAssertEqual(offset, 0)
+        let offset = try await ledger.agentActivityBackfillPrefix(for: fingerprintA)
+        XCTAssertEqual(offset, .counted)
         let remaining = try await ledger.agentActivityBackfillPendingCountsByProvider()
         XCTAssertEqual(remaining, [.claudeCode: 1])
     }

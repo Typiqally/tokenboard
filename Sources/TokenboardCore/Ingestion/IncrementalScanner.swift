@@ -125,7 +125,7 @@ public actor IncrementalScanner {
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
-            currentModel: checkpoint.adapterState["current_model"]
+            state: checkpoint.adapterState
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.lastUsageIdentityHash,
@@ -248,11 +248,7 @@ public actor IncrementalScanner {
         }
 
         let scanNow = now()
-        var adapter = ScannerAdapter(
-            provider: provider,
-            stableSourceID: stableSourceID,
-            currentModel: nil
-        )
+        var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, state: [:])
         var deduplicator = UsageDeduplicator()
         var offset: Int64 = 0
         var activityCount = 0
@@ -333,6 +329,8 @@ public actor IncrementalScanner {
     /// The prefix is re-read from its first byte with a fresh adapter and deduplicator, which reproduces the
     /// original import, and is committed in one compare-and-swap. A crash, cancellation, or repeat therefore
     /// never counts it twice, and a source whose bytes changed is left for attention instead of guessed at.
+    /// Usage-derived counters are added only below the prefix's `usageEnd` and adapter counters only below its
+    /// `adapterEnd`, so a counter family that was already counted when the other started is not added again.
     public func backfillAgentActivity(
         file: URL,
         provider: Provider
@@ -353,11 +351,12 @@ public actor IncrementalScanner {
         }
 
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
-        guard let countedFrom = try await ledger.agentActivityBackfillOffset(for: fingerprint),
-              countedFrom > 0,
+        guard let prefix = try await ledger.agentActivityBackfillPrefix(for: fingerprint),
+              !prefix.isCounted,
               let checkpoint = try await ledger.checkpoint(for: fingerprint) else {
             return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
         }
+        let countedFrom = prefix.end
         if let reason = try await preflightAttention(for: checkpoint, in: source, size: source.size) {
             return attention(reason, offset: countedFrom)
         }
@@ -366,7 +365,7 @@ public actor IncrementalScanner {
         }
 
         let scanNow = now()
-        var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, currentModel: nil)
+        var adapter = ScannerAdapter(provider: provider, stableSourceID: stableSourceID, state: [:])
         var deduplicator = UsageDeduplicator()
         var aggregator = AgentActivityAggregator()
         var requestCount = 0
@@ -380,7 +379,9 @@ public actor IncrementalScanner {
             )
             for line in result.lines where offset < countedFrom {
                 try Task.checkCancellation()
-                guard line.endOffset <= countedFrom else {
+                // Each boundary must fall between lines, or the prefix no longer describes these bytes.
+                for boundary in [prefix.usageEnd, prefix.adapterEnd]
+                where line.startOffset < boundary && line.endOffset > boundary {
                     return attention(.replaced, offset: offset)
                 }
                 let adapterResult: AdapterResult = line.data.isEmpty
@@ -391,11 +392,11 @@ public actor IncrementalScanner {
                     deduplicator: &deduplicator,
                     sourceFingerprint: fingerprint
                 )
-                if let usage = contribution.usage {
+                if let usage = contribution.usage, line.endOffset <= prefix.usageEnd {
                     try aggregator.add(usage)
                     requestCount += 1
                 }
-                if let observation = contribution.agentActivity {
+                if let observation = contribution.agentActivity, line.endOffset <= prefix.adapterEnd {
                     try aggregator.add(observation)
                 }
                 offset = line.endOffset
@@ -412,7 +413,7 @@ public actor IncrementalScanner {
         try await ledger.commitAgentActivityBackfill(
             aggregator.rows,
             fingerprint: fingerprint,
-            expectedOffset: countedFrom
+            expected: prefix
         )
         return ScanOutcome(committedUsageRecords: requestCount, skippedRecords: 0, finalOffset: countedFrom)
     }
@@ -441,10 +442,11 @@ public actor IncrementalScanner {
         }
 
         let scanNow = now()
+        // Project detail replays usage only, which needs no more adapter state than the model.
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
-            currentModel: checkpoint.currentModel
+            state: checkpoint.currentModel.map { [AdapterStateKey.currentModel.rawValue: $0] } ?? [:]
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.usageHash,
@@ -477,7 +479,9 @@ public actor IncrementalScanner {
             guard checkpoint.offset > expectedOffset else { return }
             checkpoint.usageHash = deduplicator.lastUsageIdentity
             checkpoint.cumulative = deduplicator.cumulativeMetrics
-            checkpoint.currentModel = try await storageSafeAdapterState(adapter.checkpointState)["current_model"]
+            checkpoint.currentModel = try await storageSafeAdapterState(adapter.checkpointState)[
+                AdapterStateKey.currentModel.rawValue
+            ]
             guard isCurrent() else { return }
             guard try await store.commitProjectDetail(
                 aggregator.rows,
@@ -625,9 +629,15 @@ public actor IncrementalScanner {
         )
     }
 
+    /// Keeps only allowlisted state, with the model replaced by the same content-safe alias usage gets.
     private func storageSafeAdapterState(_ state: [String: String]) async throws -> [String: String] {
-        guard let currentModel = state["current_model"] else { return [:] }
-        return ["current_model": try await storageSafeModelID(currentModel)]
+        var stored: [String: String] = [:]
+        for key in AdapterStateKey.allCases {
+            guard let value = state[key.rawValue] else { continue }
+            let safe = key == .currentModel ? try await storageSafeModelID(value) : value
+            if key.accepts(safe) { stored[key.rawValue] = safe }
+        }
+        return stored
     }
 
     private func storageSafeModelID(_ rawModelID: String) async throws -> String {
@@ -780,12 +790,15 @@ private enum ScannerAdapter {
     case claude(ClaudeCodeAdapter)
     case codex(CodexAdapter)
 
-    init(provider: Provider, stableSourceID: String, currentModel: String?) {
+    init(provider: Provider, stableSourceID: String, state: [String: String]) {
         switch provider {
         case .claudeCode:
-            self = .claude(ClaudeCodeAdapter())
+            self = .claude(ClaudeCodeAdapter(checkpointState: state))
         case .codex:
-            self = .codex(CodexAdapter(stableSourceID: stableSourceID, currentModel: currentModel))
+            self = .codex(CodexAdapter(
+                stableSourceID: stableSourceID,
+                currentModel: state[AdapterStateKey.currentModel.rawValue]
+            ))
         }
     }
 

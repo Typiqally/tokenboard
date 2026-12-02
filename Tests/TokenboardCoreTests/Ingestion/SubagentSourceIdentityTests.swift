@@ -78,8 +78,12 @@ final class SubagentSourceIdentityTests: XCTestCase {
         XCTAssertEqual(parent.committedUsageRecords, 1, "the parent was never counted under the shared key")
         let total = try await tokenTotal(ledger)
         XCTAssertEqual(total, 380)
-        let backfillOffset = try await ledger.agentActivityBackfillOffset(for: subagentFingerprint)
-        XCTAssertEqual(backfillOffset, imported.finalOffset, "the uncounted activity prefix moves with the checkpoint")
+        let backfillPrefix = try await ledger.agentActivityBackfillPrefix(for: subagentFingerprint)
+        XCTAssertEqual(
+            backfillPrefix,
+            AgentActivityBackfillPrefix(usageEnd: imported.finalOffset, adapterEnd: 0),
+            "the uncounted activity prefix moves with the checkpoint"
+        )
         let skippedOwner = try SQLiteConnection(url: setup.directory.appending(path: "ledger.sqlite"))
             .queryStrings("SELECT DISTINCT source_fingerprint FROM skipped_records;")
         XCTAssertEqual(skippedOwner, [subagentFingerprint])

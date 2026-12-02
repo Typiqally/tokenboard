@@ -16,7 +16,7 @@ struct CapturedScannerCommit: Equatable, Sendable {
 struct CapturedAgentActivityBackfill: Equatable, Sendable {
     let rows: [AgentActivityBucketRow]
     let fingerprint: String
-    let expectedOffset: Int64
+    let expected: AgentActivityBackfillPrefix
 }
 
 actor ScannerTestLedger: LedgerStore {
@@ -24,7 +24,7 @@ actor ScannerTestLedger: LedgerStore {
     private var remainingCommitFailures: Int
     private let cancelAfterCommit: Bool
     private var storedCheckpoint: SourceCheckpoint?
-    private var storedAgentActivityBackfillOffset: Int64 = 0
+    private var storedAgentActivityBackfillPrefix = AgentActivityBackfillPrefix.counted
     private var attempts: [CapturedScannerCommit] = []
     private var successfulCommits: [CapturedScannerCommit] = []
     private var agentActivityBackfills: [CapturedAgentActivityBackfill] = []
@@ -64,26 +64,26 @@ actor ScannerTestLedger: LedgerStore {
         _ observations: [ActivityObservation]
     ) {}
 
-    func agentActivityBackfillOffset(for fingerprint: String) -> Int64? {
-        storedCheckpoint?.fingerprint == fingerprint ? storedAgentActivityBackfillOffset : nil
+    func agentActivityBackfillPrefix(for fingerprint: String) -> AgentActivityBackfillPrefix? {
+        storedCheckpoint?.fingerprint == fingerprint ? storedAgentActivityBackfillPrefix : nil
     }
 
     func commitAgentActivityBackfill(
         _ rows: [AgentActivityBucketRow],
         fingerprint: String,
-        expectedOffset: Int64
+        expected: AgentActivityBackfillPrefix
     ) throws {
         guard storedCheckpoint?.fingerprint == fingerprint,
-              storedAgentActivityBackfillOffset == expectedOffset,
-              expectedOffset > 0 else {
+              storedAgentActivityBackfillPrefix == expected,
+              !expected.isCounted else {
             throw LedgerError.staleAgentActivityBackfill
         }
         agentActivityBackfills.append(CapturedAgentActivityBackfill(
             rows: rows,
             fingerprint: fingerprint,
-            expectedOffset: expectedOffset
+            expected: expected
         ))
-        storedAgentActivityBackfillOffset = 0
+        storedAgentActivityBackfillPrefix = .counted
     }
 
     func usageRows(in interval: DateInterval?, calendar: Calendar) -> [DailyUsageRow] { [] }
@@ -117,9 +117,9 @@ actor ScannerTestLedger: LedgerStore {
         throw ScannerTestLedgerError.unsupportedPricing
     }
 
-    func seed(checkpoint: SourceCheckpoint, agentActivityBackfillOffset: Int64 = 0) {
+    func seed(checkpoint: SourceCheckpoint, agentActivityBackfillPrefix: AgentActivityBackfillPrefix = .counted) {
         storedCheckpoint = checkpoint
-        storedAgentActivityBackfillOffset = agentActivityBackfillOffset
+        storedAgentActivityBackfillPrefix = agentActivityBackfillPrefix
     }
 
     func capturedAgentActivityBackfills() -> [CapturedAgentActivityBackfill] { agentActivityBackfills }

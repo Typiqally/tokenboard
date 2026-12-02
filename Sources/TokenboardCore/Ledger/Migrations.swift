@@ -330,5 +330,23 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10]
+    /// Tasks, tool calls and changed lines are reported by the adapters themselves, and no parser before version 2
+    /// reported them. Each Claude Code source records how far such a parser imported it, so the agent-activity
+    /// backfill can count those counters in history still on disk exactly once without adding the usage-derived
+    /// counters (requests, context, activity tokens) a second time. New sources default to zero: they are counted
+    /// as they are scanned.
+    public static let v11 = Migration(
+        version: 11,
+        name: "count claude code adapter activity in history imported before it existed",
+        sql: """
+        ALTER TABLE source_checkpoints
+          ADD COLUMN adapter_activity_counted_from_offset INTEGER NOT NULL DEFAULT 0
+          CHECK(typeof(adapter_activity_counted_from_offset) = 'integer'
+                AND adapter_activity_counted_from_offset >= 0);
+        UPDATE source_checkpoints SET adapter_activity_counted_from_offset = byte_offset
+          WHERE provider = 'claude_code' AND parser_version < 2;
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11]
 }

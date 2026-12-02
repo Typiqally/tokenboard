@@ -23,6 +23,7 @@ public enum LedgerValidationError: Error, Equatable, Sendable {
     case invalidSkippedReason
     case invalidAdapterStateKey
     case invalidAdapterStateModelID
+    case invalidAdapterStateValue
 }
 
 public enum PricingLedgerError: Error, Equatable, Sendable {
@@ -222,21 +223,25 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
-    public func agentActivityBackfillOffset(for fingerprint: String) throws -> Int64? {
+    public func agentActivityBackfillPrefix(for fingerprint: String) throws -> AgentActivityBackfillPrefix? {
         let connection = try requiredConnection()
         let statement = try prepare(
-            "SELECT agent_activity_counted_from_offset FROM source_checkpoints WHERE fingerprint = ?;",
+            """
+            SELECT agent_activity_counted_from_offset, adapter_activity_counted_from_offset
+            FROM source_checkpoints WHERE fingerprint = ?;
+            """,
             using: connection
         )
         defer { sqlite3_finalize(statement) }
         try bind(fingerprint, to: statement, at: 1, using: connection)
         switch sqlite3_step(statement) {
         case SQLITE_ROW:
-            let offset = sqlite3_column_int64(statement, 0)
-            guard offset >= 0 else {
+            let usageEnd = sqlite3_column_int64(statement, 0)
+            let adapterEnd = sqlite3_column_int64(statement, 1)
+            guard usageEnd >= 0, adapterEnd >= 0 else {
                 throw LedgerError.corruptData("agent activity backfill offset is invalid")
             }
-            return offset
+            return AgentActivityBackfillPrefix(usageEnd: usageEnd, adapterEnd: adapterEnd)
         case SQLITE_DONE:
             return nil
         default:
@@ -247,7 +252,7 @@ public actor SQLiteLedger: LedgerStore {
     public func commitAgentActivityBackfill(
         _ rows: [AgentActivityBucketRow],
         fingerprint: String,
-        expectedOffset: Int64
+        expected: AgentActivityBackfillPrefix
     ) throws {
         let connection = try requiredConnection()
         guard isOpaqueDigest(fingerprint) else {
@@ -270,16 +275,18 @@ public actor SQLiteLedger: LedgerStore {
             let statement = try prepare(
                 """
                 UPDATE source_checkpoints
-                SET agent_activity_counted_from_offset = 0
+                SET agent_activity_counted_from_offset = 0, adapter_activity_counted_from_offset = 0
                 WHERE fingerprint = ?
                   AND agent_activity_counted_from_offset = ?
-                  AND agent_activity_counted_from_offset > 0;
+                  AND adapter_activity_counted_from_offset = ?
+                  AND (agent_activity_counted_from_offset > 0 OR adapter_activity_counted_from_offset > 0);
                 """,
                 using: connection
             )
             defer { sqlite3_finalize(statement) }
             try bind(fingerprint, to: statement, at: 1, using: connection)
-            try bind(expectedOffset, to: statement, at: 2, using: connection)
+            try bind(expected.usageEnd, to: statement, at: 2, using: connection)
+            try bind(expected.adapterEnd, to: statement, at: 3, using: connection)
             try stepDone(statement, using: connection)
             guard sqlite3_changes(connection.handle) == 1 else {
                 throw LedgerError.staleAgentActivityBackfill
@@ -300,8 +307,9 @@ public actor SQLiteLedger: LedgerStore {
         let statement = try prepare(
             """
             UPDATE source_checkpoints
-            SET agent_activity_counted_from_offset = 0
-            WHERE provider = ? AND agent_activity_counted_from_offset > 0;
+            SET agent_activity_counted_from_offset = 0, adapter_activity_counted_from_offset = 0
+            WHERE provider = ?
+              AND (agent_activity_counted_from_offset > 0 OR adapter_activity_counted_from_offset > 0);
             """,
             using: connection
         )
@@ -318,7 +326,7 @@ public actor SQLiteLedger: LedgerStore {
             """
             SELECT provider, COUNT(*)
             FROM source_checkpoints
-            WHERE agent_activity_counted_from_offset > 0
+            WHERE agent_activity_counted_from_offset > 0 OR adapter_activity_counted_from_offset > 0
             GROUP BY provider
             ORDER BY provider;
             """,
@@ -1051,12 +1059,14 @@ public actor SQLiteLedger: LedgerStore {
                 throw LedgerValidationError.invalidSkippedReason
             }
         }
-        for (key, value) in checkpoint.adapterState {
-            guard key == "current_model" else {
+        for (rawKey, value) in checkpoint.adapterState {
+            guard let key = AdapterStateKey(rawValue: rawKey) else {
                 throw LedgerValidationError.invalidAdapterStateKey
             }
-            guard ModelIdentifierPolicy.isContentSafe(value) else {
-                throw LedgerValidationError.invalidAdapterStateModelID
+            guard key.accepts(value) else {
+                throw key == .currentModel
+                    ? LedgerValidationError.invalidAdapterStateModelID
+                    : LedgerValidationError.invalidAdapterStateValue
             }
         }
     }

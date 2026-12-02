@@ -101,6 +101,26 @@ public struct SkippedRecord: Equatable, Sendable {
     }
 }
 
+/// How much of a source was imported before its agent activity was counted, as byte offsets from its start.
+///
+/// The two counter families started at different times: usage-derived counters (requests, context, activity
+/// tokens) are missing below `usageEnd`, adapter counters (tasks, tool calls, changed lines) below `adapterEnd`.
+/// A backfill reads up to `end` once and adds each family only for its own prefix.
+public struct AgentActivityBackfillPrefix: Equatable, Sendable {
+    public let usageEnd: Int64
+    public let adapterEnd: Int64
+
+    public static let counted = AgentActivityBackfillPrefix(usageEnd: 0, adapterEnd: 0)
+
+    public init(usageEnd: Int64, adapterEnd: Int64) {
+        self.usageEnd = usageEnd
+        self.adapterEnd = adapterEnd
+    }
+
+    public var end: Int64 { max(usageEnd, adapterEnd) }
+    public var isCounted: Bool { end == 0 }
+}
+
 public protocol LedgerStore: Sendable {
     func migrate() async throws
     /// Atomically stores usage, the agent activity observed on the same lines, skipped records, and the
@@ -111,15 +131,15 @@ public protocol LedgerStore: Sendable {
         skipped: [SkippedRecord],
         checkpoint: SourceCheckpoint
     ) async throws
-    /// The byte offset below which a source's agent activity has not been counted yet, or `nil` when the
-    /// source has no checkpoint. Zero means the whole source is already counted.
-    func agentActivityBackfillOffset(for fingerprint: String) async throws -> Int64?
-    /// Stores backfilled agent activity and marks the source fully counted, only if its uncounted prefix still
-    /// ends at `expectedOffset`. Either both happen or neither does.
+    /// The prefix of a source whose agent activity has not been counted yet, or `nil` when the source has no
+    /// checkpoint.
+    func agentActivityBackfillPrefix(for fingerprint: String) async throws -> AgentActivityBackfillPrefix?
+    /// Stores backfilled agent activity and marks the source fully counted, only if its uncounted prefix is still
+    /// `expected`. Either both happen or neither does.
     func commitAgentActivityBackfill(
         _ rows: [AgentActivityBucketRow],
         fingerprint: String,
-        expectedOffset: Int64
+        expected: AgentActivityBackfillPrefix
     ) async throws
     func backfillActivitySlices(_ observations: [ActivityObservation]) async throws
     /// Reads cut days and hours in `calendar`, the zone the user is viewing from, whatever zone the usage was

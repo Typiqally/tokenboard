@@ -275,14 +275,14 @@ private actor QueryTestLedger: LedgerStore {
         throw QueryTestLedgerError.unsupported
     }
 
-    func agentActivityBackfillOffset(for fingerprint: String) throws -> Int64? {
+    func agentActivityBackfillPrefix(for fingerprint: String) throws -> AgentActivityBackfillPrefix? {
         throw QueryTestLedgerError.unsupported
     }
 
     func commitAgentActivityBackfill(
         _ rows: [AgentActivityBucketRow],
         fingerprint: String,
-        expectedOffset: Int64
+        expected: AgentActivityBackfillPrefix
     ) throws {
         throw QueryTestLedgerError.unsupported
     }
