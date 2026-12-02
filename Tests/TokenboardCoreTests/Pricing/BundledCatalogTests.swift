@@ -8,7 +8,7 @@ final class BundledCatalogTests: XCTestCase {
         let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
 
         XCTAssertEqual(catalog.schemaVersion, 2)
-        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-01")
+        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-02")
         let latestAliases: Set<String> = [
                 "claude-fable-5",
                 "claude-fable-5-1",
@@ -89,9 +89,20 @@ final class BundledCatalogTests: XCTestCase {
             in: catalog,
             modelID: "gpt-5.6-sol",
             from: "2026-08-21",
+            // The changelog documents the promotion "at least through November 21, 2026"; when it ended is not
+            // published, so the days until list price was verified again stay unpriced.
+            to: "2026-11-22",
             prices: openAIPrices(input: "4", cacheRead: "0.4", cacheWrite: "5", output: "20"),
             provenance: openAIChangelog,
             verifiedAt: "2026-09-07"
+        )
+        try assertRate(
+            in: catalog,
+            modelID: "gpt-5.6-sol",
+            from: "2026-12-01",
+            prices: openAIPrices(input: "5", cacheRead: "0.5", cacheWrite: "6.25", output: "30"),
+            provenance: openAIPricing,
+            verifiedAt: "2026-12-01"
         )
         let sol = try model(in: catalog, named: "gpt-5.6-sol")
         XCTAssertEqual(Set(sol.aliases.map(\.observedModelID)), ["gpt-5.6", "gpt-5.6-sol", "gpt-daybreak-blue-latest"])
@@ -139,24 +150,28 @@ final class BundledCatalogTests: XCTestCase {
 
         let exchangeRates = try XCTUnwrap(catalog.exchangeRates)
         XCTAssertEqual(exchangeRates.baseCurrency, .usd)
-        XCTAssertEqual(exchangeRates.effectiveDate, "2026-09-24")
-        XCTAssertEqual(exchangeRates.verifiedAt, "2026-09-24")
+        XCTAssertEqual(exchangeRates.effectiveDate, "2026-12-01")
+        XCTAssertEqual(exchangeRates.verifiedAt, "2026-12-01")
         XCTAssertEqual(
             exchangeRates.provenanceURL.absoluteString,
             "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
         )
         XCTAssertEqual(exchangeRates.rates[.usd], 1)
-        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.879739597"))
-        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "158.854579045"))
-        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.756452890"))
-        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.712589074"))
+        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.916842395"))
+        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "159.869808380"))
+        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.765957642"))
+        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.664619052"))
     }
 
     func testDecemberCatalogAddsTheCurrentClaudeAndOpenAIModels() throws {
         let data = try Data(contentsOf: TestRepository.root.appending(path: "Resources/tokenboard-pricing.json"))
         let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
         // Opus 5.5 and Sonnet 5.5 read cache at 0.05x, Fable/Mythos 5.2 at 0.025x of base input.
-        try assertRate(in: catalog, modelID: "claude-sonnet-5-5", from: "2026-09-28",
+        // Sonnet 5.5 launched with $0.20 cache reads; the release notes record the cut to $0.10 on 2026-10-07.
+        try assertRate(in: catalog, modelID: "claude-sonnet-5-5", from: "2026-09-28", to: "2026-10-07",
+                       prices: claudePrices(input: "2", cacheRead: "0.2", cacheWrite5m: "2.5", cacheWrite1h: "4", output: "10"),
+                       provenance: "https://platform.claude.com/docs/en/release-notes/overview", verifiedAt: "2026-12-01")
+        try assertRate(in: catalog, modelID: "claude-sonnet-5-5", from: "2026-10-07",
                        prices: claudePrices(input: "2", cacheRead: "0.1", cacheWrite5m: "2.5", cacheWrite1h: "4", output: "10"),
                        provenance: anthropicPricing, verifiedAt: "2026-12-01")
         try assertRate(in: catalog, modelID: "claude-haiku-5-5", from: "2026-10-07",
@@ -167,8 +182,16 @@ final class BundledCatalogTests: XCTestCase {
                            prices: claudePrices(input: "8", cacheRead: "0.2", cacheWrite5m: "10", cacheWrite1h: "16", output: "40"),
                            provenance: anthropicPricing, verifiedAt: "2026-12-01")
         }
-        let observed = Set(catalog.models.flatMap(\.aliases).map(\.observedModelID))
-        XCTAssertTrue(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"].allSatisfy(observed.contains))
+        // OpenAI release dates come from the API changelog entries that introduced each model.
+        for (id, released, prices) in [
+            ("gpt-6.1-sol", "2026-09-29", openAIPrices(input: "2", cacheRead: "0.1", cacheWrite: "2.5", output: "10")),
+            ("gpt-6.1-terra", "2026-10-26", openAIPrices(input: "1", cacheRead: "0.05", cacheWrite: "1.25", output: "5")),
+            ("gpt-6.2-sol", "2026-11-17", openAIPrices(input: "2", cacheRead: "0.1", cacheWrite: "2.5", output: "10")),
+            ("gpt-6.2-astra", "2026-11-17", openAIPrices(input: "8", cacheRead: "0.4", cacheWrite: "10", output: "40")),
+        ] as [(String, String, [UsageMetric: Decimal])] {
+            try assertRate(in: catalog, modelID: id, from: released, prices: prices,
+                           provenance: openAIPricing, verifiedAt: "2026-12-01")
+        }
     }
 
     func testSeptemberModelsHaveVerifiedRatesAndEffectiveDates() throws {
