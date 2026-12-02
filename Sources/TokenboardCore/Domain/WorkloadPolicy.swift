@@ -89,7 +89,7 @@ public struct WorkloadSettings: Equatable, Codable, Sendable {
         eveningWindDown: Bool = true,
         dailyLimitHours: Int? = nil,
         weeklyLimitHours: Int = WorkloadResearch.weeklyLimitMinutes / 60,
-        notifications: Bool = false,
+        notifications: Bool = true,
         workingDays: Set<WorkWeekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
     ) {
         self.breakReminders = breakReminders

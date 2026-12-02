@@ -15,7 +15,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         let (preferences, defaults, cleanup) = makePreferences()
         defer { cleanup() }
         XCTAssertEqual(preferences.workloadSettings, .default)
-        XCTAssertFalse(preferences.workloadSettings.notifications, "notifications are opt-in")
+        XCTAssertTrue(preferences.workloadSettings.notifications, "reminders are on unless the user turns them off")
 
         var settings = WorkloadSettings.default
         settings.dailyLimitHours = 7
@@ -132,6 +132,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         var settings = WorkloadSettings.default
         settings.dailyLimitHours = 9
         settings.eveningWindDown = false
+        settings.notifications = false
         var commands: [SettingsMenuCommand] = []
         let builder = SettingsMenuBuilder { commands.append($0) }
         let item = builder.workloadSubmenu(WorkloadMenuState(
@@ -158,6 +159,11 @@ final class WorkloadGuardAppTests: XCTestCase {
         let notifications = try XCTUnwrap(menu.item(withTitle: "Notifications"))
         XCTAssertEqual(notifications.state, .off)
         XCTAssertFalse(notifications.isEnabled, "a bare binary cannot post notifications")
+        let onByDefault = try XCTUnwrap(SettingsMenuBuilder { _ in }.workloadSubmenu(WorkloadMenuState(
+            settings: .default, notificationsAvailable: false, notificationsDenied: false
+        )).submenu?.item(withTitle: "Notifications"))
+        XCTAssertEqual(onByDefault.state, .on)
+        XCTAssertTrue(onByDefault.isEnabled, "a reminder that is on can always be turned off")
 
         let fiftyFive = try XCTUnwrap(weekly.item(withTitle: "55h"))
         _ = (fiftyFive.target as? NSObject)?.perform(fiftyFive.action, with: fiftyFive)
@@ -167,10 +173,10 @@ final class WorkloadGuardAppTests: XCTestCase {
 
     // MARK: Notifications and timer
 
-    func testNotificationsAreOptInAskOnceAndFireOncePerBlock() async throws {
+    func testNotificationsTurnedBackOnAskOnceAndFireOncePerBlock() async throws {
         let harness = try GuardHarness(scenario: .breakDue)
         await harness.load()
-        XCTAssertEqual(harness.notifier.delivered, [], "off by default")
+        XCTAssertEqual(harness.notifier.delivered, [], "nothing is delivered while turned off")
         XCTAssertEqual(harness.notifier.authorizationRequests, 0)
 
         await harness.controller.apply(.toggleNotifications)
@@ -187,6 +193,51 @@ final class WorkloadGuardAppTests: XCTestCase {
         await harness.controller.apply(.toggleNotifications)
         XCTAssertFalse(harness.controller.settings.notifications)
         XCTAssertFalse(harness.lock.isStarted)
+    }
+
+    func testFirstLaunchAsksForPermissionOnceThenDeliversWithTheBannersAction() async throws {
+        let harness = try GuardHarness(scenario: .breakDue, notificationsOn: true)
+        harness.notifier.currentPermission = .notDetermined
+        await harness.load()
+        await harness.controller.prepareNotifications()
+        XCTAssertEqual(harness.notifier.authorizationRequests, 1)
+        XCTAssertFalse(harness.controller.notificationsDenied)
+        XCTAssertEqual(harness.notifier.delivered.map(\.kind), [.breakDue])
+        XCTAssertNotNil(harness.notifier.responseHandler)
+
+        await harness.controller.prepareNotifications()
+        XCTAssertEqual(harness.notifier.authorizationRequests, 1, "macOS is asked only while undetermined")
+        XCTAssertEqual(WorkloadNudgeKind.breakDue.notificationActionTitle, "Snooze 30 min")
+        XCTAssertEqual(WorkloadNudgeKind.late.notificationActionTitle, "Done for today")
+        XCTAssertEqual(WorkloadNudgeKind.week.notificationActionTitle, "Plan a day off")
+    }
+
+    func testARefusedFirstLaunchPromptIsShownInTheMenuAndDeliversNothing() async throws {
+        let harness = try GuardHarness(scenario: .breakDue, notificationsOn: true)
+        harness.notifier.currentPermission = .notDetermined
+        harness.notifier.grants = false
+        harness.notifier.accepts = false
+        await harness.load()
+        await harness.controller.prepareNotifications()
+        XCTAssertTrue(harness.controller.notificationsDenied)
+        XCTAssertTrue(harness.controller.settings.notifications, "the choice stays; macOS decides delivery")
+    }
+
+    func testANotificationsActionButtonActsLikeTheBannerAndClickingItOpensThePopover() async throws {
+        let harness = try GuardHarness(scenario: .breakDue, notificationsOn: true)
+        await harness.load()
+        await harness.controller.prepareNotifications()
+        XCTAssertEqual(harness.controller.presentation(selectedDay: harness.clock.now, now: harness.clock.now)?
+            .banner?.kind, .breakDue)
+
+        await harness.controller.handle(.action(.breakDue))
+        XCTAssertNil(harness.controller.presentation(selectedDay: harness.clock.now, now: harness.clock.now)?
+            .banner, "snoozed for 30 minutes, as the banner's button does")
+
+        var opened = 0
+        harness.controller.onOpenRequested = { opened += 1 }
+        await harness.controller.handle(.open)
+        XCTAssertEqual(opened, 1)
     }
 
     func testDeniedPermissionLeavesNotificationsOffAndSaysWhere() async throws {
@@ -545,12 +596,21 @@ final class GuardClock: @unchecked Sendable {
 final class FakeWorkloadNotifier: WorkloadNotifying {
     var grants = true
     var accepts = true
+    var currentPermission: WorkloadNotificationPermission = .allowed
     var authorizationRequests = 0
     var delivered: [WorkloadNotificationContent] = []
+    var responseHandler: (@MainActor (WorkloadNotificationResponse) -> Void)?
 
     func requestAuthorization() async -> Bool {
         authorizationRequests += 1
+        currentPermission = grants ? .allowed : .denied
         return grants
+    }
+
+    func permission() async -> WorkloadNotificationPermission { currentPermission }
+
+    func setResponseHandler(_ handler: @escaping @MainActor (WorkloadNotificationResponse) -> Void) {
+        responseHandler = handler
     }
 
     func deliver(_ content: WorkloadNotificationContent) async -> Bool {
@@ -594,9 +654,9 @@ final class GuardHarness {
         suite = "GuardHarness.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
         preferences = AppPreferences(defaults: defaults)
-        if notificationsOn {
+        do {
             var settings = WorkloadSettings.default
-            settings.notifications = true
+            settings.notifications = notificationsOn
             preferences.workloadSettings = settings
         }
         let clock = clock

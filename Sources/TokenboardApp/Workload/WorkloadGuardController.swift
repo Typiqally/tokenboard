@@ -26,6 +26,8 @@ final class WorkloadGuardController: ObservableObject {
     @Published private(set) var history: WorkloadHistory?
     /// The user turned notifications on but macOS did not allow them.
     @Published private(set) var notificationsDenied = false
+    /// Clicking a delivered reminder opens the popover; set by the status item.
+    var onOpenRequested: (@MainActor () -> Void)?
     /// When the timer will next evaluate; `nil` while idle.
     private(set) var scheduledEvaluation: Date?
 
@@ -56,6 +58,29 @@ final class WorkloadGuardController: ObservableObject {
         settings = preferences.workloadSettings
         state = preferences.workloadState(now: now())
         if settings.notifications { startScreenLockMonitor() }
+    }
+
+    /// Reminders are on by default. The first launch with them on asks macOS for permission once; a refusal shows
+    /// in the Workload menu and nothing is delivered until the user allows it in System Settings.
+    func prepareNotifications() async {
+        guard let notifier else { return }
+        notifier.setResponseHandler { [weak self] response in
+            Task { @MainActor [weak self] in await self?.handle(response) }
+        }
+        guard settings.notifications else { return }
+        switch await notifier.permission() {
+        case .allowed: notificationsDenied = false
+        case .denied: notificationsDenied = true
+        case .notDetermined: notificationsDenied = !(await notifier.requestAuthorization())
+        }
+        await evaluate()
+    }
+
+    func handle(_ response: WorkloadNotificationResponse) async {
+        switch response {
+        case let .action(kind): await performAction(for: kind)
+        case .open: onOpenRequested?()
+        }
     }
 
     var notificationsAvailable: Bool { notifier != nil }
@@ -180,6 +205,7 @@ final class WorkloadGuardController: ObservableObject {
             let banner = WorkloadPresentation.banner(nudge, settings: settings)
             let delivered = await notifier.deliver(WorkloadNotificationContent(
                 identifier: "workload.\(nudge.kind.rawValue)",
+                kind: nudge.kind,
                 title: banner.title,
                 body: banner.message
             ))

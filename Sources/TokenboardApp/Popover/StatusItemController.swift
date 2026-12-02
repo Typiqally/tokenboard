@@ -107,6 +107,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             self?.updateStatus(for: state)
         }
         updateStatus(for: model.state)
+        model.workload.onOpenRequested = { [weak self] in self?.showPopover() }
+        Task { await model.workload.prepareNotifications() }
     }
 
     init(startupError: Error) {
@@ -289,6 +291,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
+    }
+
+    /// Opens the popover, as clicking a workload reminder does; a popover already shown stays as it is.
+    func showPopover() {
+        guard let button = statusItem.button, !popover.isShown else { return }
+        activateApplication()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     @objc private func togglePopover() {
