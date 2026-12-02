@@ -8,7 +8,7 @@ final class BundledCatalogTests: XCTestCase {
         let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
 
         XCTAssertEqual(catalog.schemaVersion, 2)
-        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-09-24")
+        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-01")
         let latestAliases: Set<String> = [
                 "claude-fable-5",
                 "claude-fable-5-1",
@@ -150,6 +150,25 @@ final class BundledCatalogTests: XCTestCase {
         XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "158.854579045"))
         XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.756452890"))
         XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.712589074"))
+    }
+
+    func testDecemberCatalogAddsTheCurrentClaudeAndOpenAIModels() throws {
+        let data = try Data(contentsOf: TestRepository.root.appending(path: "Resources/tokenboard-pricing.json"))
+        let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
+        // Opus 5.5 and Sonnet 5.5 read cache at 0.05x, Fable/Mythos 5.2 at 0.025x of base input.
+        try assertRate(in: catalog, modelID: "claude-sonnet-5-5", from: "2026-09-28",
+                       prices: claudePrices(input: "2", cacheRead: "0.1", cacheWrite5m: "2.5", cacheWrite1h: "4", output: "10"),
+                       provenance: anthropicPricing, verifiedAt: "2026-12-01")
+        try assertRate(in: catalog, modelID: "claude-haiku-5-5", from: "2026-10-07",
+                       prices: claudePrices(input: "0.1", cacheRead: "0.01", cacheWrite5m: "0.125", cacheWrite1h: "0.2", output: "0.5"),
+                       provenance: anthropicPricing, verifiedAt: "2026-12-01")
+        for id in ["claude-fable-5-2", "claude-mythos-5-2"] {
+            try assertRate(in: catalog, modelID: id, from: "2026-11-09",
+                           prices: claudePrices(input: "8", cacheRead: "0.2", cacheWrite5m: "10", cacheWrite1h: "16", output: "40"),
+                           provenance: anthropicPricing, verifiedAt: "2026-12-01")
+        }
+        let observed = Set(catalog.models.flatMap(\.aliases).map(\.observedModelID))
+        XCTAssertTrue(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"].allSatisfy(observed.contains))
     }
 
     func testSeptemberModelsHaveVerifiedRatesAndEffectiveDates() throws {
