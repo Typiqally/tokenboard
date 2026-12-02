@@ -65,6 +65,7 @@ extension AppModel {
         }
         guard accepts(generation) else { return }
         await purgeUntrackedProjectDetail()
+        await rebuildProjectDetailAfterAttributionChange()
         guard accepts(generation) else { return }
 
         do {
@@ -141,6 +142,21 @@ extension AppModel {
         } catch {
             Self.projectLogger.error(
                 "Project detail purge failed: \(String(describing: type(of: error)), privacy: .public)"
+            )
+        }
+    }
+
+    /// When the rules that name a project change (worktrees folded into their repository), detail stored under
+    /// the old rules is deleted before collection starts, and the resumable backfill rebuilds it from surviving
+    /// logs. A failure is logged and retried on the next launch; it never blocks startup.
+    func rebuildProjectDetailAfterAttributionChange() async {
+        do {
+            if try await ledger.resetProjectDetailIfAttributionChanged(to: ProjectWorkingDirectory.attributionVersion) {
+                Self.projectLogger.notice("Rebuilding project detail under updated project rules")
+            }
+        } catch {
+            Self.projectLogger.error(
+                "Project rule update failed: \(String(describing: type(of: error)), privacy: .public)"
             )
         }
     }

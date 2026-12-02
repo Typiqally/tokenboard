@@ -605,7 +605,7 @@ public actor IncrementalScanner {
 
 /// Tracks the working directory a log line names and turns it into a stored project identity. Claude Code
 /// writes `cwd` on every record; Codex writes it on `session_meta` and `turn_context`. The hash input is the
-/// normalised path and is kept only in memory, for one replay, so unchanged lines are not rehashed.
+/// project path and is kept only in memory, for one replay, so unchanged lines are not rehashed.
 private struct ProjectResolver {
     private static let marker = Data("\"cwd\"".utf8)
     let ledger: any LedgerStore
@@ -621,12 +621,12 @@ private struct ProjectResolver {
               let metadata = try? JSONDecoder().decode(ProjectSourceMetadata.self, from: line),
               let raw = metadata.workingDirectory(provider: provider),
               let directory = ProjectWorkingDirectory(raw) else { return nil }
-        if directory.normalizedPath == lastPath, let lastIdentity { return lastIdentity }
+        if directory.projectPath == lastPath, let lastIdentity { return lastIdentity }
         let identity = ProjectIdentity(
-            id: try await ledger.recordIdentityHash("project:" + directory.normalizedPath),
+            id: try await ledger.recordIdentityHash("project:" + directory.projectPath),
             label: directory.label
         )
-        lastPath = directory.normalizedPath
+        lastPath = directory.projectPath
         lastIdentity = identity
         return identity
     }

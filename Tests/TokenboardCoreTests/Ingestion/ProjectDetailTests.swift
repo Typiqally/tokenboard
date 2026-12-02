@@ -237,6 +237,72 @@ final class ProjectDetailTests: XCTestCase {
         XCTAssertEqual(try fixture.usageTotalTokens(), 440)
     }
 
+    func testAgentWorktreesCountAsTheRepositoryTheyBelongTo() {
+        let cases: [(String, String, String)] = [
+            ("/w/tokenboard/.claude/worktrees/peaceful-zhukovsky-3fc49d", "tokenboard", "/w/tokenboard"),
+            ("/w/tokenboard/.claude/worktrees/agent-a1/Sources/App", "tokenboard", "/w/tokenboard"),
+            ("/w/api/.worktrees/fix-login", "api", "/w/api"),
+            ("/Users/me/.codex/worktrees/1a2b/web", "web", "/Users/me/.codex/worktrees/web"),
+            ("/Users/me/.codex/worktrees/9z8y/web/src", "web", "/Users/me/.codex/worktrees/web"),
+            ("/w/tokenboard", "tokenboard", "/w/tokenboard"),
+            // A worktree folder without a name, or a global ~/.claude/worktrees, stays as it is rather than
+            // collapsing into the home directory and showing the account name.
+            ("/w/repo/.claude/worktrees", "worktrees", "/w/repo/.claude/worktrees"),
+            ("/Users/me/.claude/worktrees/sleepy-villani-811da7", "sleepy-villani-811da7",
+             "/Users/me/.claude/worktrees/sleepy-villani-811da7"),
+        ]
+        for (raw, label, projectPath) in cases {
+            let directory = ProjectWorkingDirectory(raw)
+            XCTAssertEqual(directory?.label, label, raw)
+            XCTAssertEqual(directory?.projectPath, projectPath, raw)
+        }
+    }
+
+    func testWorktreeSessionsAddUpUnderTheirRepository() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            Self.claude(id: "a", cwd: "/synthetic/work/alpha", at: "2026-08-05T10:01:00.000Z", input: 10, output: 1),
+            Self.claude(id: "b", cwd: "/synthetic/work/alpha/.claude/worktrees/sleepy-villani-811da7",
+                        at: "2026-08-05T10:02:00.000Z", input: 20, output: 2),
+            Self.claude(id: "c", cwd: "/synthetic/work/alpha/.claude/worktrees/agent-x/Sources",
+                        at: "2026-08-05T10:03:00.000Z", input: 30, output: 3),
+        ])
+        await fixture.scanner.setProjectDetailCollectionEnabled(true)
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+
+        XCTAssertEqual(try fixture.projectTotals(), ["alpha": 66] as [String: Int64])
+        try fixture.assertNoPathIsStored()
+    }
+
+    func testDetailFromOlderProjectRulesIsDeletedOnceAndThenRebuilt() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            Self.claude(id: "a", cwd: "/synthetic/work/alpha/.claude/worktrees/w1",
+                        at: "2026-08-05T10:01:00.000Z", input: 10, output: 1),
+        ])
+        await fixture.scanner.setProjectDetailCollectionEnabled(true)
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        // Simulate detail stored by the previous rules: a worktree recorded as its own project.
+        let connection = try SQLiteConnection(url: fixture.database)
+        try connection.execute("UPDATE project_labels SET label = 'w1';")
+        try connection.close()
+        XCTAssertEqual(try fixture.projectTotals(), ["w1": 11] as [String: Int64])
+
+        let firstReset = try await fixture.ledger.resetProjectDetailIfAttributionChanged()
+        XCTAssertTrue(firstReset)
+        let hasDetail = try await fixture.ledger.hasProjectDetail()
+        XCTAssertFalse(hasDetail, "old labels and their checkpoints are gone")
+        let secondReset = try await fixture.ledger.resetProjectDetailIfAttributionChanged()
+        XCTAssertFalse(secondReset, "the current rules are recorded, so later launches keep the detail")
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        XCTAssertEqual(try fixture.projectTotals(), ["alpha": 11] as [String: Int64], "rebuilt from the surviving log")
+        XCTAssertEqual(try fixture.projectTotalTokens(), try fixture.usageTotalTokens())
+    }
+
     func testHasProjectDetailSeesThisBuildsAndTheWebBuildsRows() async throws {
         let fixture = try await Fixture()
         defer { fixture.cleanup() }

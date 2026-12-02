@@ -1,16 +1,22 @@
 import Foundation
 
-/// The only part of a working directory Tokenboard keeps: its last path component, as a display label.
+/// The only part of a working directory Tokenboard keeps: its project's folder name, as a display label.
 ///
-/// The directory is normalised lexically (never visited) so `/a/b/../c` and `/a/c` are one project. The full
-/// normalised path is used once, in memory, as the input of an opaque salted hash that identifies the project;
-/// it is never stored.
+/// The directory is normalised lexically (never visited) so `/a/b/../c` and `/a/c` are one project. A git
+/// worktree that a coding agent created inside a known layout is folded back into the repository it belongs to,
+/// so every worktree of a repository counts as that repository. The project path is used once, in memory, as the
+/// input of an opaque salted hash that identifies the project; it is never stored.
 public struct ProjectWorkingDirectory: Equatable, Sendable {
     public static let maximumLabelLength = 80
     static let maximumPathBytes = 4096
+    /// Bumped whenever the rules that turn a directory into a project change, so stored detail is rebuilt.
+    public static let attributionVersion = 2
 
-    /// The lexically normalised absolute path. Hash it; never persist it.
+    /// The lexically normalised absolute path.
     public let normalizedPath: String
+    /// The path that identifies the project: the repository for a recognised worktree, otherwise
+    /// `normalizedPath`. Hash it; never persist it.
+    public let projectPath: String
     public let label: String
 
     public init?(_ rawPath: String) {
@@ -23,7 +29,9 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
             default: parts.append(part)
             }
         }
-        guard let last = parts.last else { return nil }
+        guard !parts.isEmpty else { return nil }
+        let project = Self.project(of: parts)
+        guard let last = project.last else { return nil }
         // Counted in Unicode scalars, as SQLite's `length` counts them. Line and paragraph separators (U+2028,
         // U+2029) are removed with the control and format characters, so a label is always one line.
         let removed = CharacterSet.controlCharacters.union(.newlines)
@@ -34,7 +42,36 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
         ))
         guard !label.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         normalizedPath = "/" + parts.joined(separator: "/")
+        projectPath = "/" + project.joined(separator: "/")
         self.label = label
+    }
+
+    /// The path components that identify the project, folding agent worktrees into their repository:
+    /// - `<repo>/.claude/worktrees/<name>/…` (Claude Code) and `<repo>/.worktrees/<name>/…` → `<repo>`;
+    /// - `<home>/.codex/worktrees/<id>/<repo>/…` (Codex) → one project per repository name, whatever the id.
+    /// Anything else is its own project.
+    static func project(of parts: [Substring]) -> [Substring] {
+        for index in parts.indices {
+            let next = index + 1
+            if parts[index] == ".claude", next + 1 < parts.count, parts[next] == "worktrees",
+               isRepository(parts[..<index]) {
+                return Array(parts[..<index])
+            }
+            if parts[index] == ".worktrees", next < parts.count, isRepository(parts[..<index]) {
+                return Array(parts[..<index])
+            }
+            if parts[index] == ".codex", next + 2 < parts.count, parts[next] == "worktrees" {
+                return Array(parts[...next]) + [parts[next + 2]]
+            }
+        }
+        return parts
+    }
+
+    /// A home directory (`/Users/<name>`, `/home/<name>`) or the root is never taken for a repository, so a
+    /// global `~/.claude/worktrees` can neither merge unrelated work nor show the account name as a project.
+    private static func isRepository(_ parts: ArraySlice<Substring>) -> Bool {
+        guard let first = parts.first else { return false }
+        return !((first == "Users" || first == "home") && parts.count <= 2)
     }
 }
 

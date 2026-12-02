@@ -25,6 +25,8 @@ protocol AppLedgerRuntime: Sendable {
     func hasProjectDetail() async throws -> Bool
     func hasCountedAgentActivity() async throws -> Bool
     func deleteProjectDetail() async throws
+    @discardableResult
+    func resetProjectDetailIfAttributionChanged(to version: Int) async throws -> Bool
     func shutdown() async throws
 }
 
@@ -47,6 +49,9 @@ extension AppLedgerRuntime {
     func hasCountedAgentActivity() async throws -> Bool { true }
 
     func deleteProjectDetail() async throws {}
+
+    @discardableResult
+    func resetProjectDetailIfAttributionChanged(to version: Int) async throws -> Bool { false }
 }
 
 protocol AppUsageQuerying: Sendable {

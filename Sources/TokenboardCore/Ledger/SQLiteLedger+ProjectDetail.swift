@@ -122,6 +122,28 @@ extension SQLiteLedger: ProjectDetailStore {
         try connection.checkpointWAL()
     }
 
+    /// Detail attributed under older project rules is deleted (securely, as by `deleteProjectDetail`) so the next
+    /// replay rebuilds it from surviving logs; the rules' version is then recorded. Returns whether it deleted.
+    @discardableResult
+    public func resetProjectDetailIfAttributionChanged(
+        to version: Int = ProjectWorkingDirectory.attributionVersion
+    ) throws -> Bool {
+        let connection = try requiredConnection()
+        let stored = try connection.queryStrings(
+            "SELECT CAST(value AS TEXT) FROM app_metadata WHERE key = 'project_attribution_version';"
+        ).first.flatMap { Int($0) }
+        guard stored != version else { return false }
+        let reset = try hasProjectDetail()
+        if reset { try deleteProjectDetail() }
+        try connection.execute(
+            """
+            INSERT INTO app_metadata(key, value) VALUES('project_attribution_version', CAST('\(version)' AS BLOB))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """
+        )
+        return reset
+    }
+
     /// Whether any project detail is stored, from this build or the web start page build.
     public func hasProjectDetail() throws -> Bool {
         let connection = try requiredConnection()
