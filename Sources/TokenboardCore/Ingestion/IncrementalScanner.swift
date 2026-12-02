@@ -96,15 +96,24 @@ public actor IncrementalScanner {
         }
         try sourceOperation(.didOpenSource)
         try Task.checkCancellation()
-        let stableSourceID: String
+        let identity: SourceIdentity
         do {
-            stableSourceID = try sourceProbe.stableID(in: source, provider: provider)
+            identity = try sourceProbe.identity(in: source, provider: provider)
         } catch SourceProbeError.missingStableIdentity {
             return attention(.missingStableIdentity, offset: 0)
         }
+        let stableSourceID = identity.stableID
 
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
-        let storedCheckpoint = try await ledger.checkpoint(for: fingerprint)
+        var storedCheckpoint = try await ledger.checkpoint(for: fingerprint)
+        if storedCheckpoint == nil, let legacyStableID = identity.legacyStableID {
+            storedCheckpoint = try await adoptLegacyCheckpoint(
+                legacyStableID: legacyStableID,
+                fingerprint: fingerprint,
+                provider: provider,
+                source: source
+            )
+        }
         let metadata = FileMetadata(size: source.size, modificationTime: source.modificationTime)
         var checkpoint = storedCheckpoint
             ?? emptyCheckpoint(fingerprint: fingerprint, provider: provider, metadata: metadata)
@@ -233,7 +242,7 @@ public actor IncrementalScanner {
         try Task.checkCancellation()
         let stableSourceID: String
         do {
-            stableSourceID = try sourceProbe.stableID(in: source, provider: provider)
+            stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
         } catch SourceProbeError.missingStableIdentity {
             return attention(.missingStableIdentity, offset: 0)
         }
@@ -338,7 +347,7 @@ public actor IncrementalScanner {
         try Task.checkCancellation()
         let stableSourceID: String
         do {
-            stableSourceID = try sourceProbe.stableID(in: source, provider: provider)
+            stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
         } catch SourceProbeError.missingStableIdentity {
             return attention(.missingStableIdentity, offset: 0)
         }
@@ -419,7 +428,7 @@ public actor IncrementalScanner {
         func isCurrent() -> Bool { projectDetailEnabled && projectDetailGeneration == generation }
 
         let source = try RetainedSourceFile(url: file)
-        let stableSourceID = try sourceProbe.stableID(in: source, provider: provider)
+        let stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
         guard let base = try await ledger.checkpoint(for: fingerprint),
               try await preflightAttention(for: base, in: source, size: source.size) == nil else { return }
@@ -478,6 +487,31 @@ public actor IncrementalScanner {
                 checkpoint: checkpoint
             ) else { return }
         }
+    }
+
+    /// Carries over the checkpoint a source was stored under before it had an identity of its own.
+    ///
+    /// Earlier versions keyed a Claude Code subagent transcript by its parent's session id, so whichever of the
+    /// two files was scanned first owned that checkpoint and the others were refused as replaced. The legacy
+    /// checkpoint is re-keyed to this source only when this source's bytes verify against it, which means these
+    /// lines were the ones counted under it; the parent then imports from its first byte, as it never was.
+    /// Otherwise this source was never counted and starts empty.
+    private func adoptLegacyCheckpoint(
+        legacyStableID: String,
+        fingerprint: String,
+        provider: Provider,
+        source: RetainedSourceFile
+    ) async throws -> SourceCheckpoint? {
+        let legacyFingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: legacyStableID)
+        guard legacyFingerprint != fingerprint,
+              let legacy = try await ledger.checkpoint(for: legacyFingerprint),
+              legacy.byteOffset > 0,
+              try await preflightAttention(for: legacy, in: source, size: source.size) == nil,
+              try await ledger.adoptCheckpoint(from: legacyFingerprint, to: fingerprint, expecting: legacy) else {
+            return nil
+        }
+        Self.logger.info("Moved a subagent transcript's checkpoint off its parent's session key")
+        return try await ledger.checkpoint(for: fingerprint)
     }
 
     private func emptyCheckpoint(

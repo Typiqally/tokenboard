@@ -427,6 +427,45 @@ public actor SQLiteLedger: LedgerStore {
         }
     }
 
+    public func adoptCheckpoint(
+        from legacyFingerprint: String,
+        to fingerprint: String,
+        expecting expected: SourceCheckpoint
+    ) throws -> Bool {
+        let connection = try requiredConnection()
+        guard isOpaqueDigest(legacyFingerprint), isOpaqueDigest(fingerprint), legacyFingerprint != fingerprint,
+              expected.fingerprint == legacyFingerprint else {
+            throw LedgerValidationError.invalidCheckpointFingerprint
+        }
+        try connection.beginTransaction()
+        do {
+            guard try checkpoint(for: fingerprint) == nil,
+                  try checkpoint(for: legacyFingerprint) == expected else {
+                try connection.rollbackTransaction()
+                return false
+            }
+            // Every table keyed by a source fingerprint moves with it, so the backfill marker, skipped records and
+            // project detail stay attached to the lines they describe.
+            for sql in [
+                "UPDATE source_checkpoints SET fingerprint = ? WHERE fingerprint = ?;",
+                "UPDATE skipped_records SET source_fingerprint = ? WHERE source_fingerprint = ?;",
+                "UPDATE project_detail_checkpoints SET fingerprint = ? WHERE fingerprint = ?;",
+                "UPDATE project_usage_buckets SET session_id = ? WHERE session_id = ?;"
+            ] {
+                let statement = try prepare(sql, using: connection)
+                defer { sqlite3_finalize(statement) }
+                try bind(fingerprint, to: statement, at: 1, using: connection)
+                try bind(legacyFingerprint, to: statement, at: 2, using: connection)
+                try stepDone(statement, using: connection)
+            }
+            try connection.commitTransaction()
+            return true
+        } catch {
+            try? connection.rollbackTransaction()
+            throw error
+        }
+    }
+
     public func sourceFingerprint(provider: Provider, stableID: String) throws -> String {
         try requiredPrivacyHasher().fingerprint(provider: provider, stableID: stableID)
     }

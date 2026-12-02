@@ -140,6 +140,13 @@ public protocol LedgerStore: Sendable {
         calendar: Calendar
     ) async throws -> [AgentActivityRow]
     func checkpoint(for fingerprint: String) async throws -> SourceCheckpoint?
+    /// Re-keys the checkpoint stored under `legacyFingerprint`, and everything stored by that source, to
+    /// `fingerprint`, only while it still equals `expected` and `fingerprint` has none. Returns whether it moved.
+    func adoptCheckpoint(
+        from legacyFingerprint: String,
+        to fingerprint: String,
+        expecting expected: SourceCheckpoint
+    ) async throws -> Bool
     func sourceFingerprint(provider: Provider, stableID: String) async throws -> String
     func recordIdentityHash(_ value: String) async throws -> String
     func pricingSnapshot() async throws -> PricingSnapshot
@@ -166,6 +173,15 @@ public extension LedgerStore {
         calendar: Calendar
     ) async throws -> [AgentActivityRow] {
         []
+    }
+
+    /// Stores without legacy source keys have nothing to adopt.
+    func adoptCheckpoint(
+        from legacyFingerprint: String,
+        to fingerprint: String,
+        expecting expected: SourceCheckpoint
+    ) async throws -> Bool {
+        false
     }
 
     func hourlyUsageRows(

@@ -4,6 +4,19 @@ public enum SourceProbeError: Error, Equatable, Sendable {
     case missingStableIdentity
 }
 
+/// Who a log file belongs to: the key its checkpoint is stored under.
+public struct SourceIdentity: Equatable, Sendable {
+    public let stableID: String
+    /// The key this source was stored under before it got an identity of its own, when that differs. Claude Code
+    /// subagent transcripts carry their parent's `sessionId`, so earlier versions keyed them by it.
+    public let legacyStableID: String?
+
+    public init(stableID: String, legacyStableID: String? = nil) {
+        self.stableID = stableID
+        self.legacyStableID = legacyStableID
+    }
+}
+
 public struct SourceProbe: Sendable {
     private static let maximumBytes = 8 * 1024 * 1024
     private static let chunkSize = 64 * 1024
@@ -11,10 +24,14 @@ public struct SourceProbe: Sendable {
     public init() {}
 
     public func stableID(at file: URL, provider: Provider) throws -> String {
-        try stableID(in: RetainedSourceFile(url: file), provider: provider)
+        try identity(at: file, provider: provider).stableID
     }
 
-    func stableID(in source: RetainedSourceFile, provider: Provider) throws -> String {
+    public func identity(at file: URL, provider: Provider) throws -> SourceIdentity {
+        try identity(in: RetainedSourceFile(url: file), provider: provider)
+    }
+
+    func identity(in source: RetainedSourceFile, provider: Provider) throws -> SourceIdentity {
         var bytesRead = 0
         var partialLine = Data()
         let capturedLimit = min(source.size, Int64(Self.maximumBytes))
@@ -32,8 +49,8 @@ public struct SourceProbe: Sendable {
             while index < chunk.endIndex {
                 if chunk[index] == 0x0A {
                     partialLine.append(contentsOf: chunk[segmentStart..<index])
-                    if let stableID = stableID(in: partialLine, provider: provider) {
-                        return stableID
+                    if let identity = identity(in: partialLine, provider: provider) {
+                        return identity
                     }
                     partialLine.removeAll(keepingCapacity: true)
                     segmentStart = chunk.index(after: index)
@@ -46,24 +63,38 @@ public struct SourceProbe: Sendable {
         throw SourceProbeError.missingStableIdentity
     }
 
-    private func stableID(in line: Data, provider: Provider) -> String? {
+    /// The identity named by the first line that carries one.
+    ///
+    /// A Claude Code subagent transcript (`<session>/subagents/agent-<id>.jsonl`) repeats its parent's `sessionId`
+    /// and starts with a sidechain line carrying its `agentId`; that pair names it. Main transcripts keep the bare
+    /// session id, so their existing checkpoints stay valid.
+    private func identity(in line: Data, provider: Provider) -> SourceIdentity? {
         guard !line.isEmpty,
               let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
             return nil
         }
 
-        let candidate: String?
         switch provider {
         case .claudeCode:
-            candidate = object["sessionId"] as? String ?? object["session_id"] as? String
-        case .codex:
-            guard object["type"] as? String == "session_meta",
-                  let payload = object["payload"] as? [String: Any] else {
+            guard let session = nonEmpty(object["sessionId"] as? String ?? object["session_id"] as? String) else {
                 return nil
             }
-            candidate = payload["id"] as? String ?? payload["session_id"] as? String
+            guard object["isSidechain"] as? Bool == true, let agent = nonEmpty(object["agentId"]) else {
+                return SourceIdentity(stableID: session)
+            }
+            return SourceIdentity(stableID: "\(session)/agent/\(agent)", legacyStableID: session)
+        case .codex:
+            guard object["type"] as? String == "session_meta",
+                  let payload = object["payload"] as? [String: Any],
+                  let session = nonEmpty(payload["id"] as? String ?? payload["session_id"] as? String) else {
+                return nil
+            }
+            return SourceIdentity(stableID: session)
         }
-        guard let candidate, !candidate.isEmpty else { return nil }
-        return candidate
+    }
+
+    private func nonEmpty(_ value: Any?) -> String? {
+        guard let value = value as? String, !value.isEmpty else { return nil }
+        return value
     }
 }
