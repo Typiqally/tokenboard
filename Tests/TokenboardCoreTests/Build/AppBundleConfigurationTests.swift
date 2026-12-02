@@ -76,8 +76,8 @@ final class AppBundleConfigurationTests: XCTestCase {
         XCTAssertEqual(plist["LSMinimumSystemVersion"] as? String, "14.0")
         XCTAssertEqual(plist["CFBundleIdentifier"] as? String, BuildInfo.bundleIdentifier)
         XCTAssertEqual(plist["CFBundleIconFile"] as? String, "Tokenboard.icns")
-        XCTAssertEqual(plist["CFBundleShortVersionString"] as? String, "0.9.5")
-        XCTAssertEqual(plist["CFBundleVersion"] as? String, "20")
+        XCTAssertEqual(plist["CFBundleShortVersionString"] as? String, "0.10.0")
+        XCTAssertEqual(plist["CFBundleVersion"] as? String, "21")
         let shortVersion = try XCTUnwrap(plist["CFBundleShortVersionString"] as? String)
         XCTAssertNotNil(
             shortVersion.range(
