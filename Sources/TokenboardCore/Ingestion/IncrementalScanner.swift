@@ -276,7 +276,7 @@ public actor IncrementalScanner {
         var usage: [NormalizedUsage] = []
         var agentActivity: [AgentActivityObservation] = []
         var claims: [BilledResponseClaim] = []
-        let owners = try await ledger.billedResponseOwners(Set(contributions.compactMap(\.contribution.responseID)))
+        let owners = try await owners(of: contributions.compactMap(\.contribution.responseID))
         var filter = BilledResponseFilter(source: source, followsCopy: followsCopiedResponse, owners: owners)
         for (lineOffset, contribution) in contributions {
             var countsUsage = true
@@ -305,6 +305,12 @@ public actor IncrementalScanner {
         }
         followsCopiedResponse = filter.followsCopy
         return (usage, agentActivity, claims)
+    }
+
+    /// Who counted these responses; a batch without any (every Codex batch) skips the ledger round trip.
+    private func owners(of ids: [BilledResponseID]) async throws -> [BilledResponseID: BilledResponseOwner] {
+        guard !ids.isEmpty else { return [:] }
+        return try await ledger.billedResponseOwners(Set(ids))
     }
 
     /// Corrects the part of a source imported before billed responses were recorded, once: responses another
@@ -385,7 +391,7 @@ public actor IncrementalScanner {
         }
 
         // The old import counted every admitted usage record and all activity; keep what counts once.
-        let owners = try await ledger.billedResponseOwners(Set(contributions.compactMap(\.contribution.responseID)))
+        let owners = try await owners(of: contributions.compactMap(\.contribution.responseID))
         var filter = BilledResponseFilter(source: responseSource, followsCopy: false, owners: owners)
         var correction = BilledResponseCorrection()
         for (lineOffset, contribution) in contributions {
@@ -690,7 +696,7 @@ public actor IncrementalScanner {
                 checkpoint.offset = line.endOffset
                 checkpoint.lineHash = try await hash(line.data)
             }
-            let owners = try await ledger.billedResponseOwners(Set(attributed.compactMap(\.id)))
+            let owners = try await owners(of: attributed.compactMap(\.id))
             for entry in attributed {
                 if let id = entry.id, let owner = owners[id],
                    owner != BilledResponseOwner(source: responseSource, lineOffset: entry.lineOffset) {
