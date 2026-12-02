@@ -125,7 +125,8 @@ public actor IncrementalScanner {
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
-            state: checkpoint.adapterState
+            state: checkpoint.adapterState,
+            cumulativeMetrics: checkpoint.cumulativeMetrics
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.lastUsageIdentityHash,
@@ -446,7 +447,8 @@ public actor IncrementalScanner {
         var adapter = ScannerAdapter(
             provider: provider,
             stableSourceID: stableSourceID,
-            state: checkpoint.currentModel.map { [AdapterStateKey.currentModel.rawValue: $0] } ?? [:]
+            state: checkpoint.currentModel.map { [AdapterStateKey.currentModel.rawValue: $0] } ?? [:],
+            cumulativeMetrics: checkpoint.cumulative
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.usageHash,
@@ -790,14 +792,20 @@ private enum ScannerAdapter {
     case claude(ClaudeCodeAdapter)
     case codex(CodexAdapter)
 
-    init(provider: Provider, stableSourceID: String, state: [String: String]) {
+    init(
+        provider: Provider,
+        stableSourceID: String,
+        state: [String: String],
+        cumulativeMetrics: [UsageMetric: Int64] = [:]
+    ) {
         switch provider {
         case .claudeCode:
             self = .claude(ClaudeCodeAdapter(checkpointState: state))
         case .codex:
             self = .codex(CodexAdapter(
                 stableSourceID: stableSourceID,
-                currentModel: state[AdapterStateKey.currentModel.rawValue]
+                checkpointState: state,
+                lastCumulativeMetrics: cumulativeMetrics
             ))
         }
     }

@@ -154,3 +154,83 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(diagnostic.kind, .malformedRecord)
     }
 }
+
+/// Conservative Codex activity rules, on the shapes `Scripts/probe-log-structure.sh` defines.
+final class CodexAdapterActivityTests: XCTestCase {
+    func testRootTurnStartBecomesATaskOnTheNextNewBilledTokenCount() {
+        var adapter = CodexAdapter(stableSourceID: "s", currentModel: "gpt-test")
+        XCTAssertEqual(adapter.consume(line: event(#""type":"task_started","turn_id":"t-1","root_turn_id":"t-1""#)), .ignored)
+        XCTAssertEqual(adapter.consume(line: event(#""type":"user_message","message":"x""#)), .ignored)
+
+        XCTAssertEqual(tasks(adapter.consume(line: tokenCount(total: 100))), 1)
+        XCTAssertEqual(tasks(adapter.consume(line: tokenCount(total: 120))), 0)
+    }
+
+    func testNestedTurnsAndAutomatedSessionsStartNoTask() {
+        var nested = CodexAdapter(stableSourceID: "s", currentModel: "gpt-test")
+        _ = nested.consume(line: event(#""type":"turn_started","turn_id":"t-2","root_turn_id":"t-1""#))
+        XCTAssertEqual(tasks(nested.consume(line: tokenCount(total: 100))), 0)
+
+        var automated = CodexAdapter(currentModel: "gpt-test")
+        _ = automated.consume(line: Data(#"{"type":"session_meta","payload":{"id":"s","source":{"subagent":"review"}}}"#.utf8))
+        _ = automated.consume(line: event(#""type":"task_started","turn_id":"t-1""#))
+        _ = automated.consume(line: event(#""type":"user_message""#))
+        XCTAssertEqual(tasks(automated.consume(line: tokenCount(total: 100))), 0)
+        XCTAssertEqual(automated.checkpointState["automated_session"], "true")
+    }
+
+    func testARepeatedCumulativeSnapshotDoesNotCarryTheTask() {
+        var adapter = CodexAdapter(
+            stableSourceID: "s",
+            checkpointState: ["current_model": "gpt-test", "pending_task": "true"],
+            lastCumulativeMetrics: [
+                .inputUnclassified: 60, .inputCacheRead: 0, .inputCacheWrite: 0, .output: 40,
+                .detailReasoningOutput: 0
+            ]
+        )
+        XCTAssertEqual(tasks(adapter.consume(line: tokenCount(total: 100))), 0, "repeats the checkpoint's snapshot")
+        XCTAssertEqual(tasks(adapter.consume(line: tokenCount(total: 130))), 1)
+    }
+
+    func testFunctionAndCustomToolCallsCountForTheCurrentModel() {
+        var adapter = CodexAdapter(stableSourceID: "s")
+        let call = Data(#"{"timestamp":"2026-08-05T10:00:00Z","type":"response_item","payload":{"type":"function_call","name":"shell"}}"#.utf8)
+        XCTAssertEqual(adapter.consume(line: call), .ignored, "no model to attribute to yet")
+
+        _ = adapter.consume(line: Data(#"{"type":"turn_context","payload":{"model":"gpt-test"}}"#.utf8))
+        let custom = Data(#"{"timestamp":"2026-08-05T10:00:00Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch"}}"#.utf8)
+        let output = Data(#"{"timestamp":"2026-08-05T10:00:00Z","type":"response_item","payload":{"type":"function_call_output"}}"#.utf8)
+        XCTAssertEqual(adapter.consume(line: call), .activity(AgentActivityObservation(
+            provider: .codex,
+            observedModelID: "gpt-test",
+            timestamp: ISO8601DateFormatter().date(from: "2026-08-05T10:00:00Z")!,
+            delta: AgentActivityDelta(toolCalls: 1)
+        )))
+        guard case .activity = adapter.consume(line: custom) else { return XCTFail("expected a tool call") }
+        XCTAssertEqual(adapter.consume(line: output), .ignored)
+    }
+
+    func testUnexpectedActivityShapesNeverSkipRecords() {
+        var adapter = CodexAdapter(currentModel: "gpt-test")
+        XCTAssertEqual(adapter.consume(line: Data(#"{"type":"session_meta","payload":{"id":"s","source":[1]}}"#.utf8)), .ignored)
+        XCTAssertEqual(adapter.consume(line: event(#""type":"task_started","turn_id":7,"root_turn_id":{}"#)), .ignored)
+        XCTAssertEqual(tasks(adapter.consume(line: tokenCount(total: 100))), 1)
+    }
+
+    private func event(_ payload: String) -> Data {
+        Data(#"{"timestamp":"2026-08-05T09:59:00Z","type":"event_msg","payload":{\#(payload)}}"#.utf8)
+    }
+
+    /// Last request 5 in + 2 out; the cumulative snapshot is `total` tokens, 40 of them output.
+    private func tokenCount(total: Int) -> Data {
+        Data(#"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5,"cached_input_tokens":0,"output_tokens":2,"total_tokens":7},"total_token_usage":{"input_tokens":\#(total - 40),"cached_input_tokens":0,"output_tokens":40,"total_tokens":\#(total)}}}}"#.utf8)
+    }
+
+    private func tasks(_ result: AdapterResult) -> Int64 {
+        guard case let .usage(parsed) = result else {
+            XCTFail("expected usage, got \(result)")
+            return -1
+        }
+        return parsed.activity.tasks
+    }
+}

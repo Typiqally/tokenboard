@@ -115,7 +115,7 @@ final class AgentActivityCountingTests: XCTestCase {
         XCTAssertEqual(after.all[.requests], 1, "only the request below the usage prefix is backfilled")
     }
 
-    func testMigrationArmsOnlyClaudeCodeSourcesImportedByTheOldParser() async throws {
+    func testMigrationsArmOnlySourcesImportedByAParserThatCountedNoAdapterActivity() async throws {
         let directory = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -133,7 +133,8 @@ final class AgentActivityCountingTests: XCTestCase {
               cumulative_metrics_json, adapter_state_json, agent_activity_counted_from_offset)
             VALUES('\(digest("a"))', 'claude_code', 1, 500, 500, '{}', '{}', 0),
                   ('\(digest("b"))', 'claude_code', 2, 700, 700, '{}', '{}', 0),
-                  ('\(digest("c"))', 'codex', 1, 900, 900, '{}', '{}', 300);
+                  ('\(digest("c"))', 'codex', 1, 900, 900, '{}', '{}', 300),
+                  ('\(digest("d"))', 'codex', 2, 400, 400, '{}', '{}', 0);
             """
         )
         try connection.close()
@@ -143,13 +144,87 @@ final class AgentActivityCountingTests: XCTestCase {
 
         let oldClaude = try await ledger.agentActivityBackfillPrefix(for: digest("a"))
         let newClaude = try await ledger.agentActivityBackfillPrefix(for: digest("b"))
-        let codex = try await ledger.agentActivityBackfillPrefix(for: digest("c"))
+        let oldCodex = try await ledger.agentActivityBackfillPrefix(for: digest("c"))
+        let newCodex = try await ledger.agentActivityBackfillPrefix(for: digest("d"))
         XCTAssertEqual(oldClaude, AgentActivityBackfillPrefix(usageEnd: 0, adapterEnd: 500))
         XCTAssertEqual(newClaude, .counted)
-        XCTAssertEqual(codex, AgentActivityBackfillPrefix(usageEnd: 300, adapterEnd: 0))
+        XCTAssertEqual(oldCodex, AgentActivityBackfillPrefix(usageEnd: 300, adapterEnd: 900))
+        XCTAssertEqual(newCodex, .counted)
+    }
+
+    func testCodexScanCountsHumanTurnsAndToolCallsButNotRepeatedSnapshotsOrSubagentTurns() async throws {
+        let setup = try await makeSetup()
+        defer { try? FileManager.default.removeItem(at: setup.directory) }
+        let human = setup.directory.appending(path: "rollout-human.jsonl")
+        let subagent = setup.directory.appending(path: "rollout-subagent.jsonl")
+        try write([
+            #"{"type":"session_meta","payload":{"id":"codex-a","source":"cli"}}"#,
+            #"{"type":"turn_context","payload":{"model":"gpt-test"}}"#,
+            codexTurnStarted(turn: "t-1"),
+            #"{"timestamp":"2026-08-05T10:00:00Z","type":"response_item","payload":{"type":"function_call","name":"shell"}}"#,
+            #"{"timestamp":"2026-08-05T10:00:01Z","type":"response_item","payload":{"type":"function_call_output"}}"#,
+            codexTokenCount(at: "10:00:02", total: 140),
+            codexTurnStarted(turn: "t-2"),
+            codexTokenCount(at: "10:01:00", total: 140),
+            #"{"timestamp":"2026-08-05T10:01:01Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch"}}"#,
+            codexTokenCount(at: "10:01:02", total: 160)
+        ], to: human)
+        try write([
+            #"{"type":"session_meta","payload":{"id":"codex-b","source":{"subagent":{"review":{}}}}}"#,
+            #"{"type":"turn_context","payload":{"model":"gpt-test"}}"#,
+            codexTurnStarted(turn: "t-9"),
+            #"{"timestamp":"2026-08-05T10:02:00Z","type":"response_item","payload":{"type":"function_call","name":"shell"}}"#,
+            codexTokenCount(at: "10:02:01", total: 50)
+        ], to: subagent)
+
+        _ = try await setup.scanner.scan(file: human, provider: .codex)
+        _ = try await setup.scanner.scan(file: subagent, provider: .codex)
+
+        let totals = try await totals(setup.ledger)
+        XCTAssertEqual(totals.adapter, [.tasks: 2, .toolCalls: 3], "the repeated snapshot does not carry turn t-2")
+        XCTAssertEqual(totals.all[.requests], 3)
+    }
+
+    func testCodexBackfillCountsTasksAndToolCallsOnceWithoutRecountingUsage() async throws {
+        let setup = try await makeSetup()
+        defer { try? FileManager.default.removeItem(at: setup.directory) }
+        let file = setup.directory.appending(path: "rollout.jsonl")
+        try write([
+            #"{"type":"session_meta","payload":{"id":"codex-a"}}"#,
+            #"{"type":"turn_context","payload":{"model":"gpt-test"}}"#,
+            #"{"timestamp":"2026-08-05T09:59:00Z","type":"event_msg","payload":{"type":"user_message","message":"x"}}"#,
+            #"{"timestamp":"2026-08-05T10:00:00Z","type":"response_item","payload":{"type":"function_call","name":"shell"}}"#,
+            codexTokenCount(at: "10:00:02", total: 140)
+        ], to: file)
+        _ = try await setup.scanner.scan(file: file, provider: .codex)
+        try execute(
+            """
+            DELETE FROM agent_activity_buckets WHERE counter IN ('tasks', 'tool_calls');
+            UPDATE source_checkpoints SET parser_version = 1, adapter_state_json = '{"current_model":"gpt-test"}',
+              adapter_activity_counted_from_offset = byte_offset;
+            """,
+            in: setup.directory
+        )
+        let before = try await totals(setup.ledger)
+
+        _ = try await setup.scanner.backfillAgentActivity(file: file, provider: .codex)
+        _ = try await setup.scanner.backfillAgentActivity(file: file, provider: .codex)
+
+        let after = try await totals(setup.ledger)
+        XCTAssertEqual(after.adapter, [.tasks: 1, .toolCalls: 1])
+        XCTAssertEqual(after.usageDerived, before.usageDerived)
     }
 
     // MARK: - Fixtures
+
+    private func codexTurnStarted(turn: String) -> String {
+        #"{"timestamp":"2026-08-05T09:59:00Z","type":"event_msg","payload":{"type":"task_started","turn_id":"\#(turn)"}}"#
+    }
+
+    /// A token count whose last request used 7 tokens; `total` names the cumulative snapshot.
+    private func codexTokenCount(at time: String, total: Int) -> String {
+        #"{"timestamp":"2026-08-05T\#(time)Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5,"cached_input_tokens":1,"output_tokens":2,"total_tokens":7},"total_token_usage":{"input_tokens":\#(total - 40),"cached_input_tokens":20,"output_tokens":40,"total_tokens":\#(total)}}}}"#
+    }
 
     /// Two tasks with five tool calls (one on a duplicate usage line, one server tool), one edit (+2 −1) and one
     /// created file (3 lines), plus a failed edit that does not count.

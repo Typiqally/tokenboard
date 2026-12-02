@@ -55,13 +55,15 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
     case currentModel = "current_model"
     /// A human prompt that has not received a billed response yet.
     case pendingTask = "pending_task"
+    /// A Codex session started by another agent or by Codex itself, whose prompts are not human tasks.
+    case automatedSession = "automated_session"
 
     public static let flagValue = "true"
 
     public func accepts(_ value: String) -> Bool {
         switch self {
         case .currentModel: ModelIdentifierPolicy.isContentSafe(value)
-        case .pendingTask: value == Self.flagValue
+        case .pendingTask, .automatedSession: value == Self.flagValue
         }
     }
 }

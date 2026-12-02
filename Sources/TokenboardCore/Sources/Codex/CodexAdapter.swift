@@ -1,19 +1,63 @@
 import Foundation
 
+/// Reads Codex rollouts: billed usage from `token_count` events, plus the agent activity defined in
+/// `AgentActivityCounter`, limited to the shapes `Scripts/probe-log-structure.sh` defines. No Codex logs have been
+/// probed yet, so the rules are deliberately conservative:
+/// - A task starts at a root `task_started` / `turn_started` event (no `root_turn_id`, or one equal to `turn_id`)
+///   or a `user_message` event, outside sessions another agent or Codex itself started (`session_meta.source`
+///   naming a subagent or internal source). It is counted on the next `token_count` with a positive token total
+///   that does not repeat the previous cumulative snapshot, attributed to the current model. Starts without such
+///   a response collapse into the next task.
+/// - Tool calls are `function_call` and `custom_tool_call` response items, in every session.
+/// - Changed lines are not counted: the probe lists candidate patch shapes but no rule to count them by, and a
+///   guess could double count when several events describe one patch.
 public struct CodexAdapter: StatefulLogAdapter {
-    public static let parserVersion = 1
+    public static let parserVersion = 2
+
+    private static let automatedSources: Set<String> = ["subagent", "sub_agent", "internal"]
 
     private var stableSourceID: String?
     private var currentModel: String?
+    private var pendingTask: Bool
+    private var automatedSession: Bool
+    /// The last cumulative snapshot seen, so an unchanged repeat (a rate-limit-only update) carries no task.
+    private var lastCumulativeMetrics: [UsageMetric: Int64]
 
-    public init(stableSourceID: String? = nil, currentModel: String? = nil) {
+    public init(
+        stableSourceID: String? = nil,
+        currentModel: String? = nil,
+        pendingTask: Bool = false,
+        automatedSession: Bool = false,
+        lastCumulativeMetrics: [UsageMetric: Int64] = [:]
+    ) {
         self.stableSourceID = stableSourceID
         self.currentModel = currentModel?.isEmpty == false ? currentModel : nil
+        self.pendingTask = pendingTask
+        self.automatedSession = automatedSession
+        self.lastCumulativeMetrics = lastCumulativeMetrics
+    }
+
+    /// Restores the state `checkpointState` saved, with the cumulative snapshot the checkpoint stores separately.
+    public init(
+        stableSourceID: String?,
+        checkpointState state: [String: String],
+        lastCumulativeMetrics: [UsageMetric: Int64]
+    ) {
+        self.init(
+            stableSourceID: stableSourceID,
+            currentModel: state[AdapterStateKey.currentModel.rawValue],
+            pendingTask: state[AdapterStateKey.pendingTask.rawValue] == AdapterStateKey.flagValue,
+            automatedSession: state[AdapterStateKey.automatedSession.rawValue] == AdapterStateKey.flagValue,
+            lastCumulativeMetrics: lastCumulativeMetrics
+        )
     }
 
     public var checkpointState: [String: String] {
-        guard let currentModel else { return [:] }
-        return ["current_model": currentModel]
+        var state: [String: String] = [:]
+        if let currentModel { state[AdapterStateKey.currentModel.rawValue] = currentModel }
+        if pendingTask { state[AdapterStateKey.pendingTask.rawValue] = AdapterStateKey.flagValue }
+        if automatedSession { state[AdapterStateKey.automatedSession.rawValue] = AdapterStateKey.flagValue }
+        return state
     }
 
     public mutating func consume(line: Data) -> AdapterResult {
@@ -27,6 +71,7 @@ public struct CodexAdapter: StatefulLogAdapter {
         switch record.type {
         case "session_meta":
             stableSourceID = record.payload?.id ?? record.payload?.sessionID
+            automatedSession = record.payload?.source?.isAutomated(Self.automatedSources) ?? false
             return .ignored
         case "turn_context":
             guard let model = record.payload?.model, !model.isEmpty else {
@@ -34,10 +79,27 @@ public struct CodexAdapter: StatefulLogAdapter {
             }
             currentModel = model
             return .ignored
+        case "response_item":
+            return toolCall(record)
         case "event_msg":
             break
         default:
             return .ignored
+        }
+
+        switch record.payload?.type {
+        case "task_started", "turn_started":
+            if record.payload?.startsRootTurn == true, !automatedSession {
+                pendingTask = true
+            }
+            return .ignored
+        case "user_message":
+            if !automatedSession {
+                pendingTask = true
+            }
+            return .ignored
+        default:
+            break
         }
 
         guard record.payload?.type == "token_count" else {
@@ -96,14 +158,41 @@ public struct CodexAdapter: StatefulLogAdapter {
                 stableSourceID: stableSourceID,
                 stableUsageID: info.total.map { "\(timestampValue):\($0.total)" }
             )
+            let cumulative = info.total.map(Self.cumulativeMetrics) ?? [:]
+            let repeatsSnapshot = !cumulative.isEmpty && cumulative == lastCumulativeMetrics
+            if !cumulative.isEmpty {
+                lastCumulativeMetrics = cumulative
+            }
+            var activity = AgentActivityDelta.zero
+            if pendingTask, !repeatsSnapshot, normalized.tokenTotal > 0 {
+                activity.tasks = 1
+                pendingTask = false
+            }
             return .usage(.init(
                 usage: normalized,
-                cumulativeMetrics: info.total.map(Self.cumulativeMetrics) ?? [:],
-                diagnostics: diagnostics
+                cumulativeMetrics: cumulative,
+                diagnostics: diagnostics,
+                activity: activity
             ))
         } catch {
             return .skipped(.init(kind: .malformedRecord, message: "Codex record has invalid counters"))
         }
+    }
+
+    /// A tool the model asked to run. Without a model or a valid timestamp it cannot be attributed and is left out.
+    private func toolCall(_ record: CodexRecord) -> AdapterResult {
+        guard let type = record.payload?.type, type == "function_call" || type == "custom_tool_call",
+              let currentModel,
+              let timestampValue = record.timestamp,
+              let timestamp = TimestampParser.parse(timestampValue) else {
+            return .ignored
+        }
+        return .activity(AgentActivityObservation(
+            provider: .codex,
+            observedModelID: currentModel,
+            timestamp: timestamp,
+            delta: AgentActivityDelta(toolCalls: 1)
+        ))
     }
 
     private static func cumulativeMetrics(for snapshot: TokenSnapshot) -> [UsageMetric: Int64] {
@@ -130,10 +219,57 @@ private struct CodexPayload: Decodable {
     let sessionID: String?
     let model: String?
     let info: TokenCountInfo?
+    let source: CodexSessionSource?
+    let turnID: String?
+    let rootTurnID: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, id, model, info
+        case type, id, model, info, source
         case sessionID = "session_id"
+        case turnID = "turn_id"
+        case rootTurnID = "root_turn_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        type = try values.decodeIfPresent(String.self, forKey: .type)
+        id = try values.decodeIfPresent(String.self, forKey: .id)
+        sessionID = try values.decodeIfPresent(String.self, forKey: .sessionID)
+        model = try values.decodeIfPresent(String.self, forKey: .model)
+        info = try values.decodeIfPresent(TokenCountInfo.self, forKey: .info)
+        // Activity fields are read leniently: an unexpected shape yields no activity, never a skipped record.
+        source = try? values.decodeIfPresent(CodexSessionSource.self, forKey: .source)
+        turnID = try? values.decodeIfPresent(String.self, forKey: .turnID)
+        rootTurnID = try? values.decodeIfPresent(String.self, forKey: .rootTurnID)
+    }
+
+    /// A turn a person started, rather than one nested under another turn.
+    var startsRootTurn: Bool {
+        rootTurnID == nil || rootTurnID == turnID
+    }
+}
+
+/// `session_meta.payload.source`: a plain name such as `cli`, or an object naming a subagent or internal source.
+private struct CodexSessionSource: Decodable {
+    let objectKeys: Set<String>
+
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: AnyKey.self) {
+            objectKeys = Set(container.allKeys.map { $0.stringValue.lowercased() })
+        } else {
+            objectKeys = []
+        }
+    }
+
+    func isAutomated(_ automatedKeys: Set<String>) -> Bool {
+        !objectKeys.isDisjoint(with: automatedKeys)
     }
 }
 

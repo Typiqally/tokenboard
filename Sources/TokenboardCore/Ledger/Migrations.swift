@@ -348,5 +348,15 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11]
+    /// v11 for Codex, whose adapter started counting tasks and tool calls at parser version 2.
+    public static let v12 = Migration(
+        version: 12,
+        name: "count codex adapter activity in history imported before it existed",
+        sql: """
+        UPDATE source_checkpoints SET adapter_activity_counted_from_offset = byte_offset
+          WHERE provider = 'codex' AND parser_version < 2;
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12]
 }
