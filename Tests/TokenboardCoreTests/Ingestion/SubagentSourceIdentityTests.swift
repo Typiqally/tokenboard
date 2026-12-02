@@ -22,7 +22,7 @@ final class SubagentSourceIdentityTests: XCTestCase {
         let subagent = try SourceProbe().identity(at: setup.subagent, provider: .claudeCode)
 
         XCTAssertEqual(main, SourceIdentity(stableID: "session-a", legacyStableID: nil))
-        XCTAssertEqual(subagent, SourceIdentity(stableID: "session-a/agent/agent-x", legacyStableID: "session-a"))
+        XCTAssertEqual(subagent, SourceIdentity(stableID: "session-a/agent/agent-x", legacyStableID: "session-a", startedByAgent: true))
         XCTAssertEqual(try SourceProbe().stableID(at: setup.subagent, provider: .claudeCode), "session-a/agent/agent-x")
     }
 

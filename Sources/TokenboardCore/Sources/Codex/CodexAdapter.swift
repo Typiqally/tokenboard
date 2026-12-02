@@ -14,7 +14,8 @@ import Foundation
 public struct CodexAdapter: StatefulLogAdapter {
     public static let parserVersion = 2
 
-    private static let automatedSources: Set<String> = ["subagent", "sub_agent", "internal"]
+    /// `session_meta.source` object keys (lowercased) that mark a session another agent or Codex started.
+    static let automatedSessionSources: Set<String> = ["subagent", "sub_agent", "internal"]
 
     private var stableSourceID: String?
     private var currentModel: String?
@@ -71,7 +72,7 @@ public struct CodexAdapter: StatefulLogAdapter {
         switch record.type {
         case "session_meta":
             stableSourceID = record.payload?.id ?? record.payload?.sessionID
-            automatedSession = record.payload?.source?.isAutomated(Self.automatedSources) ?? false
+            automatedSession = record.payload?.source?.isAutomated(Self.automatedSessionSources) ?? false
             return .ignored
         case "turn_context":
             guard let model = record.payload?.model, !model.isEmpty else {

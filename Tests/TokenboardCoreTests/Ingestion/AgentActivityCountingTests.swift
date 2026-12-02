@@ -215,6 +215,33 @@ final class AgentActivityCountingTests: XCTestCase {
         XCTAssertEqual(after.usageDerived, before.usageDerived)
     }
 
+    /// A subagent rollout imported by parser version 1 has no automated flag in its checkpoint and is already past
+    /// its `session_meta`; turns appended after the upgrade must still not count as human tasks.
+    func testCodexSubagentImportedBeforeTheUpgradeStillStartsNoTasks() async throws {
+        let setup = try await makeSetup()
+        defer { try? FileManager.default.removeItem(at: setup.directory) }
+        let file = setup.directory.appending(path: "rollout-subagent.jsonl")
+        try write([
+            #"{"type":"session_meta","payload":{"id":"codex-b","source":{"subagent":"review"}}}"#,
+            #"{"type":"turn_context","payload":{"model":"gpt-test"}}"#,
+            codexTokenCount(at: "10:00:00", total: 100)
+        ], to: file)
+        _ = try await setup.scanner.scan(file: file, provider: .codex)
+        try execute(
+            """
+            UPDATE source_checkpoints SET parser_version = 1, adapter_state_json = '{"current_model":"gpt-test"}';
+            """,
+            in: setup.directory
+        )
+
+        try append([codexTurnStarted(turn: "t-1"), codexTokenCount(at: "10:01:00", total: 130)], to: file)
+        _ = try await setup.scanner.scan(file: file, provider: .codex)
+
+        let totals = try await totals(setup.ledger)
+        XCTAssertNil(totals.adapter[.tasks])
+        XCTAssertEqual(totals.all[.requests], 2)
+    }
+
     // MARK: - Fixtures
 
     private func codexTurnStarted(turn: String) -> String {

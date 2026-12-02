@@ -126,7 +126,8 @@ public actor IncrementalScanner {
             provider: provider,
             stableSourceID: stableSourceID,
             state: checkpoint.adapterState,
-            cumulativeMetrics: checkpoint.cumulativeMetrics
+            cumulativeMetrics: checkpoint.cumulativeMetrics,
+            startedByAgent: identity.startedByAgent
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.lastUsageIdentityHash,
@@ -792,16 +793,23 @@ private enum ScannerAdapter {
     case claude(ClaudeCodeAdapter)
     case codex(CodexAdapter)
 
+    /// `startedByAgent` comes from the source's identifying line, so a checkpoint written before the adapter
+    /// tracked it still resumes knowing a Codex session is automated. Claude Code marks sidechains per line.
     init(
         provider: Provider,
         stableSourceID: String,
         state: [String: String],
-        cumulativeMetrics: [UsageMetric: Int64] = [:]
+        cumulativeMetrics: [UsageMetric: Int64] = [:],
+        startedByAgent: Bool = false
     ) {
         switch provider {
         case .claudeCode:
             self = .claude(ClaudeCodeAdapter(checkpointState: state))
         case .codex:
+            var state = state
+            if startedByAgent {
+                state[AdapterStateKey.automatedSession.rawValue] = AdapterStateKey.flagValue
+            }
             self = .codex(CodexAdapter(
                 stableSourceID: stableSourceID,
                 checkpointState: state,

@@ -10,10 +10,14 @@ public struct SourceIdentity: Equatable, Sendable {
     /// The key this source was stored under before it got an identity of its own, when that differs. Claude Code
     /// subagent transcripts carry their parent's `sessionId`, so earlier versions keyed them by it.
     public let legacyStableID: String?
+    /// Whether another agent or the tool itself started this session, so its prompts are not human tasks. Read
+    /// from the identifying line on every scan, because a checkpoint written before this was tracked lacks it.
+    public let startedByAgent: Bool
 
-    public init(stableID: String, legacyStableID: String? = nil) {
+    public init(stableID: String, legacyStableID: String? = nil, startedByAgent: Bool = false) {
         self.stableID = stableID
         self.legacyStableID = legacyStableID
+        self.startedByAgent = startedByAgent
     }
 }
 
@@ -82,14 +86,18 @@ public struct SourceProbe: Sendable {
             guard object["isSidechain"] as? Bool == true, let agent = nonEmpty(object["agentId"]) else {
                 return SourceIdentity(stableID: session)
             }
-            return SourceIdentity(stableID: "\(session)/agent/\(agent)", legacyStableID: session)
+            return SourceIdentity(stableID: "\(session)/agent/\(agent)", legacyStableID: session, startedByAgent: true)
         case .codex:
             guard object["type"] as? String == "session_meta",
                   let payload = object["payload"] as? [String: Any],
                   let session = nonEmpty(payload["id"] as? String ?? payload["session_id"] as? String) else {
                 return nil
             }
-            return SourceIdentity(stableID: session)
+            let sourceKeys = (payload["source"] as? [String: Any])?.keys.map { $0.lowercased() } ?? []
+            return SourceIdentity(
+                stableID: session,
+                startedByAgent: sourceKeys.contains(where: CodexAdapter.automatedSessionSources.contains)
+            )
         }
     }
 
