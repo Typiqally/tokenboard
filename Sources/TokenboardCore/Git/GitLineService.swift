@@ -62,8 +62,12 @@ public actor GitLineService: RepositoryDiscovering {
     private var enabled = false
     private var pending: [RepositoryCandidate: Date] = [:]
     private var drainTask: Task<Void, Never>?
-    /// Resolved candidates (`nil`: not in a repository) for this process, so steady work spawns no git.
-    private var resolved: [RepositoryCandidate: String?] = [:]
+    /// Resolved candidates for this process, so steady work spawns no git. A directory that was not in a repository
+    /// is asked again after `unresolvedLifetime`, so one that becomes a repository later is found.
+    private var resolved: [RepositoryCandidate: (root: String?, resolvedAt: Date)] = [:]
+    static let unresolvedLifetime: TimeInterval = 600
+    private var discoveriesInFlight = 0
+    private var discoveryDrainWaiters: [CheckedContinuation<Void, Never>] = []
     private var recorded: [String: Date] = [:]
     private var lastGood: [String: [GitCommit]] = [:]
     private var availability: (checkedAt: Date, isAvailable: Bool)?
@@ -80,8 +84,8 @@ public actor GitLineService: RepositoryDiscovering {
         self.now = now
     }
 
-    /// Turning it off returns once no background resolution is running, so the caller can delete the roots
-    /// without a late write bringing one back.
+    /// Turning it off returns once no background resolution or history discovery is running, so the caller can
+    /// delete the roots without a late write bringing one back.
     public func setEnabled(_ enabled: Bool) async {
         self.enabled = enabled
         guard !enabled else { return }
@@ -93,6 +97,9 @@ public actor GitLineService: RepositoryDiscovering {
         let task = drainTask
         task?.cancel()
         await task?.value
+        if discoveriesInFlight > 0 {
+            await withCheckedContinuation { discoveryDrainWaiters.append($0) }
+        }
     }
 
     public var isEnabled: Bool { enabled }
@@ -110,7 +117,7 @@ public actor GitLineService: RepositoryDiscovering {
         guard enabled, seenAt >= now().addingTimeInterval(-Self.retention) else { return }
         for candidate in candidates where pending.count < Self.maximumPendingCandidates
             || pending[candidate] != nil {
-            if let root = resolved[candidate] {
+            if let root = cachedRoot(candidate) {
                 // Known: only a last-seen time that moved on is worth a write.
                 guard let root, (recorded[root] ?? .distantPast) < seenAt.addingTimeInterval(-Self.lastSeenResolution)
                 else { continue }
@@ -132,6 +139,15 @@ public actor GitLineService: RepositoryDiscovering {
         seenAt: Date
     ) async throws {
         guard enabled else { throw GitLineServiceError.disabled }
+        discoveriesInFlight += 1
+        defer {
+            discoveriesInFlight -= 1
+            if discoveriesInFlight == 0 {
+                let waiters = discoveryDrainWaiters
+                discoveryDrainWaiters.removeAll()
+                waiters.forEach { $0.resume() }
+            }
+        }
         var roots: [String: Date] = [:]
         if !candidates.isEmpty, seenAt >= now().addingTimeInterval(-Self.retention) {
             guard await isGitAvailable() else { throw GitLineServiceError.gitUnavailable }
@@ -174,14 +190,24 @@ public actor GitLineService: RepositoryDiscovering {
         }
     }
 
+    /// `.some(nil)`: known not to be in a repository, until that answer expires.
+    private func cachedRoot(_ candidate: RepositoryCandidate) -> String?? {
+        guard let entry = resolved[candidate] else { return nil }
+        if entry.root == nil, now().timeIntervalSince(entry.resolvedAt) >= Self.unresolvedLifetime {
+            resolved[candidate] = nil
+            return nil
+        }
+        return .some(entry.root)
+    }
+
     private func resolve(_ candidate: RepositoryCandidate) async -> String? {
-        if let cached = resolved[candidate] { return cached }
+        if let cached = cachedRoot(candidate) { return cached }
         var root = await counter.repositoryRoot(containing: candidate.directory)
         if root == nil, candidate.project != candidate.directory {
             root = await counter.repositoryRoot(containing: candidate.project)
         }
         if resolved.count >= Self.maximumCachedCandidates { resolved.removeAll() }
-        resolved[candidate] = .some(root)
+        resolved[candidate] = (root, now())
         return root
     }
 
@@ -216,14 +242,17 @@ public actor GitLineService: RepositoryDiscovering {
         guard !roots.isEmpty else { return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: [:])) }
         guard await isGitAvailable() else { return .unavailable }
 
+        var answered = false
         for root in roots {
             guard enabled, !Task.isCancelled else { return .failed }
             do {
                 switch try await counter.commits(in: root, since: since) {
                 case let .commits(commits):
                     lastGood[root] = commits
+                    answered = true
                 case .noIdentity:
                     lastGood[root] = nil
+                    answered = true
                     Self.logger.notice("Skipped a repository without user.email: \(root, privacy: .private)")
                 }
             } catch {
@@ -233,7 +262,8 @@ public actor GitLineService: RepositoryDiscovering {
                 """)
             }
         }
-        guard enabled else { return .failed }
+        // Every repository failed and none has a last good answer: that is not a day without commits.
+        guard enabled, answered || !lastGood.isEmpty else { return .failed }
         return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: lastGood))
     }
 }

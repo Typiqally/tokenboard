@@ -277,11 +277,126 @@ final class RepositoryDiscoveryTests: XCTestCase {
         )
     }
 
+    func testADirectoryThatWasNotARepositoryIsAskedAgainLater() async throws {
+        let clock = MutableNow(Self.now)
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        let ledger = fixture.ledger
+        let counter = FakeGitCounter(roots: [:], available: true)
+        let service = GitLineService(counter: counter, store: ledger, now: { clock.value })
+        await service.setEnabled(true)
+        let candidate: Set<RepositoryCandidate> = [RepositoryCandidate(directory: "/synthetic/new", project: "/synthetic/new")]
+
+        await service.note(candidate, seenAt: clock.value)
+        await service.waitForPendingResolution()
+        counter.roots = ["/synthetic/new": "/synthetic/new"]
+        await service.note(candidate, seenAt: clock.value)
+        await service.waitForPendingResolution()
+        let tooSoon = try await ledger.repositoryRoots(seenSince: .distantPast)
+        clock.advance(by: GitLineService.unresolvedLifetime)
+        await service.note(candidate, seenAt: clock.value)
+        await service.waitForPendingResolution()
+        let later = try await ledger.repositoryRoots(seenSince: .distantPast)
+
+        XCTAssertEqual(tooSoon, [])
+        XCTAssertEqual(later, ["/synthetic/new"])
+    }
+
+    func testEveryRepositoryFailingIsAFailedReadNotAnEmptyDay() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": Self.now])
+        fixture.counter.failing = ["/synthetic/alpha"]
+
+        let result = await fixture.service.read(since: Self.now.addingTimeInterval(-7 * 86_400))
+
+        XCTAssertEqual(result, .failed)
+    }
+
+    func testTurningOffWaitsForAHistoryDiscoveryInFlightAndItWritesNothing() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        let gate = GatedGitCounter()
+        let service = GitLineService(counter: gate, store: fixture.ledger, now: { Self.now })
+        await service.setEnabled(true)
+        let fingerprint = String(repeating: "c", count: 64)
+
+        let discovery = Task {
+            try await service.completeDiscovery(
+                for: fingerprint,
+                candidates: [RepositoryCandidate(directory: "/synthetic/alpha", project: "/synthetic/alpha")],
+                seenAt: Self.now
+            )
+        }
+        await gate.waitUntilAsked()
+        let disabling = Task {
+            await service.setEnabled(false)
+            gate.markDisableReturned()
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        let returnedEarly = gate.disableReturned
+        gate.release()
+        await disabling.value
+        let outcome = await discovery.result
+
+        XCTAssertFalse(returnedEarly)
+        XCTAssertThrowsError(try outcome.get())
+        let stored = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(stored, [])
+    }
+
+    final class GatedGitCounter: GitLineCounting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: CheckedContinuation<Void, Never>?
+        private var wasAsked = false
+        private var gate: CheckedContinuation<Void, Never>?
+        private var returned = false
+        var disableReturned: Bool { lock.withLock { returned } }
+        func markDisableReturned() { lock.withLock { returned = true } }
+
+        func waitUntilAsked() async {
+            await withCheckedContinuation { continuation in
+                let already = lock.withLock { () -> Bool in
+                    if wasAsked { return true }
+                    asked = continuation
+                    return false
+                }
+                if already { continuation.resume() }
+            }
+        }
+
+        func release() { lock.withLock { gate }?.resume() }
+
+        func isGitAvailable() async -> Bool { true }
+
+        func repositoryRoot(containing directory: String) async -> String? {
+            await withCheckedContinuation { continuation in
+                let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                    wasAsked = true
+                    gate = continuation
+                    return asked
+                }
+                waiter?.resume()
+            }
+            return directory
+        }
+
+        func commits(in root: String, since: Date) async throws -> GitRepositoryLog { .commits([]) }
+    }
+
+    final class MutableNow: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: Date
+        init(_ date: Date) { current = date }
+        var value: Date { lock.withLock { current } }
+        func advance(by seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+    }
+
     // MARK: Fixture
 
     final class FakeGitCounter: GitLineCounting, @unchecked Sendable {
         private let lock = NSLock()
-        let roots: [String: String]
+        private var _roots: [String: String]
         let available: Bool
         private var _resolved: [String] = []
         private var _logRoots: [String] = []
@@ -290,8 +405,13 @@ final class RepositoryDiscoveryTests: XCTestCase {
         private var _failing: Set<String> = []
 
         init(roots: [String: String], available: Bool) {
-            self.roots = roots
+            _roots = roots
             self.available = available
+        }
+
+        var roots: [String: String] {
+            get { lock.withLock { _roots } }
+            set { lock.withLock { _roots = newValue } }
         }
 
         var resolvedDirectories: [String] { lock.withLock { _resolved } }
@@ -315,7 +435,7 @@ final class RepositoryDiscoveryTests: XCTestCase {
             lock.withLock {
                 _processes += 1
                 _resolved.append(directory)
-                return roots[directory]
+                return _roots[directory]
             }
         }
 

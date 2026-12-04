@@ -171,10 +171,15 @@ extension AppModel {
     /// Finds the git repositories in history imported before they were discovered, or while line counting was
     /// off, once per source and only while counting is on; then reads lines again so they count at once.
     func discoverRepositoriesIfPending(generation: UInt64) async {
-        guard gitLineCountingEnabled, let gitLines, await gitLines.canDiscoverRepositories() else { return }
+        guard gitLineCountingEnabled, let gitLines else { return }
         let ran = await runHistoryPassIfPending(
             generation: generation,
-            pending: { try await self.ledger.repositoryDiscoveryPendingCountsByProvider() },
+            // Git is probed only when history is pending; a pass that cannot run git would fail every file.
+            pending: {
+                let counts = try await self.ledger.repositoryDiscoveryPendingCountsByProvider()
+                guard counts.values.contains(where: { $0 > 0 }) else { return counts }
+                return await gitLines.canDiscoverRepositories() ? counts : [:]
+            },
             pass: { await self.coordinator.discoverRepositories() },
             release: { try await self.ledger.releaseRepositoryDiscovery(provider: $0) }
         )

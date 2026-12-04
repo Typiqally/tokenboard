@@ -136,7 +136,8 @@ private final class ProcessExecution: @unchecked Sendable {
                     break
                 }
             } else {
-                usleep(UInt32(Self.pollInterval) * 1_000)
+                // Output is complete; the child is about to exit, so check back soon rather than a poll later.
+                usleep(1_000)
             }
 
             if exitStatus == nil, let status = Self.reap(pid, blocking: false) {

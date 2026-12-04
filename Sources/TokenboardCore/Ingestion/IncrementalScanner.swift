@@ -994,7 +994,7 @@ struct WorkingDirectoryTracker {
 
     mutating func candidate(onLine line: Data, provider: Provider) -> RepositoryCandidate? {
         guard let marker = line.range(of: Self.marker) else { return nil }
-        let raw = provider == .claudeCode ? Self.rawStringValue(in: line, after: marker.upperBound) : nil
+        let raw: Data? = provider == .claudeCode ? Self.rawStringValue(in: line, after: marker.upperBound) : nil
         if let raw, raw == lastRawValue { return lastCandidate }
         let candidate = ProjectSourceMetadata.workingDirectory(onLine: line, provider: provider)
             .map(RepositoryCandidate.init)
