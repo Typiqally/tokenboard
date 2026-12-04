@@ -329,7 +329,7 @@ final class SystemProcessRunnerTests: XCTestCase {
     }
 
     func testCancellationKillsTheChild() async {
-        let task = Task {
+        let task = Task<ProcessOutcome, Never> {
             await SystemProcessRunner().run(ProcessRequest(
                 executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], environment: [:],
                 timeout: 30, maximumOutputBytes: 1_024

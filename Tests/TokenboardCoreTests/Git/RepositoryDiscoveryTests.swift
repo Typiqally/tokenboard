@@ -320,16 +320,16 @@ final class RepositoryDiscoveryTests: XCTestCase {
         let service = GitLineService(counter: gate, store: fixture.ledger, now: { Self.now })
         await service.setEnabled(true)
         let fingerprint = String(repeating: "c", count: 64)
+        let candidates: Set<RepositoryCandidate> = [
+            RepositoryCandidate(directory: "/synthetic/alpha", project: "/synthetic/alpha"),
+        ]
+        let seenAt = Self.now
 
-        let discovery = Task {
-            try await service.completeDiscovery(
-                for: fingerprint,
-                candidates: [RepositoryCandidate(directory: "/synthetic/alpha", project: "/synthetic/alpha")],
-                seenAt: Self.now
-            )
+        let discovery = Task<Void, any Error> {
+            try await service.completeDiscovery(for: fingerprint, candidates: candidates, seenAt: seenAt)
         }
         await gate.waitUntilAsked()
-        let disabling = Task {
+        let disabling = Task<Void, Never> {
             await service.setEnabled(false)
             gate.markDisableReturned()
         }
