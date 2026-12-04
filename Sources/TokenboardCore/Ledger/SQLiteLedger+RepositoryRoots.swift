@@ -20,7 +20,9 @@ public protocol RepositoryRootStore: Sendable {
 extension SQLiteLedger: RepositoryRootStore {
     static let maximumRepositoryRoots = 10_000
 
-    public func recordRepositoryRoots(_ roots: [String: Date]) async throws {
+    // Synchronous, like the other transaction bodies on this actor: older compilers reject a transaction closure that
+    // uses `self` inside an async actor method. No protocol default shadows these two.
+    public func recordRepositoryRoots(_ roots: [String: Date]) throws {
         let connection = try requiredConnection()
         try validate(roots)
         try connection.transaction {
@@ -76,7 +78,7 @@ extension SQLiteLedger: RepositoryRootStore {
         return sqlite3_column_int64(statement, 0)
     }
 
-    public func completeRepositoryDiscovery(for fingerprint: String, roots: [String: Date]) async throws {
+    public func completeRepositoryDiscovery(for fingerprint: String, roots: [String: Date]) throws {
         let connection = try requiredConnection()
         try validate(roots)
         try connection.transaction {
