@@ -245,10 +245,45 @@ final class GitLineCounterTests: XCTestCase {
         XCTAssertEqual(request.executable.path, "/usr/bin/git")
         XCTAssertEqual(request.environment, [
             "HOME": "/Users/synthetic", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C",
-            "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+            "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none",
             "GIT_PAGER": "cat", "PAGER": "cat",
         ])
         XCTAssertEqual(request.timeout, 10)
+        XCTAssertEqual(Array(request.arguments.prefix(4)), GitLineCounter.protectedOptions)
+    }
+
+    func testAPartialCloneNeverRunsItsRemotesTransportCommand() async throws {
+        let origin = try TestGitRepository(in: scratch, name: "origin")
+        try origin.write("a.txt", numberedLines(4))
+        try origin.commit("base", at: Self.dayOne)
+        try origin.git("config", "uploadpack.allowFilter", "true")
+        let clone = scratch.appending(path: "clone", directoryHint: .isDirectory)
+        try TestGitRepository.run(
+            ["clone", "-q", "--no-checkout", "--filter=blob:none", "file://\(origin.path)", clone.path], in: scratch
+        )
+        let marker = scratch.appending(path: "transport-ran")
+        let script = scratch.appending(path: "upload-pack.sh")
+        try Data("#!/bin/sh\ntouch '\(marker.path)'\nexec git-upload-pack \"$@\"\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try TestGitRepository.run(["config", "remote.origin.uploadpack", script.path], in: clone)
+        try TestGitRepository.run(["config", "user.email", "dev@example.test"], in: clone)
+
+        let log = try? await TestGitRepository.counter().commits(in: clone.path, since: Self.since)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "git ran the remote's transport command")
+        if case let .commits(commits)? = log {
+            XCTAssertEqual(commits.map(\.linesAdded), [], "missing blobs are not fetched to count them")
+        }
+    }
+
+    func testARepositoryRootMustContainTheDirectoryItWasResolvedFrom() async throws {
+        let repository = try TestGitRepository(in: scratch)
+        let link = scratch.appending(path: "link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: repository.root)
+
+        let throughLink = await TestGitRepository.counter().repositoryRoot(containing: link.path)
+
+        XCTAssertEqual(throughLink, repository.path)
     }
 
     func testGitIsUnavailableWhenNoDeveloperDirectoryIsSelected() async {
@@ -312,6 +347,24 @@ final class SystemProcessRunnerTests: XCTestCase {
             timeout: 10, maximumOutputBytes: 1_024
         ))
         XCTAssertEqual(outcome, .exited(status: 0, output: Data("ONLY=this\n".utf8)))
+    }
+
+    func testAGrandchildHoldingTheOutputOpenCannotHoldTheRun() async {
+        let started = Date()
+        let exited = await SystemProcessRunner().run(ProcessRequest(
+            executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "echo done; sleep 30 & exit 0"],
+            environment: [:], timeout: 10, maximumOutputBytes: 1_024
+        ))
+        XCTAssertEqual(exited, .exited(status: 0, output: Data("done\n".utf8)))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+
+        let stalled = Date()
+        let timedOut = await SystemProcessRunner().run(ProcessRequest(
+            executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 30 & sleep 30"],
+            environment: [:], timeout: 0.3, maximumOutputBytes: 1_024
+        ))
+        XCTAssertEqual(timedOut, .timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(stalled), 5)
     }
 
     func testReportsAMissingExecutable() async {

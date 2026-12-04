@@ -181,6 +181,24 @@ final class RepositoryDiscoveryTests: XCTestCase {
         XCTAssertEqual(try fixture.strings("SELECT root || '=' || last_seen FROM repository_roots;"), ["/synthetic/alpha=1786000000"])
     }
 
+    func testPrunedRootsLeaveNoPathInTheDatabaseFiles() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        let old = Self.now.addingTimeInterval(-121 * 86_400)
+        var roots: [String: Date] = [:]
+        for index in 0..<200 { roots["/synthetic/pruned-repository-\(index)"] = old }
+        try await fixture.ledger.recordRepositoryRoots(roots)
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/kept": Self.now])
+
+        try await fixture.ledger.pruneRepositoryRoots(seenBefore: Self.now.addingTimeInterval(-120 * 86_400))
+        try await fixture.ledger.deleteRepositoryRoots()
+
+        for suffix in ["", "-wal"] {
+            guard let bytes = try? Data(contentsOf: URL(fileURLWithPath: fixture.database.path + suffix)) else { continue }
+            XCTAssertNil(bytes.range(of: Data("pruned-repository".utf8)), "found in ledger\(suffix)")
+        }
+    }
+
     func testAnInvalidRootIsRefused() async throws {
         let fixture = try await Fixture(roots: [:])
         defer { fixture.cleanup() }

@@ -98,6 +98,9 @@ public struct GitLineCounter: GitLineCounting {
             "GIT_TERMINAL_PROMPT": "0",
             // A partial clone would otherwise fetch missing blobs from its remote to count lines.
             "GIT_NO_LAZY_FETCH": "1",
+            // Allows no transport at all, whatever a repository's configuration says, so even a git that ignores
+            // GIT_NO_LAZY_FETCH cannot fetch or start a transport command such as `uploadpack` or `ext::`.
+            "GIT_ALLOW_PROTOCOL": "none",
             "GIT_PAGER": "cat",
             "PAGER": "cat",
         ].merging(extraEnvironment) { _, extra in extra }
@@ -131,9 +134,14 @@ public struct GitLineCounter: GitLineCounting {
             maximumOutputBytes: Self.maximumSmallOutputBytes
         )
         guard case let .exited(0, output) = outcome else { return nil }
+        // Exactly two lines: a path with a line break in it must not be cut into a different directory.
         let lines = String(decoding: output, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count >= 2 else { return nil }
+        guard lines.count == 3, lines[2].isEmpty, lines[1].hasPrefix("/") else { return nil }
         let topLevel = String(lines[0])
+        guard Self.isSafeAbsolutePath(topLevel), let realDirectory = Self.realPath(directory),
+              realDirectory == topLevel || realDirectory.hasPrefix(topLevel == "/" ? "/" : topLevel + "/") else {
+            return nil
+        }
         let commonDirectory = URL(fileURLWithPath: String(lines[1])).standardizedFileURL
         // A linked worktree shares `<main>/.git`; its main checkout is the one root for all of them.
         var root = topLevel
@@ -192,10 +200,14 @@ public struct GitLineCounter: GitLineCounting {
         ] + pathspecs
     }
 
+    /// Options every invocation starts with: never act on a bare repository found by walking up from a directory
+    /// (a cloned project can carry one, configuration included), and allow no transport.
+    static let protectedOptions = ["-c", "safe.bareRepository=explicit", "-c", "protocol.allow=never"]
+
     private func git(_ arguments: [String], maximumOutputBytes: Int) async -> ProcessOutcome {
         await runner.run(ProcessRequest(
             executable: Self.gitExecutable,
-            arguments: arguments,
+            arguments: Self.protectedOptions + arguments,
             environment: environment,
             timeout: timeout,
             maximumOutputBytes: maximumOutputBytes
@@ -215,6 +227,13 @@ public struct GitLineCounter: GitLineCounting {
         let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains("\n") else { return nil }
         return text
+    }
+
+    /// The directory with every symbolic link resolved, as git reports its top level.
+    private static func realPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 
     /// Absolute, bounded, and free of control characters, so it is one argument and one line.

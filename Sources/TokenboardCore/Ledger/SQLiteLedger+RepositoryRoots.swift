@@ -52,6 +52,9 @@ extension SQLiteLedger: RepositoryRootStore {
     @discardableResult
     public func pruneRepositoryRoots(seenBefore: Date) async throws -> Int {
         let connection = try requiredConnection()
+        // Pruned paths are zeroed like deleted ones, so a later secure delete has nothing left to miss.
+        try connection.execute("PRAGMA secure_delete = ON;")
+        defer { try? connection.execute("PRAGMA secure_delete = OFF;") }
         let statement = try prepare("DELETE FROM repository_roots WHERE last_seen < ?;", using: connection)
         defer { sqlite3_finalize(statement) }
         try bind(epochSeconds(seenBefore), to: statement, at: 1, using: connection)
