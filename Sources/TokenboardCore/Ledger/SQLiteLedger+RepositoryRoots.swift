@@ -20,13 +20,18 @@ public protocol RepositoryRootStore: Sendable {
 extension SQLiteLedger: RepositoryRootStore {
     static let maximumRepositoryRoots = 10_000
 
-    // Synchronous, like the other transaction bodies on this actor: older compilers reject a transaction closure that
-    // uses `self` inside an async actor method. No protocol default shadows these two.
+    // Transactions that call back into this actor begin and commit explicitly, as `commitProjectDetail` does:
+    // CI's compiler rejects a `transaction { }` closure that captures `self` and the connection.
     public func recordRepositoryRoots(_ roots: [String: Date]) throws {
         let connection = try requiredConnection()
         try validate(roots)
-        try connection.transaction {
+        try connection.beginTransaction()
+        do {
             try upsert(roots, using: connection)
+            try connection.commitTransaction()
+        } catch {
+            try? connection.rollbackTransaction()
+            throw error
         }
     }
 
@@ -81,7 +86,8 @@ extension SQLiteLedger: RepositoryRootStore {
     public func completeRepositoryDiscovery(for fingerprint: String, roots: [String: Date]) throws {
         let connection = try requiredConnection()
         try validate(roots)
-        try connection.transaction {
+        try connection.beginTransaction()
+        do {
             try upsert(roots, using: connection)
             let statement = try prepare(
                 "DELETE FROM repository_discovery_pending WHERE fingerprint = ?;",
@@ -90,6 +96,10 @@ extension SQLiteLedger: RepositoryRootStore {
             defer { sqlite3_finalize(statement) }
             try bind(fingerprint, to: statement, at: 1, using: connection)
             try stepDone(statement, using: connection)
+            try connection.commitTransaction()
+        } catch {
+            try? connection.rollbackTransaction()
+            throw error
         }
     }
 

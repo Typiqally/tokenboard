@@ -238,7 +238,8 @@ private final class ProcessExecution: @unchecked Sendable {
             if result == pid { return status }
             if result == -1 && errno == EINTR { continue }
             // 0: still running. -1 (ECHILD): already reaped; report a signal death rather than spin.
-            return result == 0 ? nil : 0x7F & SIGKILL
+            let finished: Int32? = result == 0 ? nil : 0x7F & SIGKILL
+            return finished
         }
     }
 }
