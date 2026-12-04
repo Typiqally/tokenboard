@@ -1,0 +1,274 @@
+import CryptoKit
+import Foundation
+
+/// One non-merge commit the user authored, as `git log --numstat` reports it after the noise filters.
+public struct GitCommit: Equatable, Sendable {
+    public let hash: String
+    /// The author date, in seconds since 1970; days are cut from it in the viewing zone.
+    public let authorTime: Int64
+    public let linesAdded: Int64
+    public let linesRemoved: Int64
+    /// The author time and per-file counts, hashed. A rebased or cherry-picked copy of a commit keeps both, so
+    /// two hashes with one signature are one change.
+    public let changeSignature: String
+
+    public init(hash: String, authorTime: Int64, linesAdded: Int64, linesRemoved: Int64, changeSignature: String) {
+        self.hash = hash
+        self.authorTime = authorTime
+        self.linesAdded = linesAdded
+        self.linesRemoved = linesRemoved
+        self.changeSignature = changeSignature
+    }
+}
+
+public enum GitRepositoryLog: Equatable, Sendable {
+    case commits([GitCommit])
+    /// The repository has no effective `user.email`, so whose commits count is unknown.
+    case noIdentity
+}
+
+public enum GitReadError: Error, Equatable, Sendable {
+    case failed
+    case timedOut
+    case outputLimitExceeded
+    case cancelled
+}
+
+/// Reads the user's commits from local repositories. Behind a protocol so everything above it is tested without
+/// running git.
+public protocol GitLineCounting: Sendable {
+    /// Whether git can run without macOS offering to install the Command Line Tools. Never prompts.
+    func isGitAvailable() async -> Bool
+    /// The repository that contains `directory`, or `nil` when it is gone or not in a repository. All worktrees of
+    /// one repository resolve to the same root, so their shared commits are read once.
+    func repositoryRoot(containing directory: String) async -> String?
+    /// The user's non-merge commits on every ref since `since` (committer date; the caller filters by author date).
+    func commits(in root: String, since: Date) async throws -> GitRepositoryLog
+}
+
+/// `GitLineCounting` with `/usr/bin/git`, run without a shell, a pager, prompts or optional locks.
+///
+/// Repositories are treated as untrusted: an agent may have cloned anything. External diff drivers, text
+/// conversion, signature verification and the fsmonitor hook are switched off, so reading a log runs no
+/// command the repository's configuration names.
+public struct GitLineCounter: GitLineCounting {
+    public static let gitExecutable = URL(fileURLWithPath: "/usr/bin/git")
+    public static let xcodeSelectExecutable = URL(fileURLWithPath: "/usr/bin/xcode-select")
+    public static let defaultTimeout: TimeInterval = 10
+    public static let maximumLogBytes = 32 * 1024 * 1024
+    static let maximumSmallOutputBytes = 64 * 1024
+    static let maximumPathBytes = 4096
+
+    /// Dependency lockfiles, matched at any depth. Their churn is generated, not written.
+    public static let lockfileNames = [
+        "Package.resolved", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+        "bun.lockb", "bun.lock", "deno.lock", "Cargo.lock", "Gemfile.lock", "poetry.lock", "Pipfile.lock",
+        "uv.lock", "pdm.lock", "composer.lock", "go.sum", "Podfile.lock", "Cartfile.resolved", "mix.lock",
+        "pubspec.lock", "flake.lock", "packages.lock.json", "gradle.lockfile", "conan.lock",
+    ]
+
+    /// The pathspecs after `--`: everything, minus lockfiles and files `.gitattributes` marks as generated or
+    /// vendored (set, or set to `true`, as GitHub Linguist reads them).
+    public static let pathspecs: [String] = ["."]
+        + lockfileNames.map { ":(exclude,glob)**/\($0)" }
+        + ["linguist-generated", "linguist-vendored"].flatMap {
+            [":(exclude,attr:\($0))", ":(exclude,attr:\($0)=true)"]
+        }
+
+    private let runner: any ProcessRunning
+    private let environment: [String: String]
+    private let timeout: TimeInterval
+    private let maximumLogBytes: Int
+
+    /// - Parameter extraEnvironment: added to the minimal child environment; tests use it to isolate git from the
+    ///   machine's global configuration.
+    public init(
+        runner: any ProcessRunning = SystemProcessRunner(),
+        extraEnvironment: [String: String] = [:],
+        home: String = NSHomeDirectory(),
+        timeout: TimeInterval = GitLineCounter.defaultTimeout,
+        maximumLogBytes: Int = GitLineCounter.maximumLogBytes
+    ) {
+        self.runner = runner
+        environment = [
+            "HOME": home,
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "LC_ALL": "C",
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
+        ].merging(extraEnvironment) { _, extra in extra }
+        self.timeout = timeout
+        self.maximumLogBytes = maximumLogBytes
+    }
+
+    /// `/usr/bin/git` is a shim that asks to install the Command Line Tools when no developer directory is
+    /// selected. `xcode-select -p` answers the same question without prompting.
+    public func isGitAvailable() async -> Bool {
+        let outcome = await runner.run(ProcessRequest(
+            executable: Self.xcodeSelectExecutable,
+            arguments: ["-p"],
+            environment: environment,
+            timeout: timeout,
+            maximumOutputBytes: Self.maximumSmallOutputBytes
+        ))
+        guard case let .exited(0, output) = outcome,
+              let path = Self.singleLine(output), path.hasPrefix("/") else { return false }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    public func repositoryRoot(containing directory: String) async -> String? {
+        guard Self.isSafeAbsolutePath(directory) else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        let outcome = await git(
+            ["-C", directory, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+            maximumOutputBytes: Self.maximumSmallOutputBytes
+        )
+        guard case let .exited(0, output) = outcome else { return nil }
+        let lines = String(decoding: output, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count >= 2 else { return nil }
+        let topLevel = String(lines[0])
+        let commonDirectory = URL(fileURLWithPath: String(lines[1])).standardizedFileURL
+        // A linked worktree shares `<main>/.git`; its main checkout is the one root for all of them.
+        var root = topLevel
+        if commonDirectory.lastPathComponent == ".git" {
+            let main = commonDirectory.deletingLastPathComponent().path
+            if FileManager.default.fileExists(atPath: main, isDirectory: &isDirectory), isDirectory.boolValue {
+                root = main
+            }
+        }
+        return Self.isSafeAbsolutePath(root) ? root : nil
+    }
+
+    public func commits(in root: String, since: Date) async throws -> GitRepositoryLog {
+        guard Self.isSafeAbsolutePath(root) else { throw GitReadError.failed }
+        let identity = await git(
+            ["-C", root, "config", "--get", "user.email"],
+            maximumOutputBytes: Self.maximumSmallOutputBytes
+        )
+        let email: String
+        switch identity {
+        case let .exited(0, output):
+            guard let configured = Self.singleLine(output), Self.isPlausibleEmail(configured) else {
+                return .noIdentity
+            }
+            email = configured
+        case .exited(1, _):
+            return .noIdentity
+        default:
+            throw Self.error(for: identity)
+        }
+
+        let outcome = await git(
+            Self.logArguments(root: root, email: email, since: since),
+            maximumOutputBytes: maximumLogBytes
+        )
+        guard case let .exited(0, output) = outcome else { throw Self.error(for: outcome) }
+        return .commits(GitLogParser.commits(in: output, authoredBy: email))
+    }
+
+    /// The exact log command. `--author` with `-F -i` is a fast prefilter on `Name <email>`; the parser keeps only
+    /// commits whose author email equals the identity, ignoring case.
+    static func logArguments(root: String, email: String, since: Date) -> [String] {
+        [
+            "-C", root,
+            "-c", "core.fsmonitor=false",
+            "-c", "log.showRoot=true",
+            "-c", "log.showSignature=false",
+            "log",
+            "--exclude=refs/stash", "--exclude=refs/notes/*", "--exclude=refs/original/*", "--all",
+            "--no-merges", "--no-mailmap", "--no-color", "--no-ext-diff", "--no-textconv", "-M",
+            "--numstat",
+            "--format=\(GitLogParser.format)",
+            "-F", "-i", "--author=\(email)",
+            "--since=@\(Int64(since.timeIntervalSince1970.rounded(.down)))",
+            "--",
+        ] + pathspecs
+    }
+
+    private func git(_ arguments: [String], maximumOutputBytes: Int) async -> ProcessOutcome {
+        await runner.run(ProcessRequest(
+            executable: Self.gitExecutable,
+            arguments: arguments,
+            environment: environment,
+            timeout: timeout,
+            maximumOutputBytes: maximumOutputBytes
+        ))
+    }
+
+    private static func error(for outcome: ProcessOutcome) -> GitReadError {
+        switch outcome {
+        case .timedOut: .timedOut
+        case .outputLimitExceeded: .outputLimitExceeded
+        case .cancelled: .cancelled
+        case .exited, .launchFailed: .failed
+        }
+    }
+
+    private static func singleLine(_ output: Data) -> String? {
+        let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains("\n") else { return nil }
+        return text
+    }
+
+    /// Absolute, bounded, and free of control characters, so it is one argument and one line.
+    static func isSafeAbsolutePath(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.utf8.count <= maximumPathBytes
+            && !path.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    private static func isPlausibleEmail(_ email: String) -> Bool {
+        email.utf8.count <= 320 && !email.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+}
+
+/// Parses `git log --numstat --format=<format>` output. Pure.
+enum GitLogParser {
+    static let recordSeparator: UInt8 = 0x1E
+    static let fieldSeparator: Character = "\u{1F}"
+    /// A commit header: record separator, then hash, author time and author email separated by unit separators.
+    static let format = "%x1e%H%x1f%at%x1f%ae"
+
+    static func commits(in output: Data, authoredBy email: String) -> [GitCommit] {
+        let identity = email.lowercased()
+        var commits: [GitCommit] = []
+        for record in output.split(separator: recordSeparator) {
+            let lines = String(decoding: record, as: UTF8.self).split(separator: "\n")
+            guard let header = lines.first else { continue }
+            let fields = header.split(separator: fieldSeparator, omittingEmptySubsequences: false)
+            guard fields.count == 3,
+                  fields[0].count >= 40, fields[0].allSatisfy(\.isHexDigit),
+                  let authorTime = Int64(fields[1]),
+                  fields[2].lowercased() == identity else { continue }
+            var added: Int64 = 0
+            var removed: Int64 = 0
+            var files: [String] = []
+            for line in lines.dropFirst() {
+                let columns = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+                // Binary files report `-` for both counts and are skipped.
+                guard columns.count == 3, let fileAdded = Int64(columns[0]), let fileRemoved = Int64(columns[1]),
+                      fileAdded >= 0, fileRemoved >= 0 else { continue }
+                let (sumAdded, addOverflow) = added.addingReportingOverflow(fileAdded)
+                let (sumRemoved, removeOverflow) = removed.addingReportingOverflow(fileRemoved)
+                guard !addOverflow, !removeOverflow else { continue }
+                added = sumAdded
+                removed = sumRemoved
+                files.append(String(line))
+            }
+            let signatureInput = "\(authorTime)\n" + files.sorted().joined(separator: "\n")
+            let signature = SHA256.hash(data: Data(signatureInput.utf8)).map { String(format: "%02x", $0) }.joined()
+            commits.append(GitCommit(
+                hash: String(fields[0]),
+                authorTime: authorTime,
+                linesAdded: added,
+                linesRemoved: removed,
+                changeSignature: signature
+            ))
+        }
+        return commits
+    }
+}
