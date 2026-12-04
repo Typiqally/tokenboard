@@ -381,5 +381,27 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13]
+    /// The git repositories coding agents worked in, so lines can be counted from the user's commits there. Unlike
+    /// every other table this stores full local paths: a root is a repository's absolute path, kept with when an
+    /// agent last worked in it and pruned 120 days after that. Sources imported before it are marked so a one-time
+    /// pass can find the repositories in their surviving logs.
+    public static let v14 = Migration(
+        version: 14,
+        name: "remember the git repositories coding agents worked in",
+        sql: """
+        CREATE TABLE repository_roots(
+          root TEXT PRIMARY KEY
+            CHECK(substr(root, 1, 1) = '/' AND length(CAST(root AS BLOB)) BETWEEN 2 AND 4096),
+          last_seen INTEGER NOT NULL CHECK(typeof(last_seen) = 'integer')
+        ) WITHOUT ROWID;
+        CREATE TABLE repository_discovery_pending(
+          fingerprint TEXT PRIMARY KEY,
+          end_offset INTEGER NOT NULL CHECK(typeof(end_offset) = 'integer' AND end_offset > 0)
+        ) WITHOUT ROWID;
+        INSERT INTO repository_discovery_pending(fingerprint, end_offset)
+          SELECT fingerprint, byte_offset FROM source_checkpoints WHERE byte_offset > 0;
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14]
 }

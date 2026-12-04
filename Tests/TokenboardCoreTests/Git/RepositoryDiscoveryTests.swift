@@ -1,0 +1,384 @@
+import Foundation
+import XCTest
+@testable import TokenboardCore
+
+/// Which repositories lines are counted in: found from the working directories of imported logs, live and once
+/// for history, stored as roots with a last-seen time, and read without running git when there are none.
+final class RepositoryDiscoveryTests: XCTestCase {
+    static let now = Date(timeIntervalSince1970: 1_786_000_000)
+
+    // MARK: Live discovery
+
+    func testImportingALogRecordsTheRepositoriesItsAgentsWorkedIn() async throws {
+        let fixture = try await Fixture(roots: [
+            "/synthetic/alpha": "/synthetic/alpha",
+            "/synthetic/alpha/sub": "/synthetic/alpha",
+            "/synthetic/beta": "/synthetic/beta",
+        ])
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(id: "a", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1),
+            ProjectDetailTests.claude(id: "b", cwd: "/synthetic/alpha/sub", at: "2026-08-05T10:01:00.000Z", input: 1, output: 1),
+            ProjectDetailTests.claude(id: "c", cwd: "/synthetic/beta", at: "2026-08-05T10:02:00.000Z", input: 1, output: 1),
+            ProjectDetailTests.claude(id: "d", cwd: "/synthetic/not-a-repository", at: "2026-08-05T10:03:00.000Z", input: 1, output: 1),
+        ])
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.settle()
+
+        let observed1 = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(observed1, ["/synthetic/alpha", "/synthetic/beta"])
+        XCTAssertEqual(try fixture.strings("SELECT last_seen FROM repository_roots;"), ["1786000000", "1786000000"])
+    }
+
+    func testAWorktreeThatIsGoneResolvesThroughItsRepository() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/alpha": "/synthetic/alpha"])
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(
+                id: "a", cwd: "/synthetic/alpha/.claude/worktrees/agent-1", at: "2026-08-05T10:00:00.000Z",
+                input: 1, output: 1
+            ),
+        ])
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.settle()
+
+        let observed2 = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(observed2, ["/synthetic/alpha"])
+        XCTAssertEqual(fixture.counter.resolvedDirectories, [
+            "/synthetic/alpha/.claude/worktrees/agent-1", "/synthetic/alpha",
+        ])
+    }
+
+    func testCodexNamesItsWorkingDirectoryInSessionMetaAndTurnContext() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/gamma": "/synthetic/gamma", "/synthetic/delta": "/synthetic/delta"])
+        defer { fixture.cleanup() }
+        let file = try fixture.write("codex.jsonl", [
+            #"{"timestamp":"2026-08-05T09:59:00.000Z","type":"session_meta","payload":{"id":"synthetic-session","cwd":"/synthetic/gamma"}}"#,
+            #"{"timestamp":"2026-08-05T09:59:01.000Z","type":"turn_context","payload":{"model":"gpt-test","cwd":"/synthetic/delta"}}"#,
+            #"{"timestamp":"2026-08-05T09:59:02.000Z","type":"response_item","payload":{"cwd":"/synthetic/ignored"}}"#,
+        ])
+
+        _ = try await fixture.scanner.scan(file: file, provider: .codex)
+        await fixture.settle()
+
+        let observed3 = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(observed3, ["/synthetic/delta", "/synthetic/gamma"])
+    }
+
+    func testNothingIsResolvedOrStoredWhileCountingIsOff() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/alpha": "/synthetic/alpha"], enabled: false)
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(id: "a", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1),
+        ])
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.settle()
+
+        XCTAssertEqual(try fixture.strings("SELECT COUNT(*) FROM repository_roots;"), ["0"])
+        XCTAssertEqual(fixture.counter.processCount, 0)
+    }
+
+    func testARepeatedWorkingDirectoryIsResolvedOnce() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/alpha": "/synthetic/alpha"])
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", (0..<1_200).map { index in
+            ProjectDetailTests.claude(
+                id: "m\(index)", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1
+            )
+        })
+
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.settle()
+
+        XCTAssertEqual(fixture.counter.resolvedDirectories, ["/synthetic/alpha"])
+    }
+
+    // MARK: One-time discovery of history
+
+    func testHistoryImportedBeforeDiscoveryIsSearchedOnceAndResumably() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/alpha": "/synthetic/alpha"], enabled: false)
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(id: "a", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1),
+        ])
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.service.setEnabled(true)
+        try await fixture.ledger.markRepositoryDiscoveryPending()
+        let observed4 = try await fixture.ledger.repositoryDiscoveryPendingCountsByProvider()[.claudeCode]
+        XCTAssertEqual(observed4, 1)
+
+        _ = try await fixture.scanner.discoverRepositories(file: file, provider: .claudeCode)
+        let resolvedAfterFirstPass = fixture.counter.resolvedDirectories
+        _ = try await fixture.scanner.discoverRepositories(file: file, provider: .claudeCode)
+
+        let observed5 = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(observed5, ["/synthetic/alpha"])
+        let observed6 = try await fixture.ledger.repositoryDiscoveryPendingCountsByProvider()[.claudeCode]
+        XCTAssertEqual(observed6, 0)
+        XCTAssertEqual(fixture.counter.resolvedDirectories, resolvedAfterFirstPass, "the second pass reads nothing")
+    }
+
+    func testHistoryStaysPendingWhileGitIsUnavailable() async throws {
+        let fixture = try await Fixture(roots: ["/synthetic/alpha": "/synthetic/alpha"], available: false)
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(id: "a", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1),
+        ])
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        try await fixture.ledger.markRepositoryDiscoveryPending()
+
+        do {
+            _ = try await fixture.scanner.discoverRepositories(file: file, provider: .claudeCode)
+            XCTFail("expected the pass to stop")
+        } catch {
+            XCTAssertEqual(error as? GitLineServiceError, .gitUnavailable)
+        }
+
+        let observed7 = try await fixture.ledger.repositoryDiscoveryPendingCountsByProvider()[.claudeCode]
+        XCTAssertEqual(observed7, 1)
+        XCTAssertEqual(fixture.counter.resolvedDirectories, [])
+    }
+
+    func testALogLastWrittenBeforeTheRetentionWindowIsMarkedSearchedWithoutReading() async throws {
+        let fixture = try await Fixture(
+            roots: ["/synthetic/alpha": "/synthetic/alpha"],
+            now: Date().addingTimeInterval(200 * 86_400)
+        )
+        defer { fixture.cleanup() }
+        let file = try fixture.write("claude.jsonl", [
+            ProjectDetailTests.claude(id: "a", cwd: "/synthetic/alpha", at: "2026-08-05T10:00:00.000Z", input: 1, output: 1),
+        ])
+        await fixture.service.setEnabled(false)
+        _ = try await fixture.scanner.scan(file: file, provider: .claudeCode)
+        await fixture.service.setEnabled(true)
+        try await fixture.ledger.markRepositoryDiscoveryPending()
+
+        _ = try await fixture.scanner.discoverRepositories(file: file, provider: .claudeCode)
+
+        XCTAssertEqual(try fixture.strings("SELECT COUNT(*) FROM repository_roots;"), ["0"])
+        let observed8 = try await fixture.ledger.repositoryDiscoveryPendingCountsByProvider()[.claudeCode]
+        XCTAssertEqual(observed8, 0)
+        XCTAssertEqual(fixture.counter.processCount, 0)
+    }
+
+    // MARK: Storage
+
+    func testRootsKeepTheirLatestSightingAndArePrunedAfterTheWindow() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        let old = Self.now.addingTimeInterval(-121 * 86_400)
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": Self.now, "/synthetic/beta": old])
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": old])
+
+        let observed9 = try await fixture.ledger.repositoryRoots(seenSince: Self.now.addingTimeInterval(-120 * 86_400))
+        XCTAssertEqual(observed9,
+                       ["/synthetic/alpha"])
+        let observed10 = try await fixture.ledger.pruneRepositoryRoots(seenBefore: Self.now.addingTimeInterval(-120 * 86_400))
+        XCTAssertEqual(observed10, 1)
+        XCTAssertEqual(try fixture.strings("SELECT root || '=' || last_seen FROM repository_roots;"), ["/synthetic/alpha=1786000000"])
+    }
+
+    func testAnInvalidRootIsRefused() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        for root in ["relative", "/", "/line\nbreak"] {
+            do {
+                try await fixture.ledger.recordRepositoryRoots([root: Self.now])
+                XCTFail("stored \(root)")
+            } catch {}
+        }
+    }
+
+    func testDeletingRootsLeavesNoPathInTheDatabaseFiles() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        let marker = "/synthetic/secret-repository-name"
+        try await fixture.ledger.recordRepositoryRoots([marker: Self.now])
+        try await fixture.ledger.markRepositoryDiscoveryPending()
+
+        try await fixture.ledger.deleteRepositoryRoots()
+        let stored = try await fixture.ledger.hasRepositoryRoots()
+
+        XCTAssertFalse(stored)
+        for suffix in ["", "-wal"] {
+            let url = URL(fileURLWithPath: fixture.database.path + suffix)
+            guard let bytes = try? Data(contentsOf: url) else { continue }
+            XCTAssertNil(bytes.range(of: Data("secret-repository-name".utf8)), "found in ledger\(suffix)")
+        }
+    }
+
+    // MARK: Reading
+
+    func testReadingWithoutRepositoriesRunsNoProcess() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+
+        let result = await fixture.service.read(since: Self.now.addingTimeInterval(-7 * 86_400))
+
+        guard case let .counted(snapshot) = result else { return XCTFail("expected a count, got \(result)") }
+        XCTAssertEqual(snapshot.day(containing: Self.now, calendar: GitLineCounterTests.utc), .empty)
+        XCTAssertEqual(fixture.counter.processCount, 0)
+    }
+
+    func testReadingReportsGitUnavailable() async throws {
+        let fixture = try await Fixture(roots: [:], available: false)
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": Self.now])
+
+        let result = await fixture.service.read(since: Self.now.addingTimeInterval(-7 * 86_400))
+
+        XCTAssertEqual(result, .unavailable)
+        XCTAssertEqual(fixture.counter.logRoots, [])
+    }
+
+    func testAFailingRepositoryKeepsItsLastGoodCommitsAndOneWithoutIdentityIsSkipped() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots([
+            "/synthetic/alpha": Self.now, "/synthetic/beta": Self.now, "/synthetic/nobody": Self.now,
+        ])
+        let at = Int64(Self.now.timeIntervalSince1970)
+        fixture.counter.logs = [
+            "/synthetic/alpha": .commits([GitCommit(hash: String(repeating: "a", count: 40), authorTime: at, linesAdded: 5, linesRemoved: 1, changeSignature: "a")]),
+            "/synthetic/beta": .commits([GitCommit(hash: String(repeating: "b", count: 40), authorTime: at, linesAdded: 7, linesRemoved: 2, changeSignature: "b")]),
+            "/synthetic/nobody": .noIdentity,
+        ]
+        let since = Self.now.addingTimeInterval(-7 * 86_400)
+        _ = await fixture.service.read(since: since)
+        fixture.counter.failing = ["/synthetic/beta"]
+
+        let result = await fixture.service.read(since: since)
+
+        guard case let .counted(snapshot) = result else { return XCTFail("expected a count, got \(result)") }
+        XCTAssertEqual(
+            snapshot.day(containing: Self.now, calendar: GitLineCounterTests.utc),
+            GitLineDay(linesAdded: 12, linesRemoved: 3, commitCount: 2, repositoryCount: 2)
+        )
+    }
+
+    // MARK: Fixture
+
+    final class FakeGitCounter: GitLineCounting, @unchecked Sendable {
+        private let lock = NSLock()
+        let roots: [String: String]
+        let available: Bool
+        private var _resolved: [String] = []
+        private var _logRoots: [String] = []
+        private var _processes = 0
+        private var _logs: [String: GitRepositoryLog] = [:]
+        private var _failing: Set<String> = []
+
+        init(roots: [String: String], available: Bool) {
+            self.roots = roots
+            self.available = available
+        }
+
+        var resolvedDirectories: [String] { lock.withLock { _resolved } }
+        var logRoots: [String] { lock.withLock { _logRoots } }
+        var processCount: Int { lock.withLock { _processes } }
+        var logs: [String: GitRepositoryLog] {
+            get { lock.withLock { _logs } }
+            set { lock.withLock { _logs = newValue } }
+        }
+        var failing: Set<String> {
+            get { lock.withLock { _failing } }
+            set { lock.withLock { _failing = newValue } }
+        }
+
+        func isGitAvailable() async -> Bool {
+            lock.withLock { _processes += 1 }
+            return available
+        }
+
+        func repositoryRoot(containing directory: String) async -> String? {
+            lock.withLock {
+                _processes += 1
+                _resolved.append(directory)
+                return roots[directory]
+            }
+        }
+
+        func commits(in root: String, since: Date) async throws -> GitRepositoryLog {
+            let (log, fails): (GitRepositoryLog?, Bool) = lock.withLock {
+                _processes += 1
+                _logRoots.append(root)
+                return (_logs[root], _failing.contains(root))
+            }
+            if fails { throw GitReadError.timedOut }
+            return log ?? .commits([])
+        }
+    }
+
+    struct Fixture {
+        let directory: URL
+        let database: URL
+        let ledger: SQLiteLedger
+        let counter: FakeGitCounter
+        let service: GitLineService
+        let scanner: IncrementalScanner
+
+        init(
+            roots: [String: String],
+            enabled: Bool = true,
+            available: Bool = true,
+            now: Date = RepositoryDiscoveryTests.now
+        ) async throws {
+            directory = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            database = directory.appending(path: "ledger.sqlite")
+            ledger = try SQLiteLedger(databaseURL: database, backupDirectory: directory.appending(path: "Backups"))
+            try await ledger.migrate()
+            counter = FakeGitCounter(roots: roots, available: available)
+            service = GitLineService(counter: counter, store: ledger, now: { now })
+            await service.setEnabled(enabled)
+            scanner = IncrementalScanner(ledger: ledger, now: { now }, repositoryDiscovery: service)
+        }
+
+        func cleanup() {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        /// Waits for background resolution to finish.
+        func settle() async {
+            await service.waitForPendingResolution()
+        }
+
+        func write(_ name: String, _ lines: [String]) throws -> URL {
+            let file = directory.appending(path: name)
+            try Data(lines.map { $0 + "\n" }.joined().utf8).write(to: file)
+            return file
+        }
+
+        func strings(_ sql: String) throws -> [String] {
+            let connection = try SQLiteConnection(url: database)
+            defer { try? connection.close() }
+            return try connection.queryStrings(sql)
+        }
+    }
+}
+
+final class WorkingDirectoryTrackerTests: XCTestCase {
+    func testDecodesOnlyWhenTheRawValueChangesAndReadsTheTopLevelKey() {
+        var tracker = WorkingDirectoryTracker()
+        let first = tracker.candidate(
+            onLine: Data(#"{"type":"user","cwd":"/a/b","message":{"content":"x"}}"#.utf8), provider: .claudeCode
+        )
+        let escaped = tracker.candidate(
+            onLine: Data(#"{"type":"user","cwd" : "/a/\"q\"/c"}"#.utf8), provider: .claudeCode
+        )
+        let inContent = tracker.candidate(
+            onLine: Data(#"{"type":"user","message":{"content":"say \"cwd\":\"/x\""}}"#.utf8), provider: .claudeCode
+        )
+
+        XCTAssertEqual(first, RepositoryCandidate(directory: "/a/b", project: "/a/b"))
+        XCTAssertEqual(escaped?.directory, #"/a/"q"/c"#)
+        XCTAssertNil(inContent)
+        XCTAssertEqual(
+            WorkingDirectoryTracker.rawStringValue(in: Data(#""cwd":"/p\\q""#.utf8), after: 5).map { String(decoding: $0, as: UTF8.self) },
+            #"/p\\q"#
+        )
+    }
+}

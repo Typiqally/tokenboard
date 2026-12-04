@@ -26,13 +26,17 @@ public actor IncrementalScanner {
     /// Whether billed responses are recorded so a copy in another log counts once. Only tests turn it off, to
     /// import the way releases before it did.
     private let recordsBilledResponses: Bool
+    /// Where the working directories of newly imported lines go, to find the git repositories agents worked in;
+    /// `nil` means repositories are never discovered.
+    private let repositoryDiscovery: (any RepositoryDiscovering)?
 
     public init(
         ledger: any LedgerStore,
         reader: JSONLReader = JSONLReader(),
         sourceProbe: SourceProbe = SourceProbe(),
         now: @escaping @Sendable () -> Date = { Date() },
-        projectDetail: (any ProjectDetailStore)? = nil
+        projectDetail: (any ProjectDetailStore)? = nil,
+        repositoryDiscovery: (any RepositoryDiscovering)? = nil
     ) {
         self.init(
             ledger: ledger,
@@ -40,7 +44,8 @@ public actor IncrementalScanner {
             sourceProbe: sourceProbe,
             now: now,
             projectDetail: projectDetail,
-            recordsBilledResponses: true
+            recordsBilledResponses: true,
+            repositoryDiscovery: repositoryDiscovery
         )
     }
 
@@ -50,7 +55,8 @@ public actor IncrementalScanner {
         sourceProbe: SourceProbe = SourceProbe(),
         now: @escaping @Sendable () -> Date = { Date() },
         projectDetail: (any ProjectDetailStore)? = nil,
-        recordsBilledResponses: Bool
+        recordsBilledResponses: Bool,
+        repositoryDiscovery: (any RepositoryDiscovering)? = nil
     ) {
         self.ledger = ledger
         self.reader = reader
@@ -58,6 +64,7 @@ public actor IncrementalScanner {
         self.now = now
         self.projectDetail = projectDetail
         self.recordsBilledResponses = recordsBilledResponses
+        self.repositoryDiscovery = repositoryDiscovery
         sourceOperation = { _ in }
     }
 
@@ -74,6 +81,7 @@ public actor IncrementalScanner {
         now = { Date() }
         projectDetail = nil
         recordsBilledResponses = true
+        repositoryDiscovery = nil
     }
 
     /// Turns opt-in project detail on or off. Turning it off returns only after every replay in flight has
@@ -164,6 +172,7 @@ public actor IncrementalScanner {
         var usageCount = 0
         var skippedCount = 0
         var reachedEndOfFile = false
+        var workingDirectories = WorkingDirectoryTracker()
 
         while !reachedEndOfFile {
             try Task.checkCancellation()
@@ -190,8 +199,13 @@ public actor IncrementalScanner {
             contributions.reserveCapacity(result.lines.count)
             skippedBatch.reserveCapacity(result.lines.count)
 
+            var candidates = Set<RepositoryCandidate>()
             for line in result.lines {
                 try Task.checkCancellation()
+                if repositoryDiscovery != nil,
+                   let candidate = workingDirectories.candidate(onLine: line.data, provider: provider) {
+                    candidates.insert(candidate)
+                }
                 let lineHash = try await hash(line.data)
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
@@ -244,6 +258,9 @@ public actor IncrementalScanner {
                 skipped: skippedBatch,
                 checkpoint: checkpoint
             )
+            if let repositoryDiscovery, !candidates.isEmpty {
+                await repositoryDiscovery.note(candidates, seenAt: min(source.modificationTime, scanNow))
+            }
             try Task.checkCancellation()
             usageCount += usageBatch.count
             skippedCount += skippedBatch.count
@@ -721,6 +738,54 @@ public actor IncrementalScanner {
         }
     }
 
+    /// Finds the working directories in the part of a source imported before repositories were discovered (or
+    /// while line counting was off), once. Only lines with a working directory are decoded, and a log last written
+    /// before the retention window is marked searched without reading it.
+    public func discoverRepositories(file: URL, provider: Provider) async throws -> ScanOutcome {
+        let nothing = ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+        guard let repositoryDiscovery else { return nothing }
+        let source: RetainedSourceFile
+        do {
+            source = try RetainedSourceFile(url: file)
+        } catch RetainedSourceFileError.unsafeSource {
+            return attention(.unsafeSource, offset: 0)
+        }
+        try sourceOperation(.didOpenSource)
+        try Task.checkCancellation()
+        let stableSourceID: String
+        do {
+            stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
+        } catch SourceProbeError.missingStableIdentity {
+            return attention(.missingStableIdentity, offset: 0)
+        }
+        let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
+        guard let end = try await repositoryDiscovery.pendingDiscoveryEnd(for: fingerprint),
+              let checkpoint = try await ledger.checkpoint(for: fingerprint) else { return nothing }
+        if let reason = try await preflightAttention(for: checkpoint, in: source, size: source.size) {
+            return attention(reason, offset: 0)
+        }
+        let seenAt = min(source.modificationTime, now())
+        var candidates = Set<RepositoryCandidate>()
+        if seenAt >= now().addingTimeInterval(-GitLineService.retention) {
+            let readEnd = min(end, checkpoint.byteOffset)
+            var tracker = WorkingDirectoryTracker()
+            var offset: Int64 = 0
+            while offset < readEnd {
+                try Task.checkCancellation()
+                let result = try reader.batch(from: source, startingAt: offset, maxLines: Self.maximumBatchLines)
+                for line in result.lines where line.endOffset <= readEnd {
+                    if let candidate = tracker.candidate(onLine: line.data, provider: provider) {
+                        candidates.insert(candidate)
+                    }
+                    offset = line.endOffset
+                }
+                guard let last = result.lines.last, last.endOffset <= readEnd, !result.reachedEndOfFile else { break }
+            }
+        }
+        try await repositoryDiscovery.completeDiscovery(for: fingerprint, candidates: candidates, seenAt: seenAt)
+        return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: end)
+    }
+
     /// Carries over the checkpoint a source was stored under before it had an identity of its own.
     ///
     /// Earlier versions keyed a Claude Code subagent transcript by its parent's session id, so whichever of the
@@ -901,9 +966,9 @@ private struct ProjectResolver {
 
     mutating func project(onLine line: Data, provider: Provider) async throws -> ProjectIdentity? {
         guard line.range(of: Self.marker) != nil,
-              let metadata = try? JSONDecoder().decode(ProjectSourceMetadata.self, from: line),
-              let raw = metadata.workingDirectory(provider: provider),
-              let directory = ProjectWorkingDirectory(raw) else { return nil }
+              let directory = ProjectSourceMetadata.workingDirectory(onLine: line, provider: provider) else {
+            return nil
+        }
         if directory.projectPath == lastPath, let lastIdentity { return lastIdentity }
         let identity = ProjectIdentity(
             id: try await ledger.recordIdentityHash("project:" + directory.projectPath),
@@ -915,6 +980,48 @@ private struct ProjectResolver {
     }
 }
 
+/// Finds the working directory a log line names, for repository discovery. Claude Code repeats `cwd` on every
+/// record, so a line is decoded only when the raw bytes of its `cwd` value differ from the previous line's.
+struct WorkingDirectoryTracker {
+    private static let marker = Data("\"cwd\"".utf8)
+    private var lastRawValue: Data?
+    private var lastCandidate: RepositoryCandidate?
+
+    mutating func candidate(onLine line: Data, provider: Provider) -> RepositoryCandidate? {
+        guard let marker = line.range(of: Self.marker) else { return nil }
+        let raw = provider == .claudeCode ? Self.rawStringValue(in: line, after: marker.upperBound) : nil
+        if let raw, raw == lastRawValue { return lastCandidate }
+        let candidate = ProjectSourceMetadata.workingDirectory(onLine: line, provider: provider)
+            .map(RepositoryCandidate.init)
+        lastRawValue = raw
+        lastCandidate = candidate
+        return candidate
+    }
+
+    /// The undecoded bytes of the JSON string after `"cwd"` and its colon, or `nil` if none follows.
+    static func rawStringValue(in line: Data, after index: Data.Index) -> Data? {
+        var position = index
+        func skipSpaces() {
+            while position < line.endIndex, [0x20, 0x09].contains(line[position]) { position += 1 }
+        }
+        skipSpaces()
+        guard position < line.endIndex, line[position] == 0x3A else { return nil }
+        position += 1
+        skipSpaces()
+        guard position < line.endIndex, line[position] == 0x22 else { return nil }
+        let start = position + 1
+        position = start
+        while position < line.endIndex {
+            switch line[position] {
+            case 0x5C: position += 2
+            case 0x22: return line[start..<position]
+            default: position += 1
+            }
+        }
+        return nil
+    }
+}
+
 private struct ProjectSourceMetadata: Decodable {
     let type: String?
     let cwd: String?
@@ -922,6 +1029,12 @@ private struct ProjectSourceMetadata: Decodable {
 
     struct Payload: Decodable {
         let cwd: String?
+    }
+
+    static func workingDirectory(onLine line: Data, provider: Provider) -> ProjectWorkingDirectory? {
+        guard let metadata = try? JSONDecoder().decode(Self.self, from: line),
+              let raw = metadata.workingDirectory(provider: provider) else { return nil }
+        return ProjectWorkingDirectory(raw)
     }
 
     func workingDirectory(provider: Provider) -> String? {

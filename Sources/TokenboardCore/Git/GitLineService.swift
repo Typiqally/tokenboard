@@ -1,0 +1,232 @@
+import Foundation
+import os
+
+/// A directory a coding agent worked in: the directory itself and the project it belongs to (an agent worktree
+/// folded into its repository). The worktree may be gone by the time it is resolved; the project usually is not.
+public struct RepositoryCandidate: Hashable, Sendable {
+    public let directory: String
+    public let project: String
+
+    public init(directory: String, project: String) {
+        self.directory = directory
+        self.project = project
+    }
+
+    public init(_ workingDirectory: ProjectWorkingDirectory) {
+        self.init(directory: workingDirectory.normalizedPath, project: workingDirectory.projectPath)
+    }
+}
+
+/// What the scanner tells about the working directories in the logs it reads.
+public protocol RepositoryDiscovering: Sendable {
+    /// Working directories in newly imported lines of a log last written at `seenAt`. Returns at once; they are
+    /// resolved to repositories in the background.
+    func note(_ candidates: Set<RepositoryCandidate>, seenAt: Date) async
+    /// Where a source's unsearched prefix ends, or `nil` when it has none.
+    func pendingDiscoveryEnd(for fingerprint: String) async throws -> Int64?
+    /// Resolves the working directories found in a source's prefix, records their repositories, and marks the
+    /// prefix searched. Throws, leaving it pending, when git cannot run or counting is off.
+    func completeDiscovery(for fingerprint: String, candidates: Set<RepositoryCandidate>, seenAt: Date) async throws
+}
+
+public enum GitLineReadResult: Equatable, Sendable {
+    case counted(GitLineSnapshot)
+    /// Git cannot run without prompting to install the Command Line Tools.
+    case unavailable
+    /// Off, or the stored repositories could not be read.
+    case failed
+}
+
+public enum GitLineServiceError: Error, Equatable, Sendable {
+    case disabled
+    case gitUnavailable
+}
+
+/// Lines from git: remembers the repositories coding agents worked in and reads the user's commits there.
+///
+/// It runs no process while it knows no repository, and at most one git process at a time per caller. A
+/// repository that fails keeps its last good commits.
+public actor GitLineService: RepositoryDiscovering {
+    /// Repositories, and the logs searched for them, older than this are forgotten.
+    public static let retention: TimeInterval = 120 * 86_400
+    /// A root's last-seen time is rewritten at most this often while an agent keeps working in it.
+    static let lastSeenResolution: TimeInterval = 3_600
+    static let maximumPendingCandidates = 1_024
+    static let maximumCachedCandidates = 4_096
+
+    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "git-lines")
+
+    private let counter: any GitLineCounting
+    private let store: any RepositoryRootStore
+    private let now: @Sendable () -> Date
+    private var enabled = false
+    private var pending: [RepositoryCandidate: Date] = [:]
+    private var drainTask: Task<Void, Never>?
+    /// Resolved candidates (`nil`: not in a repository) for this process, so steady work spawns no git.
+    private var resolved: [RepositoryCandidate: String?] = [:]
+    private var recorded: [String: Date] = [:]
+    private var lastGood: [String: [GitCommit]] = [:]
+    private var availability: (checkedAt: Date, isAvailable: Bool)?
+    /// How long an answer from `xcode-select` is trusted, so a missing toolchain is not probed on every scan.
+    static let availabilityLifetime: TimeInterval = 300
+
+    public init(
+        counter: any GitLineCounting,
+        store: any RepositoryRootStore,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.counter = counter
+        self.store = store
+        self.now = now
+    }
+
+    /// Turning it off returns once no background resolution is running, so the caller can delete the roots
+    /// without a late write bringing one back.
+    public func setEnabled(_ enabled: Bool) async {
+        self.enabled = enabled
+        guard !enabled else { return }
+        pending.removeAll()
+        resolved.removeAll()
+        recorded.removeAll()
+        lastGood.removeAll()
+        availability = nil
+        let task = drainTask
+        task?.cancel()
+        await task?.value
+    }
+
+    public var isEnabled: Bool { enabled }
+
+    // MARK: - Discovery
+
+    public func note(_ candidates: Set<RepositoryCandidate>, seenAt: Date) async {
+        guard enabled, seenAt >= now().addingTimeInterval(-Self.retention) else { return }
+        for candidate in candidates where pending.count < Self.maximumPendingCandidates
+            || pending[candidate] != nil {
+            if let root = resolved[candidate] {
+                // Known: only a last-seen time that moved on is worth a write.
+                guard let root, (recorded[root] ?? .distantPast) < seenAt.addingTimeInterval(-Self.lastSeenResolution)
+                else { continue }
+            }
+            pending[candidate] = max(pending[candidate] ?? .distantPast, seenAt)
+        }
+        guard !pending.isEmpty, drainTask == nil else { return }
+        drainTask = Task { await self.drain() }
+    }
+
+    public func pendingDiscoveryEnd(for fingerprint: String) async throws -> Int64? {
+        guard enabled else { return nil }
+        return try await store.repositoryDiscoveryEnd(for: fingerprint)
+    }
+
+    public func completeDiscovery(
+        for fingerprint: String,
+        candidates: Set<RepositoryCandidate>,
+        seenAt: Date
+    ) async throws {
+        guard enabled else { throw GitLineServiceError.disabled }
+        var roots: [String: Date] = [:]
+        if !candidates.isEmpty, seenAt >= now().addingTimeInterval(-Self.retention) {
+            guard await isGitAvailable() else { throw GitLineServiceError.gitUnavailable }
+            for candidate in candidates.sorted(by: { $0.directory < $1.directory }) {
+                try Task.checkCancellation()
+                if let root = await resolve(candidate) { roots[root] = max(roots[root] ?? .distantPast, seenAt) }
+            }
+        }
+        guard enabled else { throw GitLineServiceError.disabled }
+        try await store.completeRepositoryDiscovery(for: fingerprint, roots: roots)
+        remember(roots)
+    }
+
+    /// Returns once the working directories noted so far are resolved and recorded.
+    public func waitForPendingResolution() async {
+        while let task = drainTask { await task.value }
+    }
+
+    private func drain() async {
+        defer { drainTask = nil }
+        guard await isGitAvailable() else {
+            // Kept (bounded) for the next note, in case the Command Line Tools are installed meanwhile.
+            return
+        }
+        while enabled, !Task.isCancelled, !pending.isEmpty {
+            let batch = pending
+            pending.removeAll()
+            var roots: [String: Date] = [:]
+            for (candidate, seen) in batch.sorted(by: { $0.key.directory < $1.key.directory }) {
+                guard enabled, !Task.isCancelled else { return }
+                if let root = await resolve(candidate) { roots[root] = max(roots[root] ?? .distantPast, seen) }
+            }
+            guard enabled, !Task.isCancelled, !roots.isEmpty else { continue }
+            do {
+                try await store.recordRepositoryRoots(roots)
+                remember(roots)
+            } catch {
+                Self.logger.error("Repository roots not recorded: \(String(describing: type(of: error)), privacy: .public)")
+            }
+        }
+    }
+
+    private func resolve(_ candidate: RepositoryCandidate) async -> String? {
+        if let cached = resolved[candidate] { return cached }
+        var root = await counter.repositoryRoot(containing: candidate.directory)
+        if root == nil, candidate.project != candidate.directory {
+            root = await counter.repositoryRoot(containing: candidate.project)
+        }
+        if resolved.count >= Self.maximumCachedCandidates { resolved.removeAll() }
+        resolved[candidate] = .some(root)
+        return root
+    }
+
+    private func isGitAvailable() async -> Bool {
+        if let availability, now().timeIntervalSince(availability.checkedAt) < Self.availabilityLifetime {
+            return availability.isAvailable
+        }
+        let isAvailable = await counter.isGitAvailable()
+        availability = (now(), isAvailable)
+        return isAvailable
+    }
+
+    private func remember(_ roots: [String: Date]) {
+        for (root, seen) in roots { recorded[root] = max(recorded[root] ?? .distantPast, seen) }
+    }
+
+    // MARK: - Counting
+
+    /// Reads the user's commits since `since` in every repository an agent worked in during the retention window.
+    public func read(since: Date) async -> GitLineReadResult {
+        guard enabled else { return .failed }
+        let roots: [String]
+        do {
+            let cutoff = now().addingTimeInterval(-Self.retention)
+            try await store.pruneRepositoryRoots(seenBefore: cutoff)
+            roots = try await store.repositoryRoots(seenSince: cutoff)
+        } catch {
+            Self.logger.error("Repository roots unreadable: \(String(describing: type(of: error)), privacy: .public)")
+            return .failed
+        }
+        lastGood = lastGood.filter { roots.contains($0.key) }
+        guard !roots.isEmpty else { return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: [:])) }
+        guard await isGitAvailable() else { return .unavailable }
+
+        for root in roots {
+            guard enabled, !Task.isCancelled else { return .failed }
+            do {
+                switch try await counter.commits(in: root, since: since) {
+                case let .commits(commits):
+                    lastGood[root] = commits
+                case .noIdentity:
+                    lastGood[root] = nil
+                    Self.logger.notice("Skipped a repository without user.email: \(root, privacy: .private)")
+                }
+            } catch {
+                // The last good commits stay; the next read tries again.
+                Self.logger.error("""
+                Git log failed (\(String(describing: error), privacy: .public)) in \(root, privacy: .private)
+                """)
+            }
+        }
+        guard enabled else { return .failed }
+        return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: lastGood))
+    }
+}

@@ -15,6 +15,10 @@ public protocol IngestionScanning: Sendable {
         file: URL,
         provider: Provider
     ) async throws -> ScanOutcome
+    func discoverRepositories(
+        file: URL,
+        provider: Provider
+    ) async throws -> ScanOutcome
 }
 
 public extension IngestionScanning {
@@ -23,6 +27,11 @@ public extension IngestionScanning {
 
     /// Scanners that do not record billed responses have no history to correct.
     func correctBilledResponses(file: URL, provider: Provider) async throws -> ScanOutcome {
+        ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+    }
+
+    /// Scanners without repository discovery have no history to search.
+    func discoverRepositories(file: URL, provider: Provider) async throws -> ScanOutcome {
         ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
     }
 }
@@ -60,6 +69,7 @@ public enum IngestionBatchScope: Equatable, Sendable {
     case activityBackfill
     case agentActivityBackfill
     case billedResponseCorrection
+    case repositoryDiscovery
 }
 
 public struct ProviderIngestionDiagnostics: Equatable, Sendable {
@@ -451,6 +461,11 @@ public actor IngestionCoordinator {
     /// per source.
     public func correctBilledResponses() async -> IngestionBatchResult {
         await enqueueRootBatchAndWait(scope: .billedResponseCorrection)
+    }
+
+    /// Finds the git repositories in history imported before they were discovered, once per source.
+    public func discoverRepositories() async -> IngestionBatchResult {
+        await enqueueRootBatchAndWait(scope: .repositoryDiscovery)
     }
 
     private func enqueueRootBatchAndWait(scope: IngestionBatchScope) async -> IngestionBatchResult {
@@ -1030,6 +1045,11 @@ public actor IngestionCoordinator {
                     )
                 case .billedResponseCorrection:
                     try await scanner.correctBilledResponses(
+                        file: file,
+                        provider: provider
+                    )
+                case .repositoryDiscovery:
+                    try await scanner.discoverRepositories(
                         file: file,
                         provider: provider
                     )
