@@ -27,6 +27,198 @@ final class AppModelTests: XCTestCase {
         await setup.model.shutdown()
     }
 
+    // MARK: Lines from git
+
+    func testStartupEnablesGitCountingBeforeTheFirstScanAndReadsTheWeekPlusADay() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        defer { setup.cleanup() }
+
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+
+        XCTAssertTrue(setup.model.gitLineCountingEnabled)
+        XCTAssertEqual(Array(git.events.snapshot.prefix(1)), ["git.enabled.true"])
+        let reads = await git.reads
+        XCTAssertEqual(reads.count, 1)
+        let expectedStart = AppModel.gitLinesWindowStart(now: setup.model.now(), calendar: setup.model.calendar)
+        XCTAssertEqual(reads.first, expectedStart)
+        XCTAssertEqual(
+            setup.model.calendar.dateComponents([.day], from: expectedStart, to: setup.model.now()).day, 7,
+            "seven popover days plus one of margin"
+        )
+        guard case .counted = setup.model.state.gitLines else {
+            return XCTFail("expected a count, got \(setup.model.state.gitLines)")
+        }
+        await setup.model.shutdown()
+    }
+
+    func testHistoryRefreshReadsGitAtMostEveryFiveMinutesAndThePopoverAfterOne() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
+        let setup = try makeSetup(
+            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+        )
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+
+        clock.advance(by: 59)
+        setup.model.historyPresentationDidAppear()
+        await setup.model.queryUsageHistory()
+        await setup.model.gitLinesReadTask?.value
+        var reads = await git.reads.count
+        XCTAssertEqual(reads, 1, "younger than a minute: neither the popover nor history reads")
+        setup.model.historyPresentationDidDisappear()
+
+        clock.advance(by: 2)
+        setup.model.historyPresentationDidAppear()
+        await setup.model.gitLinesReadTask?.value
+        reads = await git.reads.count
+        XCTAssertEqual(reads, 2, "the popover opens with data older than a minute")
+        setup.model.historyPresentationDidDisappear()
+
+        clock.advance(by: 240)
+        await setup.model.queryUsageHistory()
+        await setup.model.gitLinesReadTask?.value
+        reads = await git.reads.count
+        XCTAssertEqual(reads, 2, "history refreshes read git at most every five minutes")
+
+        clock.advance(by: 61)
+        await setup.model.queryUsageHistory()
+        await setup.model.gitLinesReadTask?.value
+        reads = await git.reads.count
+        XCTAssertEqual(reads, 3)
+        await setup.model.shutdown()
+    }
+
+    func testADayOrZoneChangeReadsGitAtOnce() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+
+        var updated = setup.model.calendar
+        updated.timeZone = TimeZone(identifier: "America/New_York")!
+        await setup.model.refreshForCalendarChange(updated)
+        await setup.model.gitLinesReadTask?.value
+
+        let reads = await git.reads
+        XCTAssertEqual(reads.count, 2)
+        XCTAssertEqual(reads.last, AppModel.gitLinesWindowStart(now: setup.model.now(), calendar: updated))
+        await setup.model.shutdown()
+    }
+
+    func testAFailedReadKeepsTheLastGoodLinesAndUnavailableGitIsShown() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
+        let setup = try makeSetup(
+            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+        )
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+        let good = setup.model.state.gitLines
+
+        await git.setNextResult(.failed)
+        clock.advance(by: 301)
+        await setup.model.queryUsageHistory()
+        await setup.model.gitLinesReadTask?.value
+        XCTAssertEqual(setup.model.state.gitLines, good)
+
+        await git.setNextResult(.unavailable)
+        setup.model.refreshGitLines(maximumAge: 0)
+        await setup.model.gitLinesReadTask?.value
+        XCTAssertEqual(setup.model.state.gitLines, .unavailable)
+        await setup.model.shutdown()
+    }
+
+    func testTurningGitCountingOffStopsReadingAndDeletesTheRootsThenOnRediscovers() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
+        let setup = try makeSetup(
+            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+        )
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+
+        await setup.model.setGitLineCounting(false)
+
+        XCTAssertFalse(setup.preferences.gitLineCountingEnabled)
+        XCTAssertEqual(setup.model.state.gitLines, .off)
+        XCTAssertEqual(git.events.snapshot.last, "git.enabled.false")
+        XCTAssertEqual(setup.projectEvents.snapshot.last, "ledger.deleteRepositoryRoots",
+                       "deleted only after the service stopped")
+        clock.advance(by: 3_600)
+        await setup.model.refreshForCalendarChange(setup.model.calendar)
+        setup.model.historyPresentationDidAppear()
+        XCTAssertNil(setup.model.gitLinesReadTask)
+        var reads = await git.reads.count
+        XCTAssertEqual(reads, 1, "no git runs while off")
+        setup.model.historyPresentationDidDisappear()
+
+        await setup.model.setGitLineCounting(true)
+        await setup.model.gitLinesReadTask?.value
+
+        XCTAssertTrue(setup.preferences.gitLineCountingEnabled)
+        XCTAssertEqual(git.events.snapshot.last, "git.enabled.true")
+        let events = setup.projectEvents.snapshot
+        let marked = try XCTUnwrap(events.lastIndex(of: "ledger.markRepositoryDiscoveryPending"))
+        let refreshed = try XCTUnwrap(events.lastIndex(of: "coordinator.refresh"))
+        XCTAssertLessThan(marked, refreshed, "history is marked before the import that discovers it")
+        reads = await git.reads.count
+        XCTAssertGreaterThanOrEqual(reads, 2)
+        await setup.model.shutdown()
+    }
+
+    func testStartupWithGitCountingOffDeletesRootsARestoredBackupBroughtBack() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let setup = try makeSetup(
+            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, gitLineCounting: false
+        )
+        defer { setup.cleanup() }
+        await setup.ledger.storeRepositoryRoots()
+
+        await setup.model.start()
+
+        XCTAssertEqual(setup.model.state.gitLines, .off)
+        XCTAssertTrue(setup.projectEvents.snapshot.contains("ledger.deleteRepositoryRoots"))
+        let reads = await git.reads.count
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(git.events.snapshot, ["git.enabled.false"])
+        await setup.model.shutdown()
+    }
+
+    func testGitLinesNeverReachTheDiscordActivity() async throws {
+        let git = FakeGitLines(events: OrderedRecorder())
+        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.gitLinesReadTask?.value
+        let before = setup.model.discordPresencePreview
+
+        await git.setNextResult(.counted(GitLineSnapshot(
+            readAt: setup.model.now(),
+            since: .distantPast,
+            repositories: ["/synthetic/alpha": [GitCommit(
+                hash: String(repeating: "a", count: 40),
+                authorTime: Int64(setup.model.now().timeIntervalSince1970),
+                linesAdded: 9_999,
+                linesRemoved: 8_888,
+                changeSignature: "a"
+            )]]
+        )))
+        setup.model.refreshGitLines(maximumAge: 0)
+        await setup.model.gitLinesReadTask?.value
+
+        XCTAssertEqual(setup.model.discordPresencePreview, before)
+        let text = "\(setup.model.discordPresencePreview)"
+        XCTAssertFalse(text.contains("9999") || text.contains("9,999") || text.contains("10K") || text.contains("repo"))
+        await setup.model.shutdown()
+    }
+
     // MARK: Project tracking
 
     func testProjectTrackingIsOffUntilEnabledAndStartupTellsTheScannerFirst() async throws {
@@ -665,6 +857,8 @@ final class AppModelTests: XCTestCase {
         historyRefreshClock: any IngestionClock = ContinuousIngestionClock(),
         discordArtworkKeys: Set<String> = [],
         projectTracking: Bool = false,
+        gitLines: (any AppGitLineReading)? = nil,
+        gitLineCounting: Bool = true,
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_775_000_000) }
     ) throws -> ModelSetup {
         let suiteName = "AppModelTests.\(UUID().uuidString)"
@@ -677,6 +871,7 @@ final class AppModelTests: XCTestCase {
         preferences.discordPresenceEnabled = discordEnabled
         preferences.discordPresenceConsentVersion = discordConsentVersion
         preferences.projectTrackingEnabled = projectTracking
+        preferences.gitLineCountingEnabled = gitLineCounting
         let recorder = OrderedRecorder()
         let projectEvents = OrderedRecorder()
         let access = RuntimeBookmarkAccess(recorder: recorder)
@@ -710,6 +905,7 @@ final class AppModelTests: XCTestCase {
                 root: URL(fileURLWithPath: "/tmp/\(suiteName)-support", isDirectory: true)
             ),
             discordPresence: discordPresence,
+            gitLines: gitLines,
             now: now,
             calendar: calendar,
             historyRefreshClock: historyRefreshClock
@@ -781,6 +977,38 @@ final class AppModelTests: XCTestCase {
         }
         return await condition()
     }
+}
+
+private actor FakeGitLines: AppGitLineReading {
+    nonisolated let events: OrderedRecorder
+    private(set) var reads: [Date] = []
+    private var nextResult: GitLineReadResult?
+
+    init(events: OrderedRecorder) {
+        self.events = events
+    }
+
+    func setNextResult(_ result: GitLineReadResult) { nextResult = result }
+
+    func setEnabled(_ enabled: Bool) { events.append("git.enabled.\(enabled)") }
+
+    func canDiscoverRepositories() -> Bool { true }
+
+    func read(since: Date) -> GitLineReadResult {
+        reads.append(since)
+        defer { nextResult = nil }
+        return nextResult ?? .counted(GitLineSnapshot(readAt: since, since: since, repositories: [:]))
+    }
+}
+
+private final class TestNow: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Date
+
+    init(_ date: Date) { current = date }
+
+    var value: Date { lock.withLock { current } }
+    func advance(by seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
 }
 
 private struct ModelSetup {
@@ -875,6 +1103,20 @@ private actor RuntimeLedger: AppLedgerRuntime {
     func deleteProjectDetail() {
         projectEvents.append("ledger.deleteProjectDetail")
         storedProjectDetail = false
+    }
+
+    private var storedRepositoryRoots = false
+    func storeRepositoryRoots() { storedRepositoryRoots = true }
+    func hasRepositoryRoots() -> Bool {
+        projectEvents.append("ledger.hasRepositoryRoots")
+        return storedRepositoryRoots
+    }
+    func deleteRepositoryRoots() {
+        projectEvents.append("ledger.deleteRepositoryRoots")
+        storedRepositoryRoots = false
+    }
+    func markRepositoryDiscoveryPending() {
+        projectEvents.append("ledger.markRepositoryDiscoveryPending")
     }
 
     func migrate() { recorder.append("ledger.migrate") }
@@ -1064,6 +1306,10 @@ private actor RuntimeCoordinator: AppIngestionCoordinating {
     func backfillAgentActivity() -> IngestionBatchResult {
         recorder.append("coordinator.agentActivityBackfill")
         return result(scope: .agentActivityBackfill)
+    }
+    func discoverRepositories() -> IngestionBatchResult {
+        projectEvents.append("coordinator.discoverRepositories")
+        return result(scope: .repositoryDiscovery)
     }
     func replaceSource(
         _ provider: Provider,

@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var settingsState: AppSettingsState
     @Published private(set) var discordPresenceEnabled: Bool
     @Published private(set) var projectTrackingEnabled: Bool
+    @Published var gitLineCountingEnabled: Bool
     @Published private(set) var isBackfillingWorkPatternHistory = false
 
     var onOpenDatabaseRecovery: (() -> Void)?
@@ -79,6 +80,13 @@ final class AppModel: ObservableObject {
     let hiddenHistoryRefreshInterval: Duration
     let discordPresence: DiscordPresenceCoordinator
     let workload: WorkloadGuardController
+    /// `nil` in builds and tests without git line counting; the LINES cell then reads as off.
+    let gitLines: (any AppGitLineReading)?
+    var gitLinesReadTask: Task<Void, Never>?
+    var gitLinesReadGeneration: UInt64 = 0
+    /// When the last read that finished was requested.
+    var gitLinesLastReadAt: Date?
+    var gitLinesRereadRequested = false
     var activeGrants: [Provider: ActiveSourceGrant] = [:]
     var lastSummary: UsageSummary?
     var lifecycleGeneration: UInt64 = 0
@@ -130,6 +138,7 @@ final class AppModel: ObservableObject {
         bundledCatalogData: Data,
         applicationPaths: ApplicationPaths,
         discordPresence: DiscordPresenceCoordinator? = nil,
+        gitLines: (any AppGitLineReading)? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = ViewingCalendar.current(),
         discovery: any LogDiscovering = LogDiscovery(),
@@ -167,6 +176,8 @@ final class AppModel: ObservableObject {
             client: DiscordIPCClient()
         )
         workload = WorkloadGuardController(preferences: preferences, now: now, calendar: calendar)
+        self.gitLines = gitLines
+        gitLineCountingEnabled = gitLines != nil && preferences.gitLineCountingEnabled
         discordPresenceEnabled = preferences.discordPresenceEnabled
         projectTrackingEnabled = preferences.projectTrackingEnabled
         state = .initial(
@@ -177,6 +188,7 @@ final class AppModel: ObservableObject {
         )
         settingsState = .initial
         state.projectDetail = preferences.projectTrackingEnabled ? .on(nil) : .off
+        state.gitLines = gitLineCountingEnabled ? .loading : .off
     }
 
     func hasActiveGrant(for provider: Provider) -> Bool {
@@ -412,6 +424,7 @@ final class AppModel: ObservableObject {
         guard !isDatabaseRestoreInProgress,
               !isDatabaseRecoveryActionLocked,
               state.lifecycle == .ready else { return }
+        refreshGitLines(maximumAge: 0)
         await queryUsagePresentations()
         if settingsState.pricing.coveragePeriod != nil {
             await refreshSettings()
@@ -586,6 +599,9 @@ final class AppModel: ObservableObject {
         let currentQueries = Array(inFlightQueries.values)
         let currentHistoryQueries = Array(inFlightHistoryQueries.values)
         let currentHistoryRefreshWindow = historyRefreshWindowTask
+        let currentGitLinesRead = gitLinesReadTask
+        gitLinesReadGeneration &+= 1
+        currentGitLinesRead?.cancel()
         startup?.cancel()
         currentActivity?.cancel()
         currentSourceMutation?.cancel()
@@ -614,6 +630,8 @@ final class AppModel: ObservableObject {
         for query in currentQueries { _ = await query.value }
         for query in currentHistoryQueries { _ = await query.value }
         await currentHistoryRefreshWindow?.value
+        await currentGitLinesRead?.value
+        gitLinesReadTask = nil
 
         await coordinator.stop()
         let remainingQueries = Array(inFlightQueries.values)

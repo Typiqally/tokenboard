@@ -225,19 +225,24 @@ struct WorkdayPopoverView: View {
         HStack(alignment: .top, spacing: 0) {
             statCell("TASKS", value: Text(day.taskTitle), detail: Text(day.toolCallTitle))
             Divider()
-            if let caption = day.activityCaption {
-                statCell("LINES", value: Text(day.linesAddedTitle), detail: Text(caption))
-            } else {
-                statCell(
-                    "LINES",
-                    value: Text(day.linesAddedTitle).foregroundStyle(Color(nsColor: .systemGreen)),
-                    detail: Text("\(Text(day.linesRemovedTitle).foregroundStyle(Color(nsColor: .systemOrange))) removed")
-                )
-            }
+            linesCell(day.lines)
             Divider()
             statCell("BLOCKS", value: Text(day.blockCountTitle), detail: Text(day.longestBlockTitle))
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func linesCell(_ lines: WorkdayLinesPresentation) -> some View {
+        let value: Text
+        if let added = lines.addedTitle, let removed = lines.removedTitle {
+            value = lines.hasChanges
+                ? Text("\(Text(added).foregroundStyle(Color(nsColor: .systemGreen))) \(Text(removed).foregroundStyle(Color(nsColor: .systemOrange)))")
+                : Text("\(added) \(removed)")
+        } else {
+            value = Text("—")
+        }
+        return statCell("LINES", value: value, detail: Text(lines.caption))
+            .accessibilityLabel(lines.accessibilityLabel)
     }
 
     private func statCell(_ title: String, value: Text, detail: Text) -> some View {
@@ -249,6 +254,8 @@ struct WorkdayPopoverView: View {
             value
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             detail
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)

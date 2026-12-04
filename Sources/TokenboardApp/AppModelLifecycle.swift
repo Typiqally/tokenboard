@@ -66,6 +66,7 @@ extension AppModel {
         guard accepts(generation) else { return }
         await purgeUntrackedProjectDetail()
         await rebuildProjectDetailAfterAttributionChange()
+        await prepareGitLineCountingAtStartup()
         guard accepts(generation) else { return }
 
         do {

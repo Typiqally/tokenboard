@@ -97,6 +97,13 @@ public actor GitLineService: RepositoryDiscovering {
 
     public var isEnabled: Bool { enabled }
 
+    /// Whether a discovery pass can make progress now: counting is on and git runs without prompting. A pass that
+    /// cannot would only fail every file.
+    public func canDiscoverRepositories() async -> Bool {
+        guard enabled else { return false }
+        return await isGitAvailable()
+    }
+
     // MARK: - Discovery
 
     public func note(_ candidates: Set<RepositoryCandidate>, seenAt: Date) async {

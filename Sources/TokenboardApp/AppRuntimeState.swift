@@ -30,6 +30,12 @@ protocol AppLedgerRuntime: Sendable {
     func deleteProjectDetail() async throws
     @discardableResult
     func resetProjectDetailIfAttributionChanged(to version: Int) async throws -> Bool
+    func hasRepositoryRoots() async throws -> Bool
+    func deleteRepositoryRoots() async throws
+    func markRepositoryDiscoveryPending() async throws
+    func repositoryDiscoveryPendingCountsByProvider() async throws -> [Provider: Int]
+    @discardableResult
+    func releaseRepositoryDiscovery(provider: Provider) async throws -> Int
     func shutdown() async throws
 }
 
@@ -60,7 +66,27 @@ extension AppLedgerRuntime {
 
     @discardableResult
     func resetProjectDetailIfAttributionChanged(to version: Int) async throws -> Bool { false }
+
+    func hasRepositoryRoots() async throws -> Bool { false }
+
+    func deleteRepositoryRoots() async throws {}
+
+    func markRepositoryDiscoveryPending() async throws {}
+
+    func repositoryDiscoveryPendingCountsByProvider() async throws -> [Provider: Int] { [:] }
+
+    @discardableResult
+    func releaseRepositoryDiscovery(provider: Provider) async throws -> Int { 0 }
 }
+
+/// Lines from git, as the app drives it: on or off, and one read of the user's commits since an instant.
+protocol AppGitLineReading: Sendable {
+    func setEnabled(_ enabled: Bool) async
+    func canDiscoverRepositories() async -> Bool
+    func read(since: Date) async -> GitLineReadResult
+}
+
+extension GitLineService: AppGitLineReading {}
 
 protocol AppUsageQuerying: Sendable {
     func summary(
@@ -144,6 +170,7 @@ protocol AppIngestionCoordinating: Sendable {
     func backfillActivityHistory() async -> IngestionBatchResult
     func backfillAgentActivity() async -> IngestionBatchResult
     func correctBilledResponses() async -> IngestionBatchResult
+    func discoverRepositories() async -> IngestionBatchResult
     func replaceSource(
         _ provider: Provider,
         with root: URL,
@@ -187,6 +214,11 @@ extension AppIngestionCoordinating {
     func correctBilledResponses() async -> IngestionBatchResult {
         IngestionBatchResult(runID: 0, sequence: 0, scope: .billedResponseCorrection, providers: [:])
     }
+
+    /// Coordinators without repository discovery report a batch no run accepts.
+    func discoverRepositories() async -> IngestionBatchResult {
+        IngestionBatchResult(runID: 0, sequence: 0, scope: .repositoryDiscovery, providers: [:])
+    }
 }
 
 extension SQLiteLedger: AppLedgerRuntime {}
@@ -202,6 +234,17 @@ enum AppLifecycleState: Equatable, Sendable {
     case failed(message: String)
     case shuttingDown
     case stopped
+}
+
+/// Lines from git as the popover sees them.
+enum GitLinesLoadState: Equatable, Sendable {
+    /// ⚙︎ ▸ Count lines from git is off.
+    case off
+    /// On, before the first read finishes.
+    case loading
+    /// Git would prompt to install the Command Line Tools, so it is never run.
+    case unavailable
+    case counted(GitLineSnapshot)
 }
 
 /// Opt-in per-project detail as the popover sees it.
@@ -239,6 +282,7 @@ struct AppPublishedState: Equatable, Sendable {
     var projectDetail: ProjectDetailLoadState = .off
     /// False while no adapter has ever counted a task, tool call or line, so those read as unknown, not zero.
     var agentActivityCounted = true
+    var gitLines: GitLinesLoadState = .off
     var health: TokenboardHealth
     var isImporting: Bool
 

@@ -14,6 +14,8 @@ final class AppPreferences {
         static let discordPresenceConsentVersion = "discordPresenceConsentVersion"
         /// Opt-in per-project detail. The web start page build's `webDashboardEnabled` is deliberately not read.
         static let projectTrackingEnabled = "projectTrackingEnabled"
+        /// Lines committed in the repositories agents worked in; on unless turned off.
+        static let gitLineCountingEnabled = "gitLineCountingEnabled"
         /// Removed features (companions, summary period); their stored choices are purged on launch.
         static let removedKeys = [
             "selectedPeriod",
@@ -84,6 +86,11 @@ final class AppPreferences {
     var projectTrackingEnabled: Bool {
         get { defaults.bool(forKey: Key.projectTrackingEnabled) }
         set { defaults.set(newValue, forKey: Key.projectTrackingEnabled) }
+    }
+
+    var gitLineCountingEnabled: Bool {
+        get { defaults.object(forKey: Key.gitLineCountingEnabled) == nil || defaults.bool(forKey: Key.gitLineCountingEnabled) }
+        set { defaults.set(newValue, forKey: Key.gitLineCountingEnabled) }
     }
 
     var discordPresenceConsentVersion: Int {

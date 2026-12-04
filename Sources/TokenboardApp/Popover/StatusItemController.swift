@@ -221,6 +221,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             Task { await model.setProjectTracking(enabled) }
         case .deleteProjectDetail:
             confirmProjectDetailDeletion(model)
+        case .toggleGitLineCounting:
+            let enabled = !model.gitLineCountingEnabled
+            Task { await model.setGitLineCounting(enabled) }
         case .toggleDiscord:
             toggleDiscord(model)
         case .retryDiscord:

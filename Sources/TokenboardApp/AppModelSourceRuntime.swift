@@ -134,6 +134,7 @@ extension AppModel {
             )
             await backfillAgentActivityIfPending(generation: generation)
             await correctBilledResponsesIfPending(generation: generation)
+            await discoverRepositoriesIfPending(generation: generation)
         } catch {
             guard readyGeneration == generation, accepts(generation) else { return }
             coordinatorStatus = .inactive
@@ -167,12 +168,26 @@ extension AppModel {
         )
     }
 
+    /// Finds the git repositories in history imported before they were discovered, or while line counting was
+    /// off, once per source and only while counting is on; then reads lines again so they count at once.
+    func discoverRepositoriesIfPending(generation: UInt64) async {
+        guard gitLineCountingEnabled, let gitLines, await gitLines.canDiscoverRepositories() else { return }
+        let ran = await runHistoryPassIfPending(
+            generation: generation,
+            pending: { try await self.ledger.repositoryDiscoveryPendingCountsByProvider() },
+            pass: { await self.coordinator.discoverRepositories() },
+            release: { try await self.ledger.releaseRepositoryDiscovery(provider: $0) }
+        )
+        if ran { refreshGitLines(maximumAge: 0) }
+    }
+
+    @discardableResult
     private func runHistoryPassIfPending(
         generation: UInt64,
         pending: () async throws -> [Provider: Int],
         pass: () async -> IngestionBatchResult,
         release: (Provider) async throws -> Int
-    ) async {
+    ) async -> Bool {
         let grantedProviders = Set(activeRoots().keys)
         guard readyGeneration == generation,
               accepts(generation),
@@ -181,7 +196,7 @@ extension AppModel {
               pendingCounts.contains(where: { grantedProviders.contains($0.key) && $0.value > 0 }),
               readyGeneration == generation,
               accepts(generation),
-              coordinatorStatus == .active(runID: runID) else { return }
+              coordinatorStatus == .active(runID: runID) else { return false }
 
         beginCoordinatorInventoryRequest()
         let result = await pass()
@@ -189,7 +204,7 @@ extension AppModel {
               accepts(generation),
               result.runID == runID else {
             completeCoordinatorInventoryRequest()
-            return
+            return false
         }
         for (provider, outcome) in result.providers {
             switch outcome {
@@ -205,6 +220,7 @@ extension AppModel {
             generation: generation,
             completesInventoryRequest: true
         )
+        return true
     }
 
     func launchActivityBackfill() async {
@@ -785,6 +801,7 @@ extension AppModel {
     func historyPresentationDidAppear() {
         historyPresentationConsumerCount += 1
         guard historyPresentationConsumerCount == 1 else { return }
+        refreshGitLines(maximumAge: Self.gitLinesPopoverRefreshAge)
         rescheduleHistoryRefreshForPresentationVisibility()
     }
 
@@ -930,6 +947,7 @@ extension AppModel {
             }
         }
         commitState(next)
+        refreshGitLines(maximumAge: Self.gitLinesHistoryRefreshAge)
         if case let .success(result) = result {
             await workload.historyDidLoad(result.workload, calendar: calendar)
         }

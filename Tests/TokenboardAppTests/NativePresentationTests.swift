@@ -212,7 +212,7 @@ final class NativePresentationTests: XCTestCase {
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders", "Workload",
-            "Launch at Login", "Track projects", "Delete project detail…",
+            "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
         let menuBar = try XCTUnwrap(menu.item(withTitle: "Menu Bar Shows")?.submenu)
@@ -240,6 +240,26 @@ final class NativePresentationTests: XCTestCase {
             _ = (item.target as? NSObject)?.perform(item.action, with: item)
         }
         XCTAssertEqual(commands, [.menuBarValue(.apiValue), .toggleProjectTracking, .deleteProjectDetail])
+        XCTAssertEqual(menu.item(withTitle: "Count lines from git")?.isEnabled, false,
+                       "a model without git line counting cannot turn it on")
+    }
+
+    func testSettingsMenuChecksCountLinesFromGitAndSendsItsToggle() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var commands: [SettingsMenuCommand] = []
+        var state = SettingsMenuState.make(model: setup.model, launchAtLogin: false)
+        state.gitLineCounting = true
+        state.gitLineCountingAvailable = true
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let menu = builder.makeMenu(state)
+        let item = try XCTUnwrap(menu.item(withTitle: "Count lines from git"))
+
+        _ = (item.target as? NSObject)?.perform(item.action, with: item)
+
+        XCTAssertEqual(item.state, .on)
+        XCTAssertTrue(item.isEnabled)
+        XCTAssertEqual(commands, [.toggleGitLineCounting])
     }
 
     func testSettingsMenuChecksTrackProjectsAndLocksItDuringRecovery() async throws {

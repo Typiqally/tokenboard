@@ -33,6 +33,8 @@ struct SettingsMenuState: Equatable {
     let needsDatabaseRecovery: Bool
     let isLocked: Bool
     var workload = WorkloadMenuState(settings: .default, notificationsAvailable: false, notificationsDenied: false)
+    var gitLineCounting = false
+    var gitLineCountingAvailable = false
 
     @MainActor
     static func make(model: AppModel, launchAtLogin: Bool) -> SettingsMenuState {
@@ -80,7 +82,9 @@ struct SettingsMenuState: Equatable {
                 && (discordStatus == .failed || discordStatus == .discordNotRunning),
             needsDatabaseRecovery: needsRecovery,
             isLocked: locked,
-            workload: WorkloadMenuState.make(model.workload)
+            workload: WorkloadMenuState.make(model.workload),
+            gitLineCounting: model.gitLineCountingEnabled,
+            gitLineCountingAvailable: model.gitLines != nil
         )
     }
 
@@ -109,6 +113,7 @@ enum SettingsMenuCommand: Equatable {
     case toggleLaunchAtLogin
     case toggleProjectTracking
     case deleteProjectDetail
+    case toggleGitLineCounting
     case toggleDiscord
     case retryDiscord
     case openDatabaseRecovery
@@ -187,6 +192,14 @@ final class SettingsMenuBuilder: NSObject {
             enabled: !state.isLocked
         ))
         menu.addItem(item("Delete project detail…", .deleteProjectDetail, enabled: !state.isLocked))
+        let gitLines = item(
+            "Count lines from git",
+            .toggleGitLineCounting,
+            checked: state.gitLineCounting,
+            enabled: state.gitLineCountingAvailable && !state.isLocked
+        )
+        gitLines.toolTip = "Lines added and removed in your commits, in the repositories your coding agents worked in"
+        menu.addItem(gitLines)
         let discord = item(
             "Share Activity on Discord",
             .toggleDiscord,

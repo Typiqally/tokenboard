@@ -209,15 +209,64 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let timeline: WorkdayTimeline
     let taskTitle: String
     let toolCallTitle: String
-    let linesAddedTitle: String
-    let linesRemovedTitle: String
-    /// Set while no adapter has ever counted agent activity: tasks and lines then show `—` with this caption
-    /// instead of a misleading zero.
-    let activityCaption: String?
+    let lines: WorkdayLinesPresentation
     let blockCountTitle: String
     let longestBlockTitle: String
     let projects: WorkdayProjectsPresentation
     let emptyMessage: String?
+}
+
+/// The LINES cell: lines added and removed in the user's commits that day, from git. The agent edit counters
+/// stay in the ledger but are not shown: they count a rewritten file as all added and miss overwrites.
+struct WorkdayLinesPresentation: Equatable, Sendable {
+    /// `nil` shows `—`: off, still reading, or git unavailable.
+    let addedTitle: String?
+    let removedTitle: String?
+    /// Whether anything changed, so the values take their colours.
+    let hasChanges: Bool
+    let caption: String
+    let accessibilityLabel: String
+
+    static let offCaption = "Git counting off"
+    static let loadingCaption = "Reading git…"
+    static let unavailableCaption = "Git unavailable"
+    static let noCommitsCaption = "No commits"
+
+    static func make(_ state: GitLinesLoadState, dayStart: Date, calendar: Calendar) -> WorkdayLinesPresentation {
+        switch state {
+        case .off: return unknown(offCaption, spoken: "Lines from git are off")
+        case .loading: return unknown(loadingCaption, spoken: "Reading lines from git")
+        case .unavailable: return unknown(unavailableCaption, spoken: "Lines unavailable: git is not installed")
+        case let .counted(snapshot):
+            let day = snapshot.day(containing: dayStart, calendar: calendar)
+            let added = "+\(ValueFormatter.compactTokens(day.linesAdded))"
+            let removed = "−\(ValueFormatter.compactTokens(day.linesRemoved))"
+            guard day.commitCount > 0 else {
+                return WorkdayLinesPresentation(
+                    addedTitle: added, removedTitle: removed, hasChanges: false,
+                    caption: noCommitsCaption, accessibilityLabel: "Lines, no commits"
+                )
+            }
+            let repositories = day.repositoryCount == 1 ? "1 repo" : "\(day.repositoryCount) repos"
+            let spokenRepositories = day.repositoryCount == 1 ? "1 repository" : "\(day.repositoryCount) repositories"
+            return WorkdayLinesPresentation(
+                addedTitle: added,
+                removedTitle: removed,
+                hasChanges: day.linesAdded > 0 || day.linesRemoved > 0,
+                caption: "in \(repositories)",
+                accessibilityLabel: """
+                Lines, \(ValueFormatter.exactTokens(day.linesAdded)) added, \
+                \(ValueFormatter.exactTokens(day.linesRemoved)) removed in \(spokenRepositories)
+                """
+            )
+        }
+    }
+
+    private static func unknown(_ caption: String, spoken: String) -> WorkdayLinesPresentation {
+        WorkdayLinesPresentation(
+            addedTitle: nil, removedTitle: nil, hasChanges: false, caption: caption, accessibilityLabel: spoken
+        )
+    }
 }
 
 /// Everything the single Tokenboard popover shows: one local day out of the last seven.
@@ -384,9 +433,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             taskTitle: state.agentActivityCounted ? ValueFormatter.exactTokens(activity.tasks) : "—",
             toolCallTitle: !state.agentActivityCounted ? Self.activityNotCountedCaption : activity.toolCalls == 1
                 ? "1 tool call" : "\(ValueFormatter.exactTokens(activity.toolCalls)) tool calls",
-            linesAddedTitle: state.agentActivityCounted ? "+\(ValueFormatter.compactTokens(activity.linesAdded))" : "—",
-            linesRemovedTitle: state.agentActivityCounted ? "−\(ValueFormatter.compactTokens(activity.linesRemoved))" : "—",
-            activityCaption: state.agentActivityCounted ? nil : Self.activityNotCountedCaption,
+            lines: WorkdayLinesPresentation.make(state.gitLines, dayStart: dayStart, calendar: calendar),
             blockCountTitle: "\(blockCount)",
             longestBlockTitle: blockCount == 0 ? "no blocks" : "longest \(ValueFormatter.duration(minutes: longest))",
             projects: projectsSection(

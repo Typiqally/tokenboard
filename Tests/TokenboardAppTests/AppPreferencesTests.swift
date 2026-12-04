@@ -17,6 +17,19 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.selectedTokenScope, .all)
     }
 
+    func testGitLineCountingIsOnUntilTurnedOff() {
+        let suiteName = "GitLinePreferencesTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let preferences = AppPreferences(defaults: defaults)
+
+        XCTAssertTrue(preferences.gitLineCountingEnabled)
+        preferences.gitLineCountingEnabled = false
+        XCTAssertFalse(AppPreferences(defaults: defaults).gitLineCountingEnabled)
+        preferences.gitLineCountingEnabled = true
+        XCTAssertTrue(AppPreferences(defaults: defaults).gitLineCountingEnabled)
+    }
+
     func testDefaultsAndWritesOnlyApprovedKeys() {
         let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

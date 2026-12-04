@@ -28,8 +28,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertNil(day.pricingWarning)
         XCTAssertEqual(day.taskTitle, "46")
         XCTAssertEqual(day.toolCallTitle, "1,284 tool calls")
-        XCTAssertEqual(day.linesAddedTitle, "+3.21K")
-        XCTAssertEqual(day.linesRemovedTitle, "−1.09K")
+        XCTAssertEqual(day.lines.caption, "Git counting off", "the state's default; agent edit counters are not shown")
+        XCTAssertNil(day.lines.addedTitle)
         XCTAssertEqual(day.blockCountTitle, "2", "core splits a block at local midnight, so the 00:00–00:20 tail counts today")
         XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
         XCTAssertEqual(day.projects, .offer(title: "Show time per project"), "project tracking is opt-in")
@@ -46,9 +46,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
 
         XCTAssertEqual(day.taskTitle, "—")
         XCTAssertEqual(day.toolCallTitle, "Not counted yet")
-        XCTAssertEqual(day.linesAddedTitle, "—")
-        XCTAssertEqual(day.linesRemovedTitle, "—")
-        XCTAssertEqual(day.activityCaption, "Not counted yet")
+        XCTAssertEqual(day.lines.caption, "Git counting off", "lines come from git, not agent activity")
         XCTAssertEqual(day.blockCountTitle, "2", "blocks come from activity slices and are always known")
         XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
     }
@@ -62,11 +60,75 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             state: state, dayOffset: 1, now: now, calendar: Self.calendar
         )))
 
-        XCTAssertNil(today.activityCaption)
         XCTAssertEqual(today.taskTitle, "46")
-        XCTAssertNil(yesterday.activityCaption)
         XCTAssertEqual(yesterday.taskTitle, "0", "once activity is counted, a quiet day is a real zero")
         XCTAssertEqual(yesterday.toolCallTitle, "0 tool calls")
+    }
+
+    // MARK: Lines from git
+
+    func testLinesShowTheSelectedDaysCommitsFromGitWithTheirRepositoryCount() throws {
+        var state = try Self.readyState()
+        // 08:00 and 09:00 today in Amsterdam in two repositories, 23:30 yesterday in one.
+        state.gitLines = .counted(GitLineSnapshot(
+            readAt: now,
+            since: now.addingTimeInterval(-8 * 86_400),
+            repositories: [
+                "/synthetic/alpha": [
+                    Self.commit("a", at: "2026-12-01T07:00:00Z", added: 3_000, removed: 90),
+                    Self.commit("b", at: "2026-11-30T22:30:00Z", added: 1, removed: 0),
+                ],
+                "/synthetic/beta": [Self.commit("c", at: "2026-12-01T08:00:00Z", added: 210, removed: 1_000)],
+            ]
+        ))
+
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 1, now: now, calendar: Self.calendar
+        )))
+        let quiet = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 2, now: now, calendar: Self.calendar
+        )))
+
+        XCTAssertEqual(today.lines, WorkdayLinesPresentation(
+            addedTitle: "+3.21K", removedTitle: "−1.09K", hasChanges: true, caption: "in 2 repos",
+            accessibilityLabel: "Lines, 3,210 added, 1,090 removed in 2 repositories"
+        ))
+        XCTAssertEqual(yesterday.lines.caption, "in 1 repo")
+        XCTAssertEqual(yesterday.lines.addedTitle, "+1")
+        XCTAssertEqual(quiet.lines, WorkdayLinesPresentation(
+            addedTitle: "+0", removedTitle: "−0", hasChanges: false, caption: "No commits",
+            accessibilityLabel: "Lines, no commits"
+        ))
+    }
+
+    func testLinesNeverReadAsZeroWhileOffLoadingOrWithoutGit() throws {
+        var state = try Self.readyState()
+        for (gitLines, caption) in [
+            (GitLinesLoadState.off, "Git counting off"),
+            (.loading, "Reading git…"),
+            (.unavailable, "Git unavailable"),
+        ] {
+            state.gitLines = gitLines
+            let day = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+                state: state, dayOffset: 0, now: now, calendar: Self.calendar
+            )))
+            XCTAssertNil(day.lines.addedTitle, caption)
+            XCTAssertNil(day.lines.removedTitle, caption)
+            XCTAssertEqual(day.lines.caption, caption)
+        }
+    }
+
+    static func commit(_ hash: String, at time: String, added: Int64, removed: Int64) -> GitCommit {
+        GitCommit(
+            hash: String(repeating: hash, count: 40),
+            authorTime: Int64(date(time).timeIntervalSince1970),
+            linesAdded: added,
+            linesRemoved: removed,
+            changeSignature: hash
+        )
     }
 
     func testTimelineClipsABlockThatCrossesMidnightToEachDayAndStartsAtMidnightWhenNeeded() throws {

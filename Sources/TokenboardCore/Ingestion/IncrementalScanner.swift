@@ -782,7 +782,12 @@ public actor IncrementalScanner {
                 guard let last = result.lines.last, last.endOffset <= readEnd, !result.reachedEndOfFile else { break }
             }
         }
-        try await repositoryDiscovery.completeDiscovery(for: fingerprint, candidates: candidates, seenAt: seenAt)
+        do {
+            try await repositoryDiscovery.completeDiscovery(for: fingerprint, candidates: candidates, seenAt: seenAt)
+        } catch GitLineServiceError.disabled {
+            // Turned off mid-pass; turning it off also forgets what was pending.
+            return nothing
+        }
         return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: end)
     }
 

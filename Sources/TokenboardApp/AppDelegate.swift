@@ -28,7 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let bundledCatalogURL = try bundledCatalogURL()
             let bundledCatalogData = try Data(contentsOf: bundledCatalogURL)
             let ledger = try SQLiteLedger(databaseURL: paths.ledger, backupDirectory: paths.backups)
-            let scanner = IncrementalScanner(ledger: ledger, projectDetail: ledger)
+            let gitLines = GitLineService(counter: GitLineCounter(), store: ledger)
+            let scanner = IncrementalScanner(ledger: ledger, projectDetail: ledger, repositoryDiscovery: gitLines)
             let coordinator = IngestionCoordinator(scanner: scanner)
             let pricingInbox = PricingInbox(
                 ledger: ledger,
@@ -50,7 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 preferences: preferences,
                 bundledCatalogData: bundledCatalogData,
                 applicationPaths: paths,
-                discordPresence: discordPresence
+                discordPresence: discordPresence,
+                gitLines: gitLines
             )
             self.model = model
             statusItemController = StatusItemController(model: model)
