@@ -96,6 +96,8 @@ public struct GitLineCounter: GitLineCounting {
             "LC_ALL": "C",
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_TERMINAL_PROMPT": "0",
+            // A partial clone would otherwise fetch missing blobs from its remote to count lines.
+            "GIT_NO_LAZY_FETCH": "1",
             "GIT_PAGER": "cat",
             "PAGER": "cat",
         ].merging(extraEnvironment) { _, extra in extra }

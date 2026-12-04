@@ -236,6 +236,21 @@ final class GitLineCounterTests: XCTestCase {
         XCTAssertEqual(separator.map { Array(arguments[($0 + 1)...]) }, GitLineCounter.pathspecs)
     }
 
+    func testGitRunsWithAMinimalEnvironmentThatNeverPromptsLocksOrFetches() async throws {
+        let runner = RecordingProcessRunner()
+        let counter = GitLineCounter(runner: runner, home: "/Users/synthetic")
+        _ = try? await counter.commits(in: "/tmp/repo", since: Self.since)
+
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertEqual(request.executable.path, "/usr/bin/git")
+        XCTAssertEqual(request.environment, [
+            "HOME": "/Users/synthetic", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C",
+            "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+            "GIT_PAGER": "cat", "PAGER": "cat",
+        ])
+        XCTAssertEqual(request.timeout, 10)
+    }
+
     func testGitIsUnavailableWhenNoDeveloperDirectoryIsSelected() async {
         let counter = GitLineCounter(runner: StubProcessRunner(outcome: .exited(status: 2, output: Data())))
         let available = await counter.isGitAvailable()
@@ -305,6 +320,17 @@ final class SystemProcessRunnerTests: XCTestCase {
             timeout: 1, maximumOutputBytes: 1_024
         ))
         XCTAssertEqual(outcome, .launchFailed)
+    }
+}
+
+final class RecordingProcessRunner: ProcessRunning, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [ProcessRequest] = []
+    var requests: [ProcessRequest] { lock.withLock { recorded } }
+
+    func run(_ request: ProcessRequest) async -> ProcessOutcome {
+        lock.withLock { recorded.append(request) }
+        return .exited(status: 0, output: Data())
     }
 }
 
