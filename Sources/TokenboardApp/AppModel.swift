@@ -184,7 +184,8 @@ final class AppModel: ObservableObject {
             menuBarValue: preferences.menuBarValue,
             displayCurrency: preferences.selectedDisplayCurrency,
             tokenScope: preferences.selectedTokenScope,
-            historicalImportApproved: preferences.historicalImportApproved
+            historicalImportApproved: preferences.historicalImportApproved,
+            densityColorScheme: preferences.densityColorScheme
         )
         settingsState = .initial
         state.projectDetail = preferences.projectTrackingEnabled ? .on(nil) : .off
@@ -291,6 +292,15 @@ final class AppModel: ObservableObject {
         if let lastSummary {
             next.presentation = makePresentation(summary: lastSummary, state: next)
         }
+        state = next
+    }
+
+    /// A display preference only: nothing is queried again.
+    func select(densityColorScheme: DensityColorScheme) {
+        guard densityColorScheme != state.densityColorScheme else { return }
+        preferences.densityColorScheme = densityColorScheme
+        var next = state
+        next.densityColorScheme = densityColorScheme
         state = next
     }
 

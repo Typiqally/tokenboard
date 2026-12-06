@@ -364,6 +364,8 @@ final class WorkloadGuardAppTests: XCTestCase {
         harness.model.commitState(try WorkdayPopoverPresentationTests.readyState(
             density: WorkdayPopoverPresentationTests.densityProfile()
         ))
+        for scheme in DensityColorScheme.allCases {
+        harness.model.select(densityColorScheme: scheme)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let view = NSHostingView(rootView: WorkdayPopoverView(
                 model: harness.model,
@@ -384,7 +386,8 @@ final class WorkloadGuardAppTests: XCTestCase {
             view.cacheDisplay(in: view.bounds, to: representation)
             let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
             let suffix = appearance == .darkAqua ? "dark" : "light"
-            try data.write(to: URL(fileURLWithPath: directory).appending(path: "density-\(suffix).png"))
+            try data.write(to: URL(fileURLWithPath: directory).appending(path: "density-\(scheme.rawValue)-\(suffix).png"))
+        }
         }
     }
 

@@ -66,6 +66,20 @@ final class AppPreferencesTests: XCTestCase {
         })
     }
 
+    func testDensityColourSchemeDefaultsToAuroraAndIgnoresUnknownValues() {
+        let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let preferences = AppPreferences(defaults: defaults)
+
+        XCTAssertEqual(preferences.densityColorScheme, .aurora)
+        preferences.densityColorScheme = .ember
+        XCTAssertEqual(defaults.string(forKey: "densityColorScheme"), "ember")
+        XCTAssertEqual(AppPreferences(defaults: defaults).densityColorScheme, .ember)
+        defaults.set("neon", forKey: "densityColorScheme")
+        XCTAssertEqual(preferences.densityColorScheme, .aurora)
+    }
+
     func testMenuBarValueCarriesAnEarlierTokensOrAPIValueChoice() {
         for (legacy, expected) in [("tokens", MenuBarValue.tokens), ("api_value", .apiValue), ("bogus", .focusTime)] {
             let suiteName = "AppPreferencesTests.\(UUID().uuidString)"

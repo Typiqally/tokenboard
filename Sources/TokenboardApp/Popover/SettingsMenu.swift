@@ -35,6 +35,7 @@ struct SettingsMenuState: Equatable {
     var workload = WorkloadMenuState(settings: .default, notificationsAvailable: false, notificationsDenied: false)
     var gitLineCounting = false
     var gitLineCountingAvailable = false
+    var densityColors = DensityColorScheme.default
 
     @MainActor
     static func make(model: AppModel, launchAtLogin: Bool) -> SettingsMenuState {
@@ -84,7 +85,8 @@ struct SettingsMenuState: Equatable {
             isLocked: locked,
             workload: WorkloadMenuState.make(model.workload),
             gitLineCounting: model.gitLineCountingEnabled,
-            gitLineCountingAvailable: model.gitLines != nil
+            gitLineCountingAvailable: model.gitLines != nil,
+            densityColors: model.state.densityColorScheme
         )
     }
 
@@ -106,6 +108,7 @@ enum SettingsMenuCommand: Equatable {
     case menuBarValue(MenuBarValue)
     case tokenScope(UsageTokenScope)
     case currency(DisplayCurrency)
+    case densityColors(DensityColorScheme)
     case copyPricingPrompt
     case changeSource(Provider)
     case revokeSource(Provider)
@@ -155,6 +158,15 @@ final class SettingsMenuBuilder: NSObject {
             detail: state.currencies.first(where: \.isSelected)?.currency.rawValue,
             items: state.currencies.map {
                 item($0.title, .currency($0.currency), checked: $0.isSelected, enabled: $0.isAvailable && !state.isLocked)
+            }
+        ))
+        menu.addItem(submenu(
+            "Density Colors",
+            detail: state.densityColors.title,
+            items: DensityColorScheme.allCases.map { scheme in
+                let option = item(scheme.title, .densityColors(scheme), checked: scheme == state.densityColors)
+                option.image = scheme.swatch
+                return option
             }
         ))
         menu.addItem(.separator())

@@ -278,6 +278,7 @@ struct AppPublishedState: Equatable, Sendable {
     var allTokenTodaySnapshot: UsageHistorySnapshot?
     var menuBarValue: MenuBarValue
     var selectedDisplayCurrency: DisplayCurrency
+    var densityColorScheme: DensityColorScheme = .default
     var historyState: UsageHistoryLoadState
     var projectDetail: ProjectDetailLoadState = .off
     /// False while no adapter has ever counted a task, tool call or line, so those read as unknown, not zero.
@@ -314,7 +315,8 @@ struct AppPublishedState: Equatable, Sendable {
         menuBarValue: MenuBarValue = .focusTime,
         displayCurrency: DisplayCurrency = .usd,
         tokenScope: UsageTokenScope = .all,
-        historicalImportApproved: Bool = false
+        historicalImportApproved: Bool = false,
+        densityColorScheme: DensityColorScheme = .default
     ) -> AppPublishedState {
         AppPublishedState(
             lifecycle: .idle,
@@ -326,6 +328,7 @@ struct AppPublishedState: Equatable, Sendable {
             selectedTokenScope: tokenScope,
             menuBarValue: menuBarValue,
             selectedDisplayCurrency: displayCurrency,
+            densityColorScheme: densityColorScheme,
             historyState: .idle,
             health: TokenboardHealth(
                 claude: .notGranted,

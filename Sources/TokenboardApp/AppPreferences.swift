@@ -16,6 +16,8 @@ final class AppPreferences {
         static let projectTrackingEnabled = "projectTrackingEnabled"
         /// Lines committed in the repositories agents worked in; on unless turned off.
         static let gitLineCountingEnabled = "gitLineCountingEnabled"
+        /// The colours work density is drawn in.
+        static let densityColorScheme = "densityColorScheme"
         /// Removed features (companions, summary period); their stored choices are purged on launch.
         static let removedKeys = [
             "selectedPeriod",
@@ -63,6 +65,13 @@ final class AppPreferences {
             defaults.set(newValue.rawValue, forKey: Key.menuBarValue)
             defaults.removeObject(forKey: Key.legacyDisplayMetric)
         }
+    }
+
+    var densityColorScheme: DensityColorScheme {
+        get {
+            defaults.string(forKey: Key.densityColorScheme).flatMap(DensityColorScheme.init(rawValue:)) ?? .default
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.densityColorScheme) }
     }
 
     var selectedDisplayCurrency: DisplayCurrency {

@@ -202,6 +202,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             Task { await model.select(tokenScope: scope) }
         case let .currency(currency):
             model.select(displayCurrency: currency)
+        case let .densityColors(scheme):
+            model.select(densityColorScheme: scheme)
         case .copyPricingPrompt:
             Task { await model.copyAgentPrompt() }
         case let .changeSource(provider):

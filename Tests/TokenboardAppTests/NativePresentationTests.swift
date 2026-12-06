@@ -211,7 +211,7 @@ final class NativePresentationTests: XCTestCase {
         let menu = builder.makeMenu(state)
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Pricing", "Log Folders", "Workload",
+            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Log Folders", "Workload",
             "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
@@ -242,6 +242,39 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(commands, [.menuBarValue(.apiValue), .toggleProjectTracking, .deleteProjectDetail])
         XCTAssertEqual(menu.item(withTitle: "Count lines from git")?.isEnabled, false,
                        "a model without git line counting cannot turn it on")
+    }
+
+    func testSettingsMenuOffersDensityColourSchemesWithSwatchesAndSendsTheChoice() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var commands: [SettingsMenuCommand] = []
+        var state = SettingsMenuState.make(model: setup.model, launchAtLogin: false)
+        XCTAssertEqual(state.densityColors, .aurora, "the approved ramp is the default")
+        state.densityColors = .ocean
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let menu = builder.makeMenu(state)
+        let parent = try XCTUnwrap(menu.item(withTitle: "Density Colors"))
+        let schemes = try XCTUnwrap(parent.submenu)
+
+        XCTAssertEqual(parent.badge?.stringValue, "Ocean")
+        XCTAssertEqual(schemes.items.map(\.title), ["Aurora", "Ember", "Ocean", "Graphite"])
+        XCTAssertEqual(schemes.items.map(\.state), [.off, .off, .on, .off])
+        XCTAssertTrue(schemes.items.allSatisfy { $0.image != nil && $0.isEnabled })
+        let ember = try XCTUnwrap(schemes.item(withTitle: "Ember"))
+        _ = (ember.target as? NSObject)?.perform(ember.action, with: ember)
+        XCTAssertEqual(commands, [.densityColors(.ember)])
+    }
+
+    func testChoosingADensityColourSchemePersistsAndPublishes() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        XCTAssertEqual(setup.model.state.densityColorScheme, .aurora)
+
+        setup.model.select(densityColorScheme: .graphite)
+
+        XCTAssertEqual(setup.model.state.densityColorScheme, .graphite)
+        XCTAssertEqual(setup.preferences.densityColorScheme, .graphite)
+        XCTAssertEqual(SettingsMenuState.make(model: setup.model, launchAtLogin: false).densityColors, .graphite)
     }
 
     func testSettingsMenuChecksCountLinesFromGitAndSendsItsToggle() throws {

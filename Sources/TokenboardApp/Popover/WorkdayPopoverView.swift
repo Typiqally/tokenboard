@@ -32,50 +32,6 @@ enum WorkdayProjectPalette {
     }
 }
 
-/// Work density: one ramp from indigo (light) through teal (steady) to lime (dense), its lightness rising with
-/// density on dark backgrounds and falling with it on light ones, so the order reads without hue. Both appearances
-/// are validated for monotone lightness, step separation and contrast against the popover.
-enum WorkdayDensityPalette {
-    static func color(_ tier: WorkDensityTier?) -> Color {
-        switch tier {
-        case .light: dynamic(dark: 0x4A5AA8, light: 0x9AA5DF)
-        case .steady: dynamic(dark: 0x1F9E96, light: 0x2AA79F)
-        case .dense: dynamic(dark: 0xA6E05A, light: 0x3B7410)
-        case nil: Color(nsColor: .labelColor).opacity(0.55)
-        }
-    }
-
-    /// The runs as gradient stops, each tier blending into the next over a short stretch instead of a hard edge.
-    static func gradient(_ runs: [WorkdayDensityRun]) -> Gradient {
-        guard !runs.isEmpty else { return Gradient(colors: [color(nil)]) }
-        var stops: [Gradient.Stop] = []
-        for (index, run) in runs.enumerated() {
-            let width = run.endFraction - run.startFraction
-            let leading = index == 0
-                ? 0
-                : min(0.04, width / 3, (runs[index - 1].endFraction - runs[index - 1].startFraction) / 3)
-            let trailing = index == runs.count - 1
-                ? 0
-                : min(0.04, width / 3, (runs[index + 1].endFraction - runs[index + 1].startFraction) / 3)
-            stops.append(Gradient.Stop(color: color(run.tier), location: run.startFraction + leading))
-            stops.append(Gradient.Stop(color: color(run.tier), location: run.endFraction - trailing))
-        }
-        return Gradient(stops: stops)
-    }
-
-    private static func dynamic(dark: UInt32, light: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-                green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255,
-                alpha: 1
-            )
-        })
-    }
-}
-
 struct WorkdayPopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var visibility: PopoverVisibility
@@ -84,6 +40,9 @@ struct WorkdayPopoverView: View {
     var fixedNow: Date?
     @State private var dayOffset = 0
     @State private var isRefreshPending = false
+
+    /// Read from the model: the environment value is set for this view's children, not for itself.
+    private var densityColors: DensityColorScheme { model.state.densityColorScheme }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -111,6 +70,7 @@ struct WorkdayPopoverView: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.ultraThinMaterial)
             .environment(\.workloadNow, now)
+            .environment(\.densityColorScheme, model.state.densityColorScheme)
         }
         .onChange(of: visibility.isPresented) { _, isPresented in
             if !isPresented { dayOffset = 0 }
@@ -416,7 +376,7 @@ struct WorkdayPopoverView: View {
         } else {
             shape
                 .fill(LinearGradient(
-                    gradient: WorkdayDensityPalette.gradient(day.density),
+                    gradient: densityColors.gradient(day.density),
                     startPoint: .bottom,
                     endPoint: .top
                 ))
@@ -445,6 +405,7 @@ struct WorkdayPopoverView: View {
 struct WorkdayTimelineView: View {
     let timeline: WorkdayTimeline
     var legend: [WorkdayDensityLegendItem] = []
+    @Environment(\.densityColorScheme) private var densityColors
 
     var body: some View {
         VStack(spacing: 4) {
@@ -466,7 +427,7 @@ struct WorkdayTimelineView: View {
                                 .fill(block.density.isEmpty
                                     ? AnyShapeStyle(WorkdayProjectPalette.color(block.projectIndex))
                                     : AnyShapeStyle(LinearGradient(
-                                        gradient: WorkdayDensityPalette.gradient(block.density),
+                                        gradient: densityColors.gradient(block.density),
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )))
@@ -509,7 +470,7 @@ struct WorkdayTimelineView: View {
                     ForEach(legend) { item in
                         HStack(spacing: 5) {
                             RoundedRectangle(cornerRadius: 2)
-                                .fill(WorkdayDensityPalette.color(item.tier))
+                                .fill(densityColors.color(item.tier))
                                 .frame(width: 10, height: 8)
                             Text(item.title)
                         }
