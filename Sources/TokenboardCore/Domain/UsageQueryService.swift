@@ -119,6 +119,13 @@ public struct UsageQueryService: Sendable {
         } else {
             activityRows = []
         }
+        let density = try await densityProfile(
+            activityCoverageStart: activityCoverageStart,
+            intervalsByRange: intervalsByRange,
+            end: today.end,
+            provider: provider,
+            now: now
+        )
 
         var snapshots: [UsageHistoryRange: UsageHistorySnapshot] = [:]
         for range in requestedRanges {
@@ -160,6 +167,7 @@ public struct UsageQueryService: Sendable {
                 currentActivity: currentActivity,
                 previousActivity: previousActivity,
                 activityCoverageStart: activityCoverageStart,
+                density: density,
                 now: now,
                 calendar: calendar,
                 provider: provider,
@@ -169,6 +177,34 @@ public struct UsageQueryService: Sendable {
             )
         }
         return snapshots
+    }
+
+    /// Tool calls per quarter hour for the current intervals, the ones focus is estimated for. One indexed range
+    /// read bounded by the longest requested range; ungraded when there is no focus to grade or tool calls were
+    /// never counted.
+    private func densityProfile(
+        activityCoverageStart: Date?,
+        intervalsByRange: [UsageHistoryRange: HistoryIntervals],
+        end: Date,
+        provider: Provider?,
+        now: Date
+    ) async throws -> WorkDensityProfile {
+        guard activityCoverageStart != nil,
+              let densityCoverageStart = try await ledger.agentActivityCoverageStart(.toolCalls),
+              let start = intervalsByRange.values.map(\.current.start).min(),
+              start < end else {
+            return .ungraded
+        }
+        let quarterHours = try await ledger.agentActivityQuarterHours(
+            .toolCalls,
+            in: DateInterval(start: max(start, densityCoverageStart), end: max(end, densityCoverageStart))
+        )
+        return WorkDensityProfile(
+            coverageStart: densityCoverageStart,
+            quarterHours: quarterHours,
+            provider: provider,
+            now: now
+        )
     }
 
     /// The workload guard's input: one bounded read of the last 35 local days of activity slices, with their
@@ -220,6 +256,7 @@ public struct UsageQueryService: Sendable {
         currentActivity: [ActivitySliceRow],
         previousActivity: [ActivitySliceRow],
         activityCoverageStart: Date?,
+        density: WorkDensityProfile,
         now: Date,
         calendar: Calendar,
         provider: Provider?,
@@ -270,7 +307,8 @@ public struct UsageQueryService: Sendable {
                 previousInterval: intervals.previous,
                 coverageStart: activityCoverageStart,
                 now: now,
-                calendar: calendar
+                calendar: calendar,
+                density: density
             )
         } else {
             nil

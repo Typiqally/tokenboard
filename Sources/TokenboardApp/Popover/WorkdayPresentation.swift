@@ -596,17 +596,8 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         dayStart: Date,
         dayEnd: Date
     ) -> [WorkPatternFocusBlock] {
-        (snapshot.workPatterns?.focusBlocks ?? []).compactMap { block in
-            let start = max(block.start, dayStart)
-            let end = min(block.end, dayEnd)
-            guard start < end else { return nil }
-            return WorkPatternFocusBlock(
-                start: start,
-                end: end,
-                providers: block.providers,
-                activitySliceStarts: block.activitySliceStarts.filter { $0 >= start && $0 < end }
-            )
-        }
+        let day = DateInterval(start: dayStart, end: max(dayStart, dayEnd))
+        return (snapshot.workPatterns?.focusBlocks ?? []).compactMap { $0.clipped(to: day) }
     }
 
     /// - Parameter projects: the majority project of each block, when per-project detail is known.

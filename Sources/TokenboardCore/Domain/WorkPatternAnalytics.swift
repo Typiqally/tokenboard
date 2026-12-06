@@ -51,6 +51,11 @@ public struct WorkPatternDay: Equatable, Sendable {
     public let firstActivityHour: Int?
     public let lastActivityHour: Int?
     public let longestFocusSessionMinutes: Int
+    /// The day's focus minutes by work density; they add up to `focusMinuteCount`.
+    public let density: WorkDensityMinutes
+
+    /// Focus weighted by work density: light background work counts for less than dense work.
+    public var gradedFocusMinuteCount: Int { density.gradedMinutes() }
 
     public var selectionID: String { "work-day:\(localDay.value)" }
 }
@@ -211,15 +216,56 @@ public struct WorkPatternFocusBlock: Equatable, Sendable {
     /// Starts of the five-minute slices with recorded activity, ascending. The other five-minute steps between
     /// `start` and `end` are bridged gaps.
     public let activitySliceStarts: [Date]
+    /// The block from `start` to `end` cut into runs of one density tier, in order. Empty when density was not
+    /// graded for this block.
+    public let densitySegments: [WorkDensitySegment]
 
-    public init(start: Date, end: Date, providers: Set<Provider>, activitySliceStarts: [Date] = []) {
+    public init(
+        start: Date,
+        end: Date,
+        providers: Set<Provider>,
+        activitySliceStarts: [Date] = [],
+        densitySegments: [WorkDensitySegment] = []
+    ) {
         self.start = start
         self.end = end
         self.providers = providers
         self.activitySliceStarts = activitySliceStarts
+        self.densitySegments = densitySegments
     }
 
     public var minuteCount: Int { Int(end.timeIntervalSince(start) / 60) }
+
+    /// The block's minutes by density tier; all ungraded when the block carries no segments.
+    public var density: WorkDensityMinutes {
+        guard !densitySegments.isEmpty else {
+            return WorkDensityMinutes(light: 0, steady: 0, dense: 0, ungraded: minuteCount)
+        }
+        var minutes = WorkDensityMinutes.zero
+        for segment in densitySegments { minutes.add(minutes: segment.minuteCount, tier: segment.tier) }
+        return minutes
+    }
+
+    /// The same block limited to `interval`, its slices and density segments cut to match; `nil` when they do
+    /// not overlap.
+    public func clipped(to interval: DateInterval) -> WorkPatternFocusBlock? {
+        let start = max(start, interval.start)
+        let end = min(end, interval.end)
+        guard start < end else { return nil }
+        return WorkPatternFocusBlock(
+            start: start,
+            end: end,
+            providers: providers,
+            activitySliceStarts: activitySliceStarts.filter { $0 >= start && $0 < end },
+            densitySegments: densitySegments.compactMap { segment in
+                let segmentStart = max(segment.start, start)
+                let segmentEnd = min(segment.end, end)
+                return segmentStart < segmentEnd
+                    ? WorkDensitySegment(start: segmentStart, end: segmentEnd, tier: segment.tier)
+                    : nil
+            }
+        )
+    }
 }
 
 public struct WorkPatternSnapshot: Equatable, Sendable {
@@ -229,6 +275,8 @@ public struct WorkPatternSnapshot: Equatable, Sendable {
     public let days: [WorkPatternDay]
     public let heatmap: [WorkPatternHeatmapCell]
     public let totalFocusMinutes: Int
+    /// Focus minutes in the covered interval by work density; they add up to `totalFocusMinutes`.
+    public let density: WorkDensityMinutes
     public let focusSessionCount: Int
     public let activeDayCount: Int
     public let averageFocusMinutesPerActiveDay: Decimal?
@@ -253,6 +301,9 @@ public struct WorkPatternSnapshot: Equatable, Sendable {
     public let interactionGapCount: Int
     /// Focus blocks in the covered interval, in start order.
     public var focusBlocks: [WorkPatternFocusBlock] = []
+
+    /// Focus weighted by work density, the sum of each day's graded focus so days and totals agree.
+    public var totalGradedFocusMinutes: Int { days.reduce(0) { $0 + $1.gradedFocusMinuteCount } }
 }
 
 public struct WorkPatternCalculator: Sendable {
@@ -269,7 +320,8 @@ public struct WorkPatternCalculator: Sendable {
         previousInterval: DateInterval,
         coverageStart: Date,
         now: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        density: WorkDensityProfile = .ungraded
     ) throws -> WorkPatternSnapshot {
         guard let coverageHour = calendar.dateInterval(of: .hour, for: coverageStart)?.start,
               let currentDayEnd = calendar.dateInterval(of: .day, for: now)?.end else {
@@ -278,7 +330,7 @@ public struct WorkPatternCalculator: Sendable {
         let effectiveStart = max(currentInterval.start, coverageHour)
         let effectiveEnd = min(currentInterval.end, currentDayEnd)
         let interval = DateInterval(start: effectiveStart, end: effectiveEnd)
-        let focus = try focusEstimate(currentActivity, interval: interval, calendar: calendar)
+        let focus = try focusEstimate(currentActivity, interval: interval, calendar: calendar, density: density)
         let buckets = try activityBuckets(
             currentRows,
             focusBuckets: focus.buckets,
@@ -288,6 +340,7 @@ public struct WorkPatternCalculator: Sendable {
         let days = try dailyActivity(
             buckets: buckets,
             sessions: focus.sessions,
+            densityByDay: focus.densityByDay,
             start: effectiveStart,
             end: effectiveEnd,
             calendar: calendar
@@ -311,6 +364,7 @@ public struct WorkPatternCalculator: Sendable {
             days: days,
             heatmap: try heatmap(buckets, days: days, calendar: calendar),
             totalFocusMinutes: totalFocusMinutes,
+            density: activeDays.reduce(WorkDensityMinutes.zero) { $0 + $1.density },
             focusSessionCount: focusSessionCount,
             activeDayCount: activeDays.count,
             averageFocusMinutesPerActiveDay: activeDays.isEmpty
@@ -374,7 +428,7 @@ public struct WorkPatternCalculator: Sendable {
             lastActivityMinuteRange: activityMinuteRange(schedule.lastMinutes),
             medianInteractionGapMinutes: median(focus.interactionGapMinutes),
             interactionGapCount: focus.interactionGapMinutes.count,
-            focusBlocks: focus.sessions.map(Self.focusBlock)
+            focusBlocks: focus.blocks
         )
     }
 
@@ -383,18 +437,45 @@ public struct WorkPatternCalculator: Sendable {
     public func focusBlocks(
         activity: [ActivitySliceRow],
         in interval: DateInterval,
-        calendar: Calendar
+        calendar: Calendar,
+        density: WorkDensityProfile = .ungraded
     ) throws -> [WorkPatternFocusBlock] {
-        try focusSessions(activity, interval: interval, calendar: calendar).map(Self.focusBlock)
+        try focusSessions(activity, interval: interval, calendar: calendar).map {
+            Self.focusBlock($0, density: density)
+        }
     }
 
-    private static func focusBlock(_ session: FocusSession) -> WorkPatternFocusBlock {
+    private static func focusBlock(_ session: FocusSession, density: WorkDensityProfile) -> WorkPatternFocusBlock {
         WorkPatternFocusBlock(
             start: session.firstSliceStart,
             end: session.lastSliceStart.addingTimeInterval(TimeInterval(activitySliceMinutes * 60)),
             providers: session.providers,
-            activitySliceStarts: session.slices.map(\.sliceStart)
+            activitySliceStarts: session.slices.map(\.sliceStart),
+            densitySegments: densitySegments(session, density: density)
         )
+    }
+
+    /// Grades each five-minute step of a session, bridged steps included, by the quarter hour it falls in, and
+    /// joins neighbouring steps of the same tier.
+    private static func densitySegments(
+        _ session: FocusSession,
+        density: WorkDensityProfile
+    ) -> [WorkDensitySegment] {
+        guard density.isGraded else { return [] }
+        let step = TimeInterval(activitySliceMinutes * 60)
+        var segments: [WorkDensitySegment] = []
+        var stepStart = session.firstSliceStart
+        while stepStart <= session.lastSliceStart {
+            let tier = density.tier(at: stepStart)
+            let stepEnd = stepStart.addingTimeInterval(step)
+            if let last = segments.last, last.tier == tier, last.end == stepStart {
+                segments[segments.count - 1] = WorkDensitySegment(start: last.start, end: stepEnd, tier: tier)
+            } else {
+                segments.append(WorkDensitySegment(start: stepStart, end: stepEnd, tier: tier))
+            }
+            stepStart = stepEnd
+        }
+        return segments
     }
 
     private func activityBuckets(
@@ -447,6 +528,7 @@ public struct WorkPatternCalculator: Sendable {
     private func dailyActivity(
         buckets: [ActivityBucket],
         sessions: [FocusSession],
+        densityByDay: [String: WorkDensityMinutes],
         start: Date,
         end: Date,
         calendar: Calendar
@@ -479,7 +561,8 @@ public struct WorkPatternCalculator: Sendable {
                 peakHour: peak,
                 firstActivityHour: focusValues.first?.hour,
                 lastActivityHour: focusValues.last?.hour,
-                longestFocusSessionMinutes: daySessions.map(\.minuteCount).max() ?? 0
+                longestFocusSessionMinutes: daySessions.map(\.minuteCount).max() ?? 0,
+                density: densityByDay[localDay.value] ?? .zero
             ))
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else {
                 throw UsageHistoryError.calendarArithmeticFailure
@@ -567,7 +650,12 @@ public struct WorkPatternCalculator: Sendable {
         calendar: Calendar
     ) throws -> WorkPatternComparison? {
         guard coverageHour <= previousInterval.start else { return nil }
-        let previous = try focusEstimate(previousActivity, interval: previousInterval, calendar: calendar).totalMinutes
+        let previous = try focusEstimate(
+            previousActivity,
+            interval: previousInterval,
+            calendar: calendar,
+            density: .ungraded
+        ).totalMinutes
         let delta = currentFocusMinutes - previous
         return WorkPatternComparison(
             currentFocusMinutes: currentFocusMinutes,
@@ -580,9 +668,16 @@ public struct WorkPatternCalculator: Sendable {
     private func focusEstimate(
         _ rows: [ActivitySliceRow],
         interval: DateInterval,
-        calendar: Calendar
+        calendar: Calendar,
+        density: WorkDensityProfile
     ) throws -> FocusEstimate {
         let sessions = try focusSessions(rows, interval: interval, calendar: calendar)
+        let blocks = sessions.map { Self.focusBlock($0, density: density) }
+        var densityByDay: [String: WorkDensityMinutes] = [:]
+        for (session, block) in zip(sessions, blocks) {
+            densityByDay[session.localDay.value] = densityByDay[session.localDay.value, default: .zero]
+                + block.density
+        }
         var focusBuckets: [ActivityBucketKey: FocusBucket] = [:]
         for session in sessions {
             var sliceStart = session.firstSliceStart
@@ -605,7 +700,7 @@ public struct WorkPatternCalculator: Sendable {
                 )
             }
         }
-        return FocusEstimate(buckets: focusBuckets, sessions: sessions)
+        return FocusEstimate(buckets: focusBuckets, sessions: sessions, blocks: blocks, densityByDay: densityByDay)
     }
 
     /// Joins slices up to 15 minutes apart into sessions, cut at local midnight. The local day is looked up once
@@ -1065,6 +1160,10 @@ private struct FocusSession {
 private struct FocusEstimate {
     let buckets: [ActivityBucketKey: FocusBucket]
     let sessions: [FocusSession]
+    /// One block per session, in the same order, with its density graded.
+    let blocks: [WorkPatternFocusBlock]
+    /// Focus minutes by density, keyed by local day value.
+    let densityByDay: [String: WorkDensityMinutes]
 
     var totalMinutes: Int { sessions.reduce(0) { $0 + $1.minuteCount } }
     var slices: [ActivitySlice] { sessions.flatMap(\.slices) }

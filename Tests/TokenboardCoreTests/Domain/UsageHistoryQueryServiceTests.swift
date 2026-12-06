@@ -34,6 +34,31 @@ final class UsageHistoryQueryServiceTests: XCTestCase {
         }
     }
 
+    func testFocusIsGradedByTheToolCallsOfTheSnapshotProvider() async throws {
+        let quarter = { (value: String, provider: Provider, quantity: Int64) in
+            AgentActivityQuarterHour(bucketStart: UsageBucket.start(of: self.date(value)), provider: provider, quantity: quantity)
+        }
+        let ledger = HistoryQueryTestLedger(rows: [], activityRows: [
+            activityRow(at: "2026-08-11T07:00:00Z", provider: .codex),
+            activityRow(at: "2026-08-11T07:00:00Z", provider: .claudeCode),
+        ], toolCalls: [
+            quarter("2026-08-10T07:00:00Z", .codex, 1),
+            quarter("2026-08-11T07:00:00Z", .codex, 4),
+            quarter("2026-08-11T07:00:00Z", .claudeCode, 40),
+        ])
+        let service = UsageQueryService(ledger: ledger)
+        let now = date("2026-08-11T20:00:00Z")
+
+        let all = try await service.history(ranges: [.today], now: now, calendar: amsterdamCalendar())
+        let codex = try await service.history(ranges: [.today], now: now, calendar: amsterdamCalendar(), provider: .codex)
+
+        XCTAssertEqual(all[.today]?.workPatterns?.totalFocusMinutes, 5)
+        XCTAssertEqual(all[.today]?.workPatterns?.density, WorkDensityMinutes(light: 0, steady: 0, dense: 5, ungraded: 0))
+        XCTAssertEqual(all[.today]?.workPatterns?.totalGradedFocusMinutes, 5)
+        XCTAssertEqual(codex[.today]?.workPatterns?.density, WorkDensityMinutes(light: 5, steady: 0, dense: 0, ungraded: 0))
+        XCTAssertEqual(codex[.today]?.workPatterns?.totalGradedFocusMinutes, 1)
+    }
+
     func testTodayHistoryBuildsHourlyProgressionAndKeepsPreUpgradeUsageAsBaseline() async throws {
         let calendar = amsterdamCalendar()
         let ledger = HistoryQueryTestLedger(
@@ -386,6 +411,7 @@ private actor HistoryQueryTestLedger: LedgerStore {
     private let hourlyRows: [HourlyUsageRow]
     private let activityRows: [ActivitySliceRow]
     private let agentActivity: [AgentActivityRow]
+    private let toolCalls: [AgentActivityQuarterHour]
     private var queryIntervals: [DateInterval?] = []
     private var pricingCalls = 0
     private var hourlyQueryCount = 0
@@ -396,12 +422,27 @@ private actor HistoryQueryTestLedger: LedgerStore {
         rows: [DailyUsageRow],
         hourlyRows: [HourlyUsageRow] = [],
         activityRows: [ActivitySliceRow] = [],
-        agentActivity: [AgentActivityRow] = []
+        agentActivity: [AgentActivityRow] = [],
+        toolCalls: [AgentActivityQuarterHour] = []
     ) {
         self.rows = rows
         self.hourlyRows = hourlyRows
         self.activityRows = activityRows
         self.agentActivity = agentActivity
+        self.toolCalls = toolCalls
+    }
+
+    func agentActivityQuarterHours(
+        _ counter: AgentActivityCounter,
+        in interval: DateInterval
+    ) async -> [AgentActivityQuarterHour] {
+        counter == .toolCalls ? toolCalls.filter { interval.contains(Date(timeIntervalSince1970: TimeInterval($0.bucketStart))) } : []
+    }
+
+    func agentActivityCoverageStart(_ counter: AgentActivityCounter) async -> Date? {
+        counter == .toolCalls
+            ? toolCalls.filter { $0.quantity > 0 }.map { Date(timeIntervalSince1970: TimeInterval($0.bucketStart)) }.min()
+            : nil
     }
 
     func agentActivityRows(in interval: DateInterval?, calendar: Calendar) async -> [AgentActivityRow] {

@@ -678,6 +678,46 @@ final class SQLiteLedgerTests: XCTestCase {
         XCTAssertEqual(storedCheckpoint, checkpoint())
     }
 
+    func testToolCallQuarterHoursSumModelsPerProviderAndCoverageStartsAtTheFirstCountedOne() async throws {
+        let (ledger, _) = try makeLedger()
+        try await ledger.migrate()
+        let emptyCoverage = try await ledger.agentActivityCoverageStart(.toolCalls)
+        XCTAssertNil(emptyCoverage)
+        try await ledger.commit(
+            [],
+            agentActivity: [
+                agentActivity(timestamp: timestamp("2026-08-05T09:50:00Z"), delta: .init(tasks: 1)),
+                agentActivity(modelID: "gpt-a", timestamp: timestamp("2026-08-05T10:01:00Z"), delta: .init(toolCalls: 3)),
+                agentActivity(modelID: "gpt-b", timestamp: timestamp("2026-08-05T10:14:00Z"), delta: .init(toolCalls: 4)),
+                AgentActivityObservation(
+                    provider: .claudeCode,
+                    observedModelID: "claude-test",
+                    timestamp: timestamp("2026-08-05T10:05:00Z"),
+                    delta: .init(toolCalls: 5)
+                ),
+                agentActivity(timestamp: timestamp("2026-08-05T11:00:00Z"), delta: .init(toolCalls: 9)),
+            ],
+            skipped: [],
+            checkpoint: checkpoint()
+        )
+
+        let rows = try await ledger.agentActivityQuarterHours(
+            .toolCalls,
+            in: DateInterval(start: timestamp("2026-08-05T10:00:00Z"), end: timestamp("2026-08-05T11:00:00Z"))
+        )
+        let bucket = UsageBucket.start(of: timestamp("2026-08-05T10:00:00Z"))
+        XCTAssertEqual(rows, [
+            AgentActivityQuarterHour(bucketStart: bucket, provider: .claudeCode, quantity: 5),
+            AgentActivityQuarterHour(bucketStart: bucket, provider: .codex, quantity: 7),
+        ])
+        let coverage = try await ledger.agentActivityCoverageStart(.toolCalls)
+        XCTAssertEqual(coverage, timestamp("2026-08-05T10:00:00Z"), "a task without tool calls does not start coverage")
+        do {
+            _ = try await ledger.agentActivityQuarterHours(.contextPeak, in: DateInterval(start: timestamp(), duration: 900))
+            XCTFail("Expected a maximum counter to be refused")
+        } catch LedgerError.corruptData {}
+    }
+
     func testContextPeakKeepsTheLargestRequestAcrossCommitsWhileOtherCountersSum() async throws {
         let (ledger, _) = try makeLedger()
         try await ledger.migrate()

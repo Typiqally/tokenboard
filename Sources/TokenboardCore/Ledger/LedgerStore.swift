@@ -181,6 +181,14 @@ public protocol LedgerStore: Sendable {
         in interval: DateInterval?,
         calendar: Calendar
     ) async throws -> [AgentActivityRow]
+    /// One counter per UTC quarter hour and provider inside `interval`, summed over models. Only summed counters
+    /// are allowed.
+    func agentActivityQuarterHours(
+        _ counter: AgentActivityCounter,
+        in interval: DateInterval
+    ) async throws -> [AgentActivityQuarterHour]
+    /// The start of the first quarter hour in which `counter` was counted above zero, or `nil` when it never was.
+    func agentActivityCoverageStart(_ counter: AgentActivityCounter) async throws -> Date?
     func checkpoint(for fingerprint: String) async throws -> SourceCheckpoint?
     /// Re-keys the checkpoint stored under `legacyFingerprint`, and everything stored by that source, to
     /// `fingerprint`, only while it still equals `expected` and `fingerprint` has none. Returns whether it moved.
@@ -239,6 +247,16 @@ public extension LedgerStore {
     ) async throws -> [AgentActivityRow] {
         []
     }
+
+    /// Stores that do not keep quarter-hour activity grade nothing: density stays unknown.
+    func agentActivityQuarterHours(
+        _ counter: AgentActivityCounter,
+        in interval: DateInterval
+    ) async throws -> [AgentActivityQuarterHour] {
+        []
+    }
+
+    func agentActivityCoverageStart(_ counter: AgentActivityCounter) async throws -> Date? { nil }
 
     /// Stores without legacy source keys have nothing to adopt.
     func adoptCheckpoint(

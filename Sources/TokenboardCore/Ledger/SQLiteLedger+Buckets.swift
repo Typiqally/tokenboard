@@ -96,6 +96,64 @@ extension SQLiteLedger {
         }
     }
 
+    public func agentActivityQuarterHours(
+        _ counter: AgentActivityCounter,
+        in interval: DateInterval
+    ) async throws -> [AgentActivityQuarterHour] {
+        guard counter.aggregation == .sum else {
+            throw LedgerError.corruptData("quarter-hour activity reads only summed counters")
+        }
+        let connection = try requiredConnection()
+        let statement = try prepare(
+            """
+            SELECT bucket_start, provider, SUM(quantity) FROM agent_activity_buckets
+            WHERE counter = ? AND bucket_start >= ? AND bucket_start < ?
+            GROUP BY bucket_start, provider
+            ORDER BY bucket_start, provider;
+            """,
+            using: connection
+        )
+        defer { sqlite3_finalize(statement) }
+        try bind(counter.rawValue, to: statement, at: 1, using: connection)
+        try bind(epochSeconds(interval.start), to: statement, at: 2, using: connection)
+        try bind(epochSeconds(interval.end), to: statement, at: 3, using: connection)
+        var rows: [AgentActivityQuarterHour] = []
+        while true {
+            let result = sqlite3_step(statement)
+            if result == SQLITE_DONE { return rows }
+            guard result == SQLITE_ROW else { throw failure(result, using: connection) }
+            guard let provider = Provider(rawValue: try requiredText(statement, at: 1)) else {
+                throw LedgerError.corruptData("agent activity provider is invalid")
+            }
+            let quantity = sqlite3_column_int64(statement, 2)
+            guard quantity >= 0 else { throw LedgerError.corruptData("agent activity quantity is invalid") }
+            rows.append(AgentActivityQuarterHour(
+                bucketStart: sqlite3_column_int64(statement, 0),
+                provider: provider,
+                quantity: quantity
+            ))
+        }
+    }
+
+    public func agentActivityCoverageStart(_ counter: AgentActivityCounter) async throws -> Date? {
+        let connection = try requiredConnection()
+        let statement = try prepare(
+            // Walks the primary key in time order and stops at the first match, instead of scanning for MIN.
+            """
+            SELECT bucket_start FROM agent_activity_buckets
+            WHERE counter = ? AND quantity > 0
+            ORDER BY bucket_start LIMIT 1;
+            """,
+            using: connection
+        )
+        defer { sqlite3_finalize(statement) }
+        try bind(counter.rawValue, to: statement, at: 1, using: connection)
+        let result = sqlite3_step(statement)
+        if result == SQLITE_DONE { return nil }
+        guard result == SQLITE_ROW else { throw failure(result, using: connection) }
+        return Self.date(sqlite3_column_int64(statement, 0))
+    }
+
     /// Whether an adapter has ever counted a task, tool call or changed line. Request and context counters are
     /// derived from usage and do not count: until an adapter reports activity, those values are unknown, not zero.
     public func hasCountedAgentActivity() throws -> Bool {
