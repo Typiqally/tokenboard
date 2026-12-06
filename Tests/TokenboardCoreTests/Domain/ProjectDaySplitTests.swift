@@ -29,6 +29,44 @@ final class ProjectDaySplitTests: XCTestCase {
         XCTAssertEqual(split.projects.reduce(0) { $0 + $1.focusMinutes }, block.minuteCount)
     }
 
+    func testProjectFocusIsWeightedByDensityAndAddsUpToTheGradedBlock() {
+        let block = focusBlock(
+            "2026-08-05T10:00:00Z", "2026-08-05T10:40:00Z",
+            slices: ["10:00", "10:05", "10:20", "10:35"],
+            density: [("10:00", "10:15", .dense), ("10:15", "10:40", .light)]
+        )
+        let usage = snapshot([
+            bucket("2026-08-05T10:00:00Z", alpha, 900),
+            bucket("2026-08-05T10:15:00Z", beta, 50),
+            bucket("2026-08-05T10:30:00Z", alpha, 10),
+        ])
+
+        let split = ProjectDaySplit.make(blocks: [block], usage: usage, day: day)
+
+        // alpha: three dense steps (15m) and four light ones (4 × 1.25m); beta: one light step (1.25m).
+        XCTAssertEqual(split.projects.map(\.focusMinutes), [20, 1])
+        XCTAssertEqual(split.projects.reduce(0) { $0 + $1.focusMinutes }, block.density.gradedMinutes())
+    }
+
+    func testRoundingHandsLeftoverMinutesToTheLargestRemainderSoRowsMatchTheGradedDay() {
+        // Two light steps, one per project: 1.25m each, 2.5m together, which the day rounds up to 3m.
+        let block = focusBlock(
+            "2026-08-05T10:10:00Z", "2026-08-05T10:20:00Z",
+            slices: ["10:10", "10:15"],
+            density: [("10:10", "10:20", .light)]
+        )
+        let usage = snapshot([
+            bucket("2026-08-05T10:00:00Z", alpha, 10),
+            bucket("2026-08-05T10:15:00Z", beta, 10),
+        ])
+
+        let split = ProjectDaySplit.make(blocks: [block], usage: usage, day: day)
+
+        XCTAssertEqual(split.projects.map(\.label), ["alpha", "beta"])
+        XCTAssertEqual(split.projects.map(\.focusMinutes), [2, 1], "the tie goes to the smaller id")
+        XCTAssertEqual(block.density.gradedMinutes(), 3)
+    }
+
     func testStepsWithoutProjectTokensStayUnattributedSoTheSplitAddsUpToTheDay() {
         let attributed = focusBlock("2026-08-05T09:00:00Z", "2026-08-05T09:15:00Z", slices: ["09:00", "09:10"])
         let unknown = focusBlock("2026-08-05T13:00:00Z", "2026-08-05T13:20:00Z", slices: ["13:00", "13:15"])
@@ -124,12 +162,24 @@ final class ProjectDaySplitTests: XCTestCase {
         return ProjectDaySplit.make(blocks: blocks, usage: usage, day: day)
     }
 
-    private func focusBlock(_ start: String, _ end: String, slices: [String]) -> WorkPatternFocusBlock {
+    private func focusBlock(
+        _ start: String,
+        _ end: String,
+        slices: [String],
+        density: [(String, String, WorkDensityTier)] = []
+    ) -> WorkPatternFocusBlock {
         WorkPatternFocusBlock(
             start: Self.date(start),
             end: Self.date(end),
             providers: [.claudeCode],
-            activitySliceStarts: slices.map { Self.date("2026-08-05T\($0):00Z") }
+            activitySliceStarts: slices.map { Self.date("2026-08-05T\($0):00Z") },
+            densitySegments: density.map { segmentStart, segmentEnd, tier in
+                WorkDensitySegment(
+                    start: Self.date("2026-08-05T\(segmentStart):00Z"),
+                    end: Self.date("2026-08-05T\(segmentEnd):00Z"),
+                    tier: tier
+                )
+            }
         )
     }
 

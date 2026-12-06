@@ -538,7 +538,7 @@ final class AppModel: ObservableObject {
         let isCurrent = snapshot?.currentInterval.contains(date) == true
         return DiscordPresencePresentation.activity(
             tokenTotal: todayTokenTotal(at: date),
-            estimatedFocusMinutes: isCurrent ? snapshot?.workPatterns?.totalFocusMinutes : 0,
+            estimatedFocusMinutes: isCurrent ? snapshot?.workPatterns?.totalGradedFocusMinutes : 0,
             taskCount: isCurrent ? snapshot?.agentActivity.totals.tasks ?? 0 : 0
         )
     }

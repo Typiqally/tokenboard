@@ -32,6 +32,50 @@ enum WorkdayProjectPalette {
     }
 }
 
+/// Work density: one ramp from indigo (light) through teal (steady) to lime (dense), its lightness rising with
+/// density on dark backgrounds and falling with it on light ones, so the order reads without hue. Both appearances
+/// are validated for monotone lightness, step separation and contrast against the popover.
+enum WorkdayDensityPalette {
+    static func color(_ tier: WorkDensityTier?) -> Color {
+        switch tier {
+        case .light: dynamic(dark: 0x4A5AA8, light: 0x9AA5DF)
+        case .steady: dynamic(dark: 0x1F9E96, light: 0x2AA79F)
+        case .dense: dynamic(dark: 0xA6E05A, light: 0x3B7410)
+        case nil: Color(nsColor: .labelColor).opacity(0.55)
+        }
+    }
+
+    /// The runs as gradient stops, each tier blending into the next over a short stretch instead of a hard edge.
+    static func gradient(_ runs: [WorkdayDensityRun]) -> Gradient {
+        guard !runs.isEmpty else { return Gradient(colors: [color(nil)]) }
+        var stops: [Gradient.Stop] = []
+        for (index, run) in runs.enumerated() {
+            let width = run.endFraction - run.startFraction
+            let leading = index == 0
+                ? 0
+                : min(0.04, width / 3, (runs[index - 1].endFraction - runs[index - 1].startFraction) / 3)
+            let trailing = index == runs.count - 1
+                ? 0
+                : min(0.04, width / 3, (runs[index + 1].endFraction - runs[index + 1].startFraction) / 3)
+            stops.append(Gradient.Stop(color: color(run.tier), location: run.startFraction + leading))
+            stops.append(Gradient.Stop(color: color(run.tier), location: run.endFraction - trailing))
+        }
+        return Gradient(stops: stops)
+    }
+
+    private static func dynamic(dark: UInt32, light: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(
+                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
+    }
+}
+
 struct WorkdayPopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var visibility: PopoverVisibility
@@ -167,7 +211,7 @@ struct WorkdayPopoverView: View {
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.bottom, 14)
             WorkloadDaySection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
-            WorkdayTimelineView(timeline: day.timeline)
+            WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.bottom, 14)
             if let emptyMessage = day.emptyMessage {
@@ -194,10 +238,20 @@ struct WorkdayPopoverView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(.secondary)
-            Text(day.focusTitle)
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .accessibilityLabel(day.focusAccessibilityTitle)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(day.focusTitle)
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                if let detail = day.focusDetail {
+                    Text(detail)
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .help("Light work (under 10 tool calls a quarter hour) counts 25%, steady work 60%, dense work in full.")
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(day.focusAccessibilityTitle)
             HStack(spacing: 5) {
                 Text("\(day.tokenTitle) · \(day.apiValueTitle)")
                     .monospacedDigit()
@@ -329,15 +383,12 @@ struct WorkdayPopoverView: View {
 
     private func weekStrip(_ week: [WorkdayStripDay]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("THIS WEEK", trailing: "focus per day")
+            sectionTitle("THIS WEEK", trailing: "graded focus per day")
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(week) { day in
                     Button { dayOffset = day.dayOffset } label: {
                         VStack(spacing: 4) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(day.isSelected
-                                    ? Color(nsColor: .labelColor).opacity(0.62)
-                                    : Color(nsColor: .labelColor).opacity(0.2))
+                            weekBar(day)
                                 .frame(height: max(3, WorkdayPopoverMetrics.weekBarHeight * day.heightFraction))
                                 .frame(height: WorkdayPopoverMetrics.weekBarHeight, alignment: .bottom)
                             Text(day.letter)
@@ -354,6 +405,25 @@ struct WorkdayPopoverView: View {
                 }
             }
             WorkloadWeekLine(workload: model.workload)
+        }
+    }
+
+    @ViewBuilder
+    private func weekBar(_ day: WorkdayStripDay) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 3)
+        if day.density.isEmpty {
+            shape.fill(Color(nsColor: .labelColor).opacity(day.isSelected ? 0.62 : 0.2))
+        } else {
+            shape
+                .fill(LinearGradient(
+                    gradient: WorkdayDensityPalette.gradient(day.density),
+                    startPoint: .bottom,
+                    endPoint: .top
+                ))
+                .opacity(day.isSelected ? 1 : 0.55)
+                .overlay {
+                    if day.isSelected { shape.strokeBorder(Color(nsColor: .labelColor), lineWidth: 1.5) }
+                }
         }
     }
 
@@ -374,6 +444,7 @@ struct WorkdayPopoverView: View {
 
 struct WorkdayTimelineView: View {
     let timeline: WorkdayTimeline
+    var legend: [WorkdayDensityLegendItem] = []
 
     var body: some View {
         VStack(spacing: 4) {
@@ -389,12 +460,27 @@ struct WorkdayTimelineView: View {
                             .offset(x: width * mark.fraction)
                     }
                     ForEach(Array(timeline.blocks.enumerated()), id: \.offset) { _, block in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(WorkdayProjectPalette.color(block.projectIndex))
-                            .frame(width: max(2, width * (block.endFraction - block.startFraction)))
-                            .padding(.vertical, 5)
-                            .offset(x: width * block.startFraction)
-                            .help(block.title)
+                        let blockWidth = max(2, width * (block.endFraction - block.startFraction))
+                        VStack(spacing: 2) {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(block.density.isEmpty
+                                    ? AnyShapeStyle(WorkdayProjectPalette.color(block.projectIndex))
+                                    : AnyShapeStyle(LinearGradient(
+                                        gradient: WorkdayDensityPalette.gradient(block.density),
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )))
+                            // With density shown, the project keeps its colour on a strip under the block.
+                            if !block.density.isEmpty, let project = block.projectIndex {
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(WorkdayProjectPalette.color(project))
+                                    .frame(height: 2)
+                            }
+                        }
+                        .frame(width: blockWidth)
+                        .padding(.vertical, 5)
+                        .offset(x: width * block.startFraction)
+                        .help(block.title)
                     }
                     if let now = timeline.nowFraction {
                         RoundedRectangle(cornerRadius: 1)
@@ -418,9 +504,29 @@ struct WorkdayTimelineView: View {
                 }
             }
             .frame(height: 13)
+            if !legend.isEmpty {
+                HStack(spacing: 12) {
+                    ForEach(legend) { item in
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(WorkdayDensityPalette.color(item.tier))
+                                .frame(width: 10, height: 8)
+                            Text(item.title)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.top, 4)
+                .help("Each quarter hour is graded by its tool calls: dense 40+, steady 10–39, light under 10.")
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(timeline.accessibilityTitle)
+        .accessibilityLabel(timeline.accessibilityTitle
+            + (legend.isEmpty ? "" : ". " + legend.map(\.title).joined(separator: ", ")))
     }
 }
 

@@ -9,6 +9,9 @@ import Foundation
 /// - a step whose quarter hour has no project tokens, or a bridged step in a block without a majority, is
 ///   unattributed, so projects plus unattributed always add up to the day's focus.
 ///
+/// Each step counts for its block's density weight (`WorkDensityPolicy`), so the rows add up to the day's graded
+/// focus. Minutes are rounded once, by largest remainder, so rounding never makes the rows disagree with it.
+///
 /// Ties go to more tokens, then to the smaller project id, so the result never depends on input order.
 public struct ProjectDaySplit: Equatable, Sendable {
     public struct Project: Equatable, Sendable {
@@ -57,8 +60,10 @@ public struct ProjectDaySplit: Equatable, Sendable {
         }
 
         let step = Int64(WorkPatternCalculator.activitySliceMinutes * 60)
-        var minutes: [String: Int] = [:]
-        var unattributed = 0
+        let policy = WorkDensityPolicy.standard
+        // Hundredths of a minute: step minutes times its density percent, exact until the final rounding.
+        var hundredths: [String: Int] = [:]
+        var unattributedHundredths = 0
         var blockProjects: [String?] = []
         for block in blocks {
             let backed = Set(block.activitySliceStarts.map { Int64($0.timeIntervalSince1970.rounded(.down)) })
@@ -89,10 +94,13 @@ public struct ProjectDaySplit: Equatable, Sendable {
             position = start
             while position < end {
                 let owner = backed.contains(position) ? steps[index] : majority
+                let weight = WorkPatternCalculator.activitySliceMinutes * policy.percent(
+                    for: block.densityTier(at: Date(timeIntervalSince1970: TimeInterval(position)))
+                )
                 if let owner {
-                    minutes[owner, default: 0] += WorkPatternCalculator.activitySliceMinutes
+                    hundredths[owner, default: 0] += weight
                 } else {
-                    unattributed += WorkPatternCalculator.activitySliceMinutes
+                    unattributedHundredths += weight
                 }
                 index += 1
                 position += step
@@ -100,6 +108,9 @@ public struct ProjectDaySplit: Equatable, Sendable {
             blockProjects.append(majority)
         }
 
+        let rounded = roundedMinutes(hundredths, unattributed: unattributedHundredths)
+        let minutes = rounded.projects
+        let unattributed = rounded.unattributed
         let ids = Set(minutes.keys).union(dayTokens.filter { $0.value > 0 }.keys)
         let projects = ids.map { id in
             Project(
@@ -116,6 +127,35 @@ public struct ProjectDaySplit: Equatable, Sendable {
             return lhs.id < rhs.id
         }
         return ProjectDaySplit(projects: projects, unattributedFocusMinutes: unattributed, blockProjectIDs: blockProjects)
+    }
+
+    /// Rounds hundredths of minutes to whole minutes whose sum is the total rounded half up, the way a day's
+    /// graded focus is rounded. Remainders go to the largest fractions first, ties to the smaller key, with
+    /// unattributed time last.
+    private static func roundedMinutes(
+        _ hundredths: [String: Int],
+        unattributed: Int
+    ) -> (projects: [String: Int], unattributed: Int) {
+        let keyed = hundredths.map { (key: Optional($0.key), value: $0.value) } + [(key: nil, value: unattributed)]
+        let total = keyed.reduce(0) { $0 + $1.value }
+        var result: [String?: Int] = [:]
+        for entry in keyed { result[entry.key] = entry.value / 100 }
+        var missing = (total + 50) / 100 - keyed.reduce(0) { $0 + $1.value / 100 }
+        let order = keyed.sorted { lhs, rhs in
+            if lhs.value % 100 != rhs.value % 100 { return lhs.value % 100 > rhs.value % 100 }
+            switch (lhs.key, rhs.key) {
+            case let (left?, right?): return left < right
+            case (_?, nil): return true
+            default: return false
+            }
+        }
+        for entry in order where missing > 0 && entry.value % 100 > 0 {
+            result[entry.key, default: 0] += 1
+            missing -= 1
+        }
+        var projects: [String: Int] = [:]
+        for case let (key?, value) in result { projects[key] = value }
+        return (projects, result[nil] ?? 0)
     }
 
     /// The project with the most tokens in one quarter hour, or `nil` when no project has any.

@@ -246,6 +246,11 @@ public struct WorkPatternFocusBlock: Equatable, Sendable {
         return minutes
     }
 
+    /// The density tier of the step starting at `date`; `nil` when ungraded or outside the block's segments.
+    public func densityTier(at date: Date) -> WorkDensityTier? {
+        densitySegments.first { $0.start <= date && date < $0.end }?.tier
+    }
+
     /// The same block limited to `interval`, its slices and density segments cut to match; `nil` when they do
     /// not overlap.
     public func clipped(to interval: DateInterval) -> WorkPatternFocusBlock? {

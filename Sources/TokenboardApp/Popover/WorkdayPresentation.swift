@@ -105,7 +105,7 @@ struct StatusItemPresentation: Equatable, Sendable {
     static func todayFocusMinutes(state: AppPublishedState, now: Date) -> Int? {
         let today = state.historyState.snapshots?[.today] ?? state.allTokenTodaySnapshot
         guard let today, today.currentInterval.contains(now) else { return nil }
-        return today.workPatterns?.totalFocusMinutes
+        return today.workPatterns?.totalGradedFocusMinutes
     }
 }
 
@@ -138,13 +138,32 @@ enum TokenScopePresentation {
     }
 }
 
+/// A run of one density tier, as fractions of the shape it sits in (a timeline block or a week bar), in order.
+/// `tier` is `nil` for time before tool calls were counted.
+struct WorkdayDensityRun: Equatable, Sendable {
+    let startFraction: Double
+    let endFraction: Double
+    let tier: WorkDensityTier?
+}
+
 /// One focus block on the day timeline, as fractions of the visible span.
 struct WorkdayTimelineBlock: Equatable, Sendable {
     let startFraction: Double
     let endFraction: Double
     let title: String
-    /// Project colour slot, when per-project detail is known.
+    /// Project colour slot, when per-project detail is known. Drawn as a strip under the block: the block's own
+    /// colour shows work density.
     let projectIndex: Int?
+    /// The block's density runs as fractions of the block; empty when the block is ungraded.
+    var density: [WorkdayDensityRun] = []
+}
+
+/// One entry of the density legend under the timeline, e.g. `Dense 2h 40m`.
+struct WorkdayDensityLegendItem: Equatable, Sendable, Identifiable {
+    let tier: WorkDensityTier
+    let title: String
+
+    var id: Int { tier.rawValue }
 }
 
 struct WorkdayTimelineMark: Equatable, Sendable {
@@ -191,8 +210,11 @@ enum WorkdayProjectsPresentation: Equatable, Sendable {
 struct WorkdayStripDay: Equatable, Sendable, Identifiable {
     let dayOffset: Int
     let letter: String
+    /// Graded focus, which sets the bar's height.
     let focusMinutes: Int
     let heightFraction: Double
+    /// The bar's fill from the base up: dense, steady, light, then ungraded, each by its graded share.
+    let density: [WorkdayDensityRun]
     let isSelected: Bool
     let accessibilityTitle: String
 
@@ -201,8 +223,12 @@ struct WorkdayStripDay: Equatable, Sendable, Identifiable {
 
 struct WorkdayDayPresentation: Equatable, Sendable {
     let focusTitle: String
+    /// `of 8h 25m active` when density lowered the headline below the active time; otherwise `nil`.
+    let focusDetail: String?
     let focusAccessibilityTitle: String
     let focusNote: String?
+    /// Minutes per density tier under the timeline; empty when the day has no graded time.
+    let densityLegend: [WorkdayDensityLegendItem]
     let tokenTitle: String
     let apiValueTitle: String
     let pricingWarning: String?
@@ -371,8 +397,14 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
         let isBeforeCoverage = snapshot.workPatterns.map { dayEnd <= $0.coverageStart } ?? true
 
-        let focusMinutes = workDay?.focusMinuteCount ?? 0
+        let activeMinutes = workDay?.focusMinuteCount ?? 0
+        let focusMinutes = workDay?.gradedFocusMinuteCount ?? 0
+        let density = workDay?.density ?? .zero
         let focusTitle = isBeforeCoverage ? "—" : ValueFormatter.duration(minutes: focusMinutes)
+        let isGraded = !isBeforeCoverage && density.totalMinutes > density.ungraded
+        let focusDetail = isGraded && focusMinutes != activeMinutes
+            ? "of \(ValueFormatter.duration(minutes: activeMinutes)) active"
+            : nil
         let focusNote: String? = isBeforeCoverage
             ? snapshot.workPatterns.map {
                 "Focus timing starts \($0.coverageStart.formatted(date: .abbreviated, time: .omitted))."
@@ -401,15 +433,18 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let blocks = dayBlocks(snapshot: snapshot, dayStart: dayStart, dayEnd: dayEnd)
         let longest = workDay?.longestFocusSessionMinutes ?? blocks.map(\.minuteCount).max() ?? 0
         let blockCount = workDay?.focusSessionCount ?? blocks.count
-        let isEmptyDay = tokens == 0 && focusMinutes == 0
+        let isEmptyDay = tokens == 0 && activeMinutes == 0
         let projectSplit = projectSplit(state: state, blocks: blocks, day: DateInterval(start: dayStart, end: dayEnd))
 
         return WorkdayDayPresentation(
             focusTitle: focusTitle,
+            focusDetail: focusDetail,
             focusAccessibilityTitle: isBeforeCoverage
                 ? "Estimated focus unavailable"
-                : "\(spokenDuration(focusMinutes)) estimated focus",
+                : "\(spokenDuration(focusMinutes)) estimated focus"
+                    + (focusDetail == nil ? "" : ", of \(spokenDuration(activeMinutes)) active"),
             focusNote: focusNote,
+            densityLegend: isGraded ? densityLegend(density) : [],
             tokenTitle: "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)",
             apiValueTitle: apiValueTitle,
             pricingWarning: pricingWarning(breakdown: breakdown, presentation: state.presentation),
@@ -450,6 +485,65 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
     }
 
     static let activityNotCountedCaption = "Not counted yet"
+
+    // MARK: - Density
+
+    static func densityTitle(_ tier: WorkDensityTier) -> String {
+        switch tier {
+        case .dense: "Dense"
+        case .steady: "Steady"
+        case .light: "Light"
+        }
+    }
+
+    /// Dense first, as in the legend; tiers without minutes are left out.
+    private static func densityLegend(_ density: WorkDensityMinutes) -> [WorkdayDensityLegendItem] {
+        [(WorkDensityTier.dense, density.dense), (.steady, density.steady), (.light, density.light)]
+            .filter { $0.1 > 0 }
+            .map { WorkdayDensityLegendItem(tier: $0.0, title: "\(densityTitle($0.0)) \(ValueFormatter.duration(minutes: $0.1))") }
+    }
+
+    /// A week bar's fill, dense at the base: each tier's share of the graded focus.
+    static func weekBarDensity(_ density: WorkDensityMinutes) -> [WorkdayDensityRun] {
+        let policy = WorkDensityPolicy.standard
+        let parts: [(WorkDensityTier?, Int)] = [
+            (.dense, density.dense * policy.densePercent),
+            (.steady, density.steady * policy.steadyPercent),
+            (.light, density.light * policy.lightPercent),
+            (nil, density.ungraded * policy.percent(for: nil)),
+        ].filter { $0.1 > 0 }
+        let total = Double(parts.reduce(0) { $0 + $1.1 })
+        guard total > 0 else { return [] }
+        var start = 0.0
+        return parts.map { tier, weight in
+            let end = min(1, start + Double(weight) / total)
+            defer { start = end }
+            return WorkdayDensityRun(startFraction: start, endFraction: end, tier: tier)
+        }
+    }
+
+    /// A block's density runs as fractions of the block.
+    static func blockDensity(_ block: WorkPatternFocusBlock) -> [WorkdayDensityRun] {
+        let span = block.end.timeIntervalSince(block.start)
+        guard span > 0 else { return [] }
+        return block.densitySegments.map { segment in
+            WorkdayDensityRun(
+                startFraction: min(max(segment.start.timeIntervalSince(block.start) / span, 0), 1),
+                endFraction: min(max(segment.end.timeIntervalSince(block.start) / span, 0), 1),
+                tier: segment.tier
+            )
+        }
+    }
+
+    /// `4h 35m light, 30m steady` for a block's tooltip; empty when the block is ungraded.
+    private static func densitySummary(_ block: WorkPatternFocusBlock) -> String {
+        guard !block.densitySegments.isEmpty else { return "" }
+        let density = block.density
+        return [(WorkDensityTier.dense, density.dense), (.steady, density.steady), (.light, density.light)]
+            .filter { $0.1 > 0 }
+            .map { "\(ValueFormatter.duration(minutes: $0.1)) \(densityTitle($0.0).lowercased())" }
+            .joined(separator: ", ")
+    }
 
     // MARK: - Projects
 
@@ -634,13 +728,16 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         clock.dateFormat = "HH:mm"
         let timelineBlocks = blocks.enumerated().map { offset, block in
             let project = projects.flatMap { offset < $0.count ? $0[offset] : nil }
+            let density = densitySummary(block)
             let span = "\(clock.string(from: block.start))–\(clock.string(from: block.end))"
                 + " · \(ValueFormatter.duration(minutes: block.minuteCount))"
+                + (density.isEmpty ? "" : " (\(density))")
             return WorkdayTimelineBlock(
                 startFraction: fraction(block.start),
                 endFraction: fraction(block.end),
                 title: project.map { "\(span) · \($0.label)" } ?? span,
-                projectIndex: project?.index
+                projectIndex: project?.index,
+                density: blockDensity(block)
             )
         }
         let nowFraction = now.flatMap { now in
@@ -667,18 +764,21 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         now: Date,
         calendar: Calendar
     ) -> [WorkdayStripDay] {
-        let focusByDay = Dictionary(
-            (snapshot.workPatterns?.days ?? []).map { ($0.localDay.value, $0.focusMinuteCount) },
+        let daysByValue = Dictionary(
+            (snapshot.workPatterns?.days ?? []).map { ($0.localDay.value, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         let offsets = Array((0..<visibleDayCount).reversed())
-        let minutes = offsets.map { offset in
-            focusByDay[LocalDay(date: dayStart(offset: offset, now: now, calendar: calendar), calendar: calendar).value] ?? 0
+        let workDays = offsets.map { offset in
+            daysByValue[LocalDay(date: dayStart(offset: offset, now: now, calendar: calendar), calendar: calendar).value]
         }
+        let minutes = workDays.map { $0?.gradedFocusMinuteCount ?? 0 }
         let maximum = max(minutes.max() ?? 0, 1)
         let letters = calendar.veryShortStandaloneWeekdaySymbols
         let names = calendar.standaloneWeekdaySymbols
-        return zip(offsets, minutes).map { offset, focus in
+        return zip(offsets, zip(minutes, workDays)).map { offset, entry in
+            let (focus, workDay) = entry
+            let light = workDay?.density.light ?? 0
             let start = dayStart(offset: offset, now: now, calendar: calendar)
             let weekday = calendar.component(.weekday, from: start) - 1
             let name = offset == 0 ? "Today" : names[weekday]
@@ -687,8 +787,10 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 letter: letters[weekday],
                 focusMinutes: focus,
                 heightFraction: Double(focus) / Double(maximum),
+                density: weekBarDensity(workDay?.density ?? .zero),
                 isSelected: offset == selectedOffset,
                 accessibilityTitle: "\(name), \(spokenDuration(focus)) estimated focus"
+                    + (light > 0 ? ", including \(spokenDuration(light)) of light background work" : "")
             )
         }
     }

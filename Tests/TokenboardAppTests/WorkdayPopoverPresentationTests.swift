@@ -189,6 +189,44 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.week.last?.accessibilityTitle, "Today, 2 hours 40 minutes estimated focus")
     }
 
+    func testDensityGradesTheHeadlineTimelineLegendWeekAndMenuBar() throws {
+        let state = try Self.readyState(density: Self.densityProfile())
+        let presentation = WorkdayPopoverPresentation.make(state: state, dayOffset: 0, now: now, calendar: Self.calendar)
+        let day = try XCTUnwrap(readyDay(presentation))
+
+        // Light 25m (×0.25), dense 75m, steady 60m (×0.6): 117.25m of 160m active.
+        XCTAssertEqual(day.focusTitle, "1h 57m")
+        XCTAssertEqual(day.focusDetail, "of 2h 40m active")
+        XCTAssertEqual(day.focusAccessibilityTitle, "1 hour 57 minutes estimated focus, of 2 hours 40 minutes active")
+        XCTAssertEqual(day.densityLegend.map(\.title), ["Dense 1h 15m", "Steady 1h", "Light 25m"])
+        let block = try XCTUnwrap(day.timeline.blocks.last)
+        XCTAssertEqual(block.density.map(\.tier), [.light, .dense, .steady])
+        XCTAssertEqual(block.density.first?.startFraction, 0)
+        XCTAssertEqual(block.density.last?.endFraction, 1)
+        XCTAssertEqual(try XCTUnwrap(block.density.first?.endFraction), 5.0 / 140, accuracy: 1e-9)
+        XCTAssertTrue(block.title.hasSuffix("(1h 15m dense, 1h steady, 5m light)"), block.title)
+
+        XCTAssertEqual(presentation.week.map(\.focusMinutes), [0, 0, 0, 0, 75, 5, 117])
+        XCTAssertEqual(presentation.week[4].density.map(\.tier), [nil], "Sunday predates tool-call counting")
+        XCTAssertEqual(presentation.week.last?.density.map(\.tier), [.dense, .steady, .light])
+        XCTAssertEqual(
+            presentation.week.last?.accessibilityTitle,
+            "Today, 1 hour 57 minutes estimated focus, including 25 minutes of light background work"
+        )
+        XCTAssertEqual(StatusItemPresentation.todayFocusMinutes(state: state, now: now), 117)
+    }
+
+    func testUngradedDaysKeepTheirFocusAndShowNoDensity() throws {
+        let presentation = WorkdayPopoverPresentation.make(
+            state: try Self.readyState(), dayOffset: 0, now: now, calendar: Self.calendar
+        )
+        let day = try XCTUnwrap(readyDay(presentation))
+        XCTAssertNil(day.focusDetail)
+        XCTAssertEqual(day.densityLegend, [])
+        XCTAssertEqual(day.timeline.blocks.flatMap(\.density), [])
+        XCTAssertEqual(presentation.week.last?.density.map(\.tier), [nil])
+    }
+
     func testImportingAndFailedStatesStayHonest() throws {
         var importing = AppPublishedState.initial()
         importing.lifecycle = .ready
@@ -502,7 +540,30 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         return day
     }
 
-    static func readyState(todayUnpricedTokens: Int64 = 0) throws -> AppPublishedState {
+    /// Tool calls from Monday 30 Nov (UTC) on: Sunday stays ungraded. Monday's late block and today's midnight
+    /// tail have none (light); today 08:40 local is light, 08:45–10:00 dense (50 a quarter hour), 10:00–11:00
+    /// steady (15).
+    static func densityProfile() -> WorkDensityProfile {
+        let quarters = stride(from: 0, to: 9, by: 1).map { index -> AgentActivityQuarterHour in
+            let start = date("2026-12-01T07:45:00Z").addingTimeInterval(TimeInterval(index * 900))
+            return AgentActivityQuarterHour(
+                bucketStart: UsageBucket.start(of: start),
+                provider: .claudeCode,
+                quantity: index < 5 ? 50 : 15
+            )
+        }
+        return WorkDensityProfile(
+            coverageStart: date("2026-11-30T00:00:00Z"),
+            quarterHours: quarters,
+            provider: nil,
+            now: now
+        )
+    }
+
+    static func readyState(
+        todayUnpricedTokens: Int64 = 0,
+        density: WorkDensityProfile = .ungraded
+    ) throws -> AppPublishedState {
         let calendar = Self.calendar
         let todayStart = calendar.startOfDay(for: now)
         let start = calendar.date(byAdding: .day, value: -6, to: todayStart)!
@@ -535,7 +596,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             previousInterval: previous,
             coverageStart: previous.start,
             now: now,
-            calendar: calendar
+            calendar: calendar,
+            density: density
         )
 
         let points = try (0..<7).map { index -> UsageHistoryPoint in
@@ -610,7 +672,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
                 previousInterval: DateInterval(start: start, end: todayStart),
                 coverageStart: previous.start,
                 now: now,
-                calendar: calendar
+                calendar: calendar,
+                density: density
             )
         )
 
