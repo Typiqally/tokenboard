@@ -1,26 +1,18 @@
 import AppKit
 import TokenboardCore
 
-/// What ⚙︎ → Workload shows.
+/// What ⚙︎ → Workload shows. Whether reminders are delivered is chosen under ⚙︎ → Notifications.
 struct WorkloadMenuState: Equatable {
     let settings: WorkloadSettings
-    /// Notifications need the app bundle; a bare development binary cannot post them.
-    let notificationsAvailable: Bool
-    let notificationsDenied: Bool
 
     @MainActor
     static func make(_ controller: WorkloadGuardController) -> WorkloadMenuState {
-        WorkloadMenuState(
-            settings: controller.settings,
-            notificationsAvailable: controller.notificationsAvailable,
-            notificationsDenied: controller.notificationsDenied
-        )
+        WorkloadMenuState(settings: controller.settings)
     }
 }
 
 extension SettingsMenuBuilder {
-    /// Workload ▸ Break Reminders · Evening Wind-Down · Daily Limit ▸ · Weekly Limit ▸ · Notifications ·
-    /// Working Days ▸.
+    /// Workload ▸ Break Reminders · Evening Wind-Down · Daily Limit ▸ · Weekly Limit ▸ · Working Days ▸.
     func workloadSubmenu(_ state: WorkloadMenuState) -> NSMenuItem {
         let settings = state.settings
         let daily = [item(
@@ -49,26 +41,14 @@ extension SettingsMenuBuilder {
                 enabled: !isOnlyWorkingDay
             )
         }
-        let notifications = item(
-            "Notifications",
-            .workload(.toggleNotifications),
-            checked: settings.notifications,
-            enabled: state.notificationsAvailable || settings.notifications
-        )
-        if !state.notificationsAvailable { notifications.toolTip = "Available in the Tokenboard app" }
-        var items = [
+        let items = [
             item("Break Reminders", .workload(.toggleBreakReminders), checked: settings.breakReminders),
             item("Evening Wind-Down", .workload(.toggleEveningWindDown), checked: settings.eveningWindDown),
             .separator(),
             submenu("Daily Limit", detail: settings.dailyLimitHours.map { "\($0)h" } ?? "Auto", items: daily),
             submenu("Weekly Limit", detail: "\(settings.weeklyLimitHours)h", items: weekly),
             submenu("Working Days", items: days),
-            .separator(),
-            notifications,
         ]
-        if state.notificationsDenied {
-            items.append(info("  Allow Tokenboard in System Settings → Notifications"))
-        }
         return submenu("Workload", items: items)
     }
 }

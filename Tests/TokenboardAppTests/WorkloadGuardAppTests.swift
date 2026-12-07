@@ -135,15 +135,11 @@ final class WorkloadGuardAppTests: XCTestCase {
         settings.notifications = false
         var commands: [SettingsMenuCommand] = []
         let builder = SettingsMenuBuilder { commands.append($0) }
-        let item = builder.workloadSubmenu(WorkloadMenuState(
-            settings: settings,
-            notificationsAvailable: false,
-            notificationsDenied: false
-        ))
+        let item = builder.workloadSubmenu(WorkloadMenuState(settings: settings))
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(item.title, "Workload")
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Break Reminders", "Evening Wind-Down", "Daily Limit", "Weekly Limit", "Working Days", "Notifications",
+            "Break Reminders", "Evening Wind-Down", "Daily Limit", "Weekly Limit", "Working Days",
         ])
         XCTAssertEqual(menu.item(withTitle: "Break Reminders")?.state, .on)
         XCTAssertEqual(menu.item(withTitle: "Evening Wind-Down")?.state, .off)
@@ -156,14 +152,6 @@ final class WorkloadGuardAppTests: XCTestCase {
         let days = try XCTUnwrap(menu.item(withTitle: "Working Days")?.submenu)
         XCTAssertEqual(days.items.count, 7)
         XCTAssertEqual(days.items.filter { $0.state == .on }.count, 5)
-        let notifications = try XCTUnwrap(menu.item(withTitle: "Notifications"))
-        XCTAssertEqual(notifications.state, .off)
-        XCTAssertFalse(notifications.isEnabled, "a bare binary cannot post notifications")
-        let onByDefault = try XCTUnwrap(SettingsMenuBuilder { _ in }.workloadSubmenu(WorkloadMenuState(
-            settings: .default, notificationsAvailable: false, notificationsDenied: false
-        )).submenu?.item(withTitle: "Notifications"))
-        XCTAssertEqual(onByDefault.state, .on)
-        XCTAssertTrue(onByDefault.isEnabled, "a reminder that is on can always be turned off")
 
         let fiftyFive = try XCTUnwrap(weekly.item(withTitle: "55h"))
         _ = (fiftyFive.target as? NSObject)?.perform(fiftyFive.action, with: fiftyFive)
@@ -248,8 +236,14 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertFalse(harness.controller.settings.notifications)
         XCTAssertTrue(harness.controller.notificationsDenied)
         let menu = try XCTUnwrap(SettingsMenuBuilder { _ in }
-            .workloadSubmenu(WorkloadMenuState.make(harness.controller)).submenu)
-        XCTAssertNotNil(menu.item(withTitle: "  Allow Tokenboard in System Settings → Notifications"))
+            .notificationsSubmenu(NotificationsMenuState(
+                workloadReminders: harness.controller.settings.notifications,
+                alerts: .default,
+                available: harness.controller.notificationsAvailable,
+                denied: harness.controller.notificationsDenied,
+                currency: .usd
+            )).submenu)
+        XCTAssertNotNil(menu.item(withTitle: "Allow Tokenboard in System Settings → Notifications"))
     }
 
     func testRemindersWaitWhileTheScreenIsLockedAndAFailedDeliveryIsRetried() async throws {

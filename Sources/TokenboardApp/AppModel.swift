@@ -81,6 +81,7 @@ final class AppModel: ObservableObject {
     let discordPresence: DiscordPresenceCoordinator
     let notifications: NotificationHub
     let workload: WorkloadGuardController
+    let alerts: AlertController
     /// `nil` in builds and tests without git line counting; the LINES cell then reads as off.
     let gitLines: (any AppGitLineReading)?
     var gitLinesReadTask: Task<Void, Never>?
@@ -185,6 +186,7 @@ final class AppModel: ObservableObject {
             calendar: calendar,
             notifications: notifications
         )
+        alerts = AlertController(preferences: preferences, notifications: notifications)
         self.gitLines = gitLines
         gitLineCountingEnabled = gitLines != nil && preferences.gitLineCountingEnabled
         discordPresenceEnabled = preferences.discordPresenceEnabled
@@ -199,6 +201,7 @@ final class AppModel: ObservableObject {
         settingsState = .initial
         state.projectDetail = preferences.projectTrackingEnabled ? .on(nil) : .off
         state.gitLines = gitLineCountingEnabled ? .loading : .off
+        alerts.onCopyPricingPrompt = { [weak self] in await self?.copyAgentPrompt() }
     }
 
     func hasActiveGrant(for provider: Provider) -> Bool {
@@ -207,6 +210,7 @@ final class AppModel: ObservableObject {
 
     func commitState(_ next: AppPublishedState) {
         state = next
+        observeAlerts(next)
     }
 
     func commitSettingsState(_ next: AppSettingsState) {

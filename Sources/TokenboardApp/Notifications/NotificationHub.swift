@@ -8,10 +8,12 @@ import UserNotifications
 /// so a response can be routed back to whatever sent it.
 enum NotificationKind: Hashable, Sendable {
     case workload(WorkloadNudgeKind)
+    case alert(AlertKind)
 
     var rawValue: String {
         switch self {
         case let .workload(kind): "workload.\(kind.rawValue)"
+        case let .alert(kind): "alert.\(kind.rawValue)"
         }
     }
 
@@ -21,6 +23,8 @@ enum NotificationKind: Hashable, Sendable {
         switch parts[0] {
         case "workload": guard let kind = WorkloadNudgeKind(rawValue: parts[1]) else { return nil }
             self = .workload(kind)
+        case "alert": guard let kind = AlertKind(rawValue: parts[1]) else { return nil }
+            self = .alert(kind)
         default: return nil
         }
     }
@@ -29,11 +33,12 @@ enum NotificationKind: Hashable, Sendable {
     var actionTitle: String? {
         switch self {
         case let .workload(kind): kind.notificationActionTitle
+        case let .alert(kind): kind.notificationActionTitle
         }
     }
 
     static var allCases: [NotificationKind] {
-        WorkloadNudgeKind.allCases.map(NotificationKind.workload)
+        WorkloadNudgeKind.allCases.map(NotificationKind.workload) + AlertKind.allCases.map(NotificationKind.alert)
     }
 }
 
@@ -185,6 +190,7 @@ final class NotificationHub: ObservableObject {
     /// Clicking a delivered notification opens the popover; set by the status item.
     var onOpen: (@MainActor () -> Void)?
     var onWorkloadAction: (@MainActor (WorkloadNudgeKind) async -> Void)?
+    var onAlertAction: (@MainActor (AlertKind) async -> Void)?
 
     private let makeNotifier: @MainActor () -> (any Notifying)?
     private var resolvedNotifier: (any Notifying)??
@@ -223,11 +229,6 @@ final class NotificationHub: ObservableObject {
         return granted
     }
 
-    /// The user turned every notification off: a refusal no longer needs pointing out.
-    func clearDenied() {
-        denied = false
-    }
-
     func deliver(_ content: NotificationContent) async -> Bool {
         guard let notifier else { return false }
         return await notifier.deliver(content)
@@ -236,6 +237,7 @@ final class NotificationHub: ObservableObject {
     func route(_ response: NotificationResponse) async {
         switch response {
         case let .action(.workload(kind)): await onWorkloadAction?(kind)
+        case let .action(.alert(kind)): await onAlertAction?(kind)
         case .open: onOpen?()
         }
     }

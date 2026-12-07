@@ -212,7 +212,7 @@ final class NativePresentationTests: XCTestCase {
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Log Folders", "Workload",
-            "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
+            "Notifications", "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
         let menuBar = try XCTUnwrap(menu.item(withTitle: "Menu Bar Shows")?.submenu)

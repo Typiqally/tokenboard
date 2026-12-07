@@ -25,7 +25,8 @@ extension AppPreferences {
         encode(state, forKey: WorkloadKey.state)
     }
 
-    private func decode<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
+    /// One versioned JSON preference; `nil` when missing or unreadable.
+    func decode<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
         guard let data = defaults.data(forKey: key) else { return nil }
         do {
             return try JSONDecoder().decode(type, from: data)
@@ -35,7 +36,7 @@ extension AppPreferences {
         }
     }
 
-    private func encode<Value: Encodable>(_ value: Value, forKey key: String) {
+    func encode<Value: Encodable>(_ value: Value, forKey key: String) {
         do {
             defaults.set(try JSONEncoder().encode(value), forKey: key)
         } catch {

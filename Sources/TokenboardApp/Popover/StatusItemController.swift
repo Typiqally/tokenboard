@@ -108,7 +108,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
         updateStatus(for: model.state)
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
-        Task { await model.workload.prepareNotifications() }
+        Task { await model.prepareNotifications() }
     }
 
     init(startupError: Error) {
@@ -235,6 +235,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             model.openDatabaseRecovery()
         case let .workload(command):
             Task { await model.workload.apply(command) }
+        case let .alerts(command):
+            Task { await model.alerts.apply(command) }
         case .about:
             popover.performClose(nil)
             NSApplication.shared.activate()

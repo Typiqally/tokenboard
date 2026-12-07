@@ -32,7 +32,8 @@ struct SettingsMenuState: Equatable {
     let offersDiscordRetry: Bool
     let needsDatabaseRecovery: Bool
     let isLocked: Bool
-    var workload = WorkloadMenuState(settings: .default, notificationsAvailable: false, notificationsDenied: false)
+    var workload = WorkloadMenuState(settings: .default)
+    var notifications = NotificationsMenuState.unavailable
     var gitLineCounting = false
     var gitLineCountingAvailable = false
     var densityColors = DensityColorScheme.default
@@ -84,6 +85,7 @@ struct SettingsMenuState: Equatable {
             needsDatabaseRecovery: needsRecovery,
             isLocked: locked,
             workload: WorkloadMenuState.make(model.workload),
+            notifications: NotificationsMenuState.make(model),
             gitLineCounting: model.gitLineCountingEnabled,
             gitLineCountingAvailable: model.gitLines != nil,
             densityColors: model.state.densityColorScheme
@@ -121,6 +123,7 @@ enum SettingsMenuCommand: Equatable {
     case retryDiscord
     case openDatabaseRecovery
     case workload(WorkloadMenuCommand)
+    case alerts(AlertMenuCommand)
     case about
     case quit
 }
@@ -195,6 +198,7 @@ final class SettingsMenuBuilder: NSObject {
         menu.addItem(.separator())
 
         menu.addItem(workloadSubmenu(state.workload))
+        menu.addItem(notificationsSubmenu(state.notifications))
 
         menu.addItem(item("Launch at Login", .toggleLaunchAtLogin, checked: state.launchAtLogin))
         menu.addItem(item(

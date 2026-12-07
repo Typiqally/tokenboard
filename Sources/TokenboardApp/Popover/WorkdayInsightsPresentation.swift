@@ -221,7 +221,7 @@ struct WorkdayInsightsPresentation: Equatable, Sendable {
         value < 10 ? "0\(value)" : "\(value)"
     }
 
-    private static func note(_ note: TokenboardCore.WorkInsightNote) -> WorkdayInsightNote {
+    static func note(_ note: TokenboardCore.WorkInsightNote) -> WorkdayInsightNote {
         switch note {
         case let .costlierChanges(tokens, lines):
             return WorkdayInsightNote(
