@@ -193,6 +193,19 @@ final class GitLineCounterTests: XCTestCase {
         XCTAssertEqual(day, GitLineDay(linesAdded: 9, linesRemoved: 0, commitCount: 3, repositoryCount: 1))
     }
 
+    func testChangedLinesSumAnIntervalAndAreUnknownBeforeTheReadWindow() {
+        let commit = { (hash: String, time: Int64, added: Int64, removed: Int64) in
+            GitCommit(hash: hash, authorTime: time, linesAdded: added, linesRemoved: removed, changeSignature: hash)
+        }
+        let since = Date(timeIntervalSince1970: 1_000_000)
+        let snapshot = GitLineSnapshot(readAt: Date(timeIntervalSince1970: 2_000_000), since: since, repositories: [
+            "/r": [commit("a", 1_100_000, 10, 4), commit("b", 1_500_000, 3, 0), commit("c", 1_900_000, 7, 7)]
+        ])
+        XCTAssertEqual(snapshot.changedLines(in: DateInterval(start: since, end: Date(timeIntervalSince1970: 1_500_000))), 14)
+        XCTAssertEqual(snapshot.changedLines(in: DateInterval(start: since, end: Date(timeIntervalSince1970: 2_000_000))), 31)
+        XCTAssertNil(snapshot.changedLines(in: DateInterval(start: Date(timeIntervalSince1970: 999_999), duration: 10)))
+    }
+
     func testDaysFollowTheAuthorDateInTheViewingZone() async throws {
         let repository = try TestGitRepository(in: scratch)
         // 23:30 UTC on 2 Dec is 00:30 on 3 Dec in Amsterdam.

@@ -54,6 +54,19 @@ public struct GitLineSnapshot: Equatable, Sendable {
     /// The local day that contains `date`, cut with `calendar`.
     public func day(containing date: Date, calendar: Calendar) -> GitLineDay {
         guard let interval = calendar.dateInterval(of: .day, for: date) else { return .empty }
+        return lines(in: interval)
+    }
+
+    /// Lines added plus removed in `interval`, or `nil` when it starts before the read window, whose commits are
+    /// unknown rather than zero.
+    public func changedLines(in interval: DateInterval) -> Int64? {
+        guard since <= interval.start else { return nil }
+        let day = lines(in: interval)
+        let (total, overflow) = day.linesAdded.addingReportingOverflow(day.linesRemoved)
+        return overflow ? .max : total
+    }
+
+    private func lines(in interval: DateInterval) -> GitLineDay {
         let start = Int64(interval.start.timeIntervalSince1970.rounded(.down))
         let end = Int64(interval.end.timeIntervalSince1970.rounded(.down))
         var added: Int64 = 0

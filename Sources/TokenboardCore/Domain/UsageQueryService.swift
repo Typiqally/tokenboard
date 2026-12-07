@@ -223,6 +223,65 @@ public struct UsageQueryService: Sendable {
         )
     }
 
+    /// The Insights tab's input: one bounded read of the last `WorkInsightPolicy.historyDayCount` local days of
+    /// activity slices, hourly tokens, and tool calls and typed prompts per quarter hour, across all providers and
+    /// all tokens. Run with the popover's snapshot refreshes, never per render.
+    public func insightHistory(now: Date, calendar: Calendar) async throws -> WorkInsightHistory {
+        let interval = try WorkInsightHistory.interval(endingAt: now, calendar: calendar)
+        let sliceCoverage = try await ledger.activitySliceCoverageStart()
+        let toolCallCoverage = try await ledger.agentActivityCoverageStart(.toolCalls)
+        let toolCalls = toolCallCoverage == nil
+            ? [] : try await ledger.agentActivityQuarterHours(.toolCalls, in: interval)
+        let promptCoverage = try await ledger.humanPromptCoverageStart()
+        let prompts = promptCoverage == nil
+            ? [] : try await ledger.agentActivityQuarterHours(.tasks, in: interval)
+        let tokenCoverage = try await ledger.hourlyUsageCoverageStart()
+        let hourly = tokenCoverage == nil ? [] : try await ledger.hourlyUsageRows(in: interval, calendar: calendar)
+        let activity = sliceCoverage == nil ? [] : try await ledger.activitySliceRows(in: interval, calendar: calendar)
+
+        let density = WorkDensityProfile(
+            coverageStart: toolCallCoverage,
+            quarterHours: toolCalls,
+            provider: nil,
+            now: now
+        )
+        var tokensByHour: [Date: Int64] = [:]
+        for row in hourly where UsageTokenScope.all.includes(row.metric) {
+            tokensByHour[row.hourStart] = try checkedAdd(tokensByHour[row.hourStart, default: 0], row.quantity)
+        }
+        let focusCoverage: Date? = if let sliceCoverage, let toolCallCoverage {
+            max(sliceCoverage, toolCallCoverage)
+        } else {
+            nil
+        }
+        return WorkInsightHistory(
+            interval: interval,
+            focusBlocks: try WorkPatternCalculator().focusBlocks(
+                activity: activity,
+                in: interval,
+                calendar: calendar,
+                density: density
+            ),
+            timeZoneIdentifier: calendar.timeZone.identifier,
+            focusCoverageStart: focusCoverage,
+            tokenCoverageStart: tokenCoverage,
+            promptCoverageStart: promptCoverage,
+            tokensByHour: tokensByHour,
+            toolCallsByQuarterHour: try Self.sumByBucket(toolCalls),
+            promptsByQuarterHour: try Self.sumByBucket(prompts)
+        )
+    }
+
+    private static func sumByBucket(_ rows: [AgentActivityQuarterHour]) throws -> [Int64: Int64] {
+        var sums: [Int64: Int64] = [:]
+        for row in rows {
+            let (sum, overflow) = sums[row.bucketStart, default: 0].addingReportingOverflow(row.quantity)
+            guard !overflow else { throw LedgerError.quantityOverflow }
+            sums[row.bucketStart] = sum
+        }
+        return sums
+    }
+
     private func historyIntervals(
         range: UsageHistoryRange,
         today: DateInterval,
