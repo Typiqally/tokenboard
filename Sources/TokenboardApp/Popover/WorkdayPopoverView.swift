@@ -202,7 +202,7 @@ struct WorkdayPopoverView: View {
                     .padding(.bottom, 14)
             }
             WorkloadDaySection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
-            WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend)
+            WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend, baselineTitle: day.densityBaselineTitle)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.bottom, 14)
             if let emptyMessage = day.emptyMessage {
@@ -465,6 +465,7 @@ struct WorkdayPopoverView: View {
 struct WorkdayTimelineView: View {
     let timeline: WorkdayTimeline
     var legend: [WorkdayDensityLegendItem] = []
+    var baselineTitle: String?
     @Environment(\.densityColorScheme) private var densityColors
 
     var body: some View {
@@ -526,28 +527,47 @@ struct WorkdayTimelineView: View {
             }
             .frame(height: 13)
             if !legend.isEmpty {
-                HStack(spacing: 12) {
-                    ForEach(legend) { item in
-                        HStack(spacing: 5) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(densityColors.color(item.tier))
-                                .frame(width: 10, height: 8)
-                            Text(item.title)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.top, 4)
-                .help("Each quarter hour is graded by its tool calls: dense 40+, steady 10–39, light under 10.")
+                densityScale
+                    .padding(.top, 4)
+                    .help(WorkdayPopoverPresentation.densityScaleHelp)
+            }
+            if let baselineTitle {
+                Text(baselineTitle)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(timeline.accessibilityTitle
-            + (legend.isEmpty ? "" : ". " + legend.map(\.title).joined(separator: ", ")))
+            + (legend.isEmpty ? "" : ". " + legend.map(\.title).joined(separator: ", "))
+            + (baselineTitle.map { ". \($0)" } ?? ""))
+    }
+
+    /// Trickle to peak in equal columns: the level's colour, its name, and the day's time at it.
+    private var densityScale: some View {
+        HStack(alignment: .top, spacing: 2) {
+            ForEach(legend) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(densityColors.color(item.tier))
+                        .frame(height: 6)
+                    Text(item.name)
+                        .foregroundStyle(.secondary)
+                    Text(item.durationTitle)
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+                .opacity(item.hasMinutes ? 1 : 0.4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.system(size: 11))
+        .lineLimit(1)
     }
 }
 

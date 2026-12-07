@@ -158,12 +158,18 @@ struct WorkdayTimelineBlock: Equatable, Sendable {
     var density: [WorkdayDensityRun] = []
 }
 
-/// One entry of the density legend under the timeline, e.g. `Dense 2h 40m`.
+/// One column of the density scale under the timeline: the level's name over its time that day.
 struct WorkdayDensityLegendItem: Equatable, Sendable, Identifiable {
     let tier: WorkDensityTier
-    let title: String
+    let name: String
+    /// `2h 40m`, or `—` when the day has no time at this level.
+    let durationTitle: String
+    /// `false` dims the column: the day never reached this level.
+    let hasMinutes: Bool
 
     var id: Int { tier.rawValue }
+    /// `Dense 2h 40m`, for accessibility.
+    var title: String { hasMinutes ? "\(name) \(durationTitle)" : "\(name) none" }
 }
 
 struct WorkdayTimelineMark: Equatable, Sendable {
@@ -213,7 +219,7 @@ struct WorkdayStripDay: Equatable, Sendable, Identifiable {
     /// Graded focus, which sets the bar's height.
     let focusMinutes: Int
     let heightFraction: Double
-    /// The bar's fill from the base up: dense, steady, light, then ungraded, each by its graded share.
+    /// The bar's fill from the base up: peak down to trickle, then ungraded, each by its graded share.
     let density: [WorkdayDensityRun]
     let isSelected: Bool
     let accessibilityTitle: String
@@ -227,8 +233,10 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let focusDetail: String?
     let focusAccessibilityTitle: String
     let focusNote: String?
-    /// Minutes per density tier under the timeline; empty when the day has no graded time.
+    /// Every density level, trickle to peak, with the day's minutes; empty when the day has no graded time.
     let densityLegend: [WorkdayDensityLegendItem]
+    /// What the levels were measured against, under the legend; `nil` when the legend is hidden.
+    let densityBaselineTitle: String?
     let tokenTitle: String
     let apiValueTitle: String
     let pricingWarning: String?
@@ -456,6 +464,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                     + (focusDetail == nil ? "" : ", of \(spokenDuration(activeMinutes)) active"),
             focusNote: focusNote,
             densityLegend: isGraded ? densityLegend(density) : [],
+            densityBaselineTitle: isGraded ? workDay?.densityBaseline.map(densityBaselineTitle) : nil,
             tokenTitle: "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)",
             apiValueTitle: apiValueTitle,
             pricingWarning: pricingWarning(breakdown: breakdown, presentation: state.presentation),
@@ -501,28 +510,55 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
 
     static func densityTitle(_ tier: WorkDensityTier) -> String {
         switch tier {
-        case .dense: "Dense"
-        case .steady: "Steady"
+        case .trickle: "Trickle"
         case .light: "Light"
+        case .steady: "Steady"
+        case .dense: "Dense"
+        case .peak: "Peak"
         }
     }
 
-    /// Dense first, as in the legend; tiers without minutes are left out.
+    /// Every level in ascending order, as on the scale; levels without minutes stay, dimmed, so the scale keeps
+    /// its shape from day to day.
     private static func densityLegend(_ density: WorkDensityMinutes) -> [WorkdayDensityLegendItem] {
-        [(WorkDensityTier.dense, density.dense), (.steady, density.steady), (.light, density.light)]
-            .filter { $0.1 > 0 }
-            .map { WorkdayDensityLegendItem(tier: $0.0, title: "\(densityTitle($0.0)) \(ValueFormatter.duration(minutes: $0.1))") }
+        WorkDensityTier.allCases.map { tier in
+            WorkdayDensityLegendItem(
+                tier: tier,
+                name: densityTitle(tier),
+                durationTitle: density[tier] > 0 ? ValueFormatter.duration(minutes: density[tier]) : "—",
+                hasMinutes: density[tier] > 0
+            )
+        }
     }
 
-    /// A week bar's fill, dense at the base: each tier's share of the graded focus.
+    static func densityBaselineTitle(_ baseline: WorkDensityBaseline) -> String {
+        guard baseline.isPersonal else {
+            let needed = WorkDensityPolicy.standard.minimumBaselineDayCount
+            return "Fixed levels until \(needed) days of history (\(baseline.activeDayCount) so far)"
+        }
+        let calls = baseline.toolCalls == 1 ? "1 tool call" : "\(ValueFormatter.exactTokens(baseline.toolCalls)) tool calls"
+        return "Compared with your median: \(calls) per 15 min"
+    }
+
+    /// `Each quarter hour is graded by its tool calls against your median: trickle under 10%, …`, from the policy.
+    static let densityScaleHelp: String = {
+        let percents = WorkDensityPolicy.standard.thresholdPercents
+        let tiers = WorkDensityTier.allCases
+        let ranges = tiers.enumerated().map { index, tier in
+            let name = densityTitle(tier).lowercased()
+            if index == 0 { return "\(name) under \(percents[0])%" }
+            if index == tiers.count - 1 { return "\(name) \(percents[index - 1])%+" }
+            return "\(name) \(percents[index - 1])–\(percents[index])%"
+        }
+        return "Each quarter hour is graded by its tool calls against your median: " + ranges.joined(separator: ", ") + "."
+    }()
+
+    /// A week bar's fill, densest at the base: each tier's share of the graded focus.
     static func weekBarDensity(_ density: WorkDensityMinutes) -> [WorkdayDensityRun] {
         let policy = WorkDensityPolicy.standard
-        let parts: [(WorkDensityTier?, Int)] = [
-            (.dense, density.dense * policy.densePercent),
-            (.steady, density.steady * policy.steadyPercent),
-            (.light, density.light * policy.lightPercent),
-            (nil, density.ungraded * policy.percent(for: nil)),
-        ].filter { $0.1 > 0 }
+        let parts: [(WorkDensityTier?, Int)] = (WorkDensityTier.allCases.reversed().map { tier in
+            (Optional(tier), density[tier] * policy.percent(for: tier))
+        } + [(nil, density.ungraded * policy.percent(for: nil))]).filter { $0.1 > 0 }
         let total = Double(parts.reduce(0) { $0 + $1.1 })
         guard total > 0 else { return [] }
         var start = 0.0
@@ -546,13 +582,13 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         }
     }
 
-    /// `4h 35m light, 30m steady` for a block's tooltip; empty when the block is ungraded.
+    /// `30m steady, 4h 35m trickle` for a block's tooltip, densest first; empty when the block is ungraded.
     private static func densitySummary(_ block: WorkPatternFocusBlock) -> String {
         guard !block.densitySegments.isEmpty else { return "" }
         let density = block.density
-        return [(WorkDensityTier.dense, density.dense), (.steady, density.steady), (.light, density.light)]
-            .filter { $0.1 > 0 }
-            .map { "\(ValueFormatter.duration(minutes: $0.1)) \(densityTitle($0.0).lowercased())" }
+        return WorkDensityTier.allCases.reversed()
+            .filter { density[$0] > 0 }
+            .map { "\(ValueFormatter.duration(minutes: density[$0])) \(densityTitle($0).lowercased())" }
             .joined(separator: ", ")
     }
 
@@ -789,7 +825,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let names = calendar.standaloneWeekdaySymbols
         return zip(offsets, zip(minutes, workDays)).map { offset, entry in
             let (focus, workDay) = entry
-            let light = workDay?.density.light ?? 0
+            let light = (workDay?.density).map { $0[.trickle] + $0[.light] } ?? 0
             let start = dayStart(offset: offset, now: now, calendar: calendar)
             let weekday = calendar.component(.weekday, from: start) - 1
             let name = offset == 0 ? "Today" : names[weekday]
@@ -801,7 +837,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 density: weekBarDensity(workDay?.density ?? .zero),
                 isSelected: offset == selectedOffset,
                 accessibilityTitle: "\(name), \(spokenDuration(focus)) estimated focus"
-                    + (light > 0 ? ", including \(spokenDuration(light)) of light background work" : "")
+                    + (light > 0 ? ", including \(spokenDuration(light)) of trickle or light background work" : "")
             )
         }
     }

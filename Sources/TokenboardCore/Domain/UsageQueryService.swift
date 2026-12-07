@@ -124,7 +124,8 @@ public struct UsageQueryService: Sendable {
             intervalsByRange: intervalsByRange,
             end: today.end,
             provider: provider,
-            now: now
+            now: now,
+            calendar: calendar
         )
 
         var snapshots: [UsageHistoryRange: UsageHistorySnapshot] = [:]
@@ -179,32 +180,55 @@ public struct UsageQueryService: Sendable {
         return snapshots
     }
 
-    /// Tool calls per quarter hour for the current intervals, the ones focus is estimated for. One indexed range
-    /// read bounded by the longest requested range; ungraded when there is no focus to grade or tool calls were
-    /// never counted.
+    /// Tool calls per quarter hour for the current intervals, the ones focus is estimated for, and the baseline
+    /// days before them. One indexed range read bounded by the longest requested range; ungraded when there is no
+    /// focus to grade or tool calls were never counted.
     private func densityProfile(
         activityCoverageStart: Date?,
         intervalsByRange: [UsageHistoryRange: HistoryIntervals],
         end: Date,
         provider: Provider?,
-        now: Date
+        now: Date,
+        calendar: Calendar
     ) async throws -> WorkDensityProfile {
         guard activityCoverageStart != nil,
-              let densityCoverageStart = try await ledger.agentActivityCoverageStart(.toolCalls),
               let start = intervalsByRange.values.map(\.current.start).min(),
               start < end else {
             return .ungraded
         }
+        return try await densityProfile(
+            in: DateInterval(start: start, end: end),
+            provider: provider,
+            now: now,
+            calendar: calendar
+        ).profile
+    }
+
+    /// The one way a density profile is read, so a day grades the same in every view: the tool calls of
+    /// `interval` and of the baseline days before it. Also returns the rows read, for callers that need them.
+    private func densityProfile(
+        in interval: DateInterval,
+        provider: Provider?,
+        now: Date,
+        calendar: Calendar
+    ) async throws -> (profile: WorkDensityProfile, quarterHours: [AgentActivityQuarterHour]) {
+        guard let coverageStart = try await ledger.agentActivityCoverageStart(.toolCalls) else {
+            return (.ungraded, [])
+        }
+        let lookback = try WorkDensityProfile.lookbackStart(for: interval.start, calendar: calendar)
+        let readStart = max(lookback, coverageStart)
         let quarterHours = try await ledger.agentActivityQuarterHours(
             .toolCalls,
-            in: DateInterval(start: max(start, densityCoverageStart), end: max(end, densityCoverageStart))
+            in: DateInterval(start: readStart, end: max(interval.end, readStart))
         )
-        return WorkDensityProfile(
-            coverageStart: densityCoverageStart,
+        let profile = WorkDensityProfile(
+            coverageStart: coverageStart,
             quarterHours: quarterHours,
             provider: provider,
-            now: now
+            now: now,
+            calendar: calendar
         )
+        return (profile, quarterHours)
     }
 
     /// The workload guard's input: one bounded read of the last 35 local days of activity slices, with their
@@ -230,8 +254,14 @@ public struct UsageQueryService: Sendable {
         let interval = try WorkInsightHistory.interval(endingAt: now, calendar: calendar)
         let sliceCoverage = try await ledger.activitySliceCoverageStart()
         let toolCallCoverage = try await ledger.agentActivityCoverageStart(.toolCalls)
-        let toolCalls = toolCallCoverage == nil
-            ? [] : try await ledger.agentActivityQuarterHours(.toolCalls, in: interval)
+        let (density, toolCallsWithLookback) = try await densityProfile(
+            in: interval,
+            provider: nil,
+            now: now,
+            calendar: calendar
+        )
+        let intervalStart = Int64(interval.start.timeIntervalSince1970.rounded(.down))
+        let toolCalls = toolCallsWithLookback.filter { $0.bucketStart >= intervalStart }
         let promptCoverage = try await ledger.humanPromptCoverageStart()
         let prompts = promptCoverage == nil
             ? [] : try await ledger.agentActivityQuarterHours(.tasks, in: interval)
@@ -239,12 +269,6 @@ public struct UsageQueryService: Sendable {
         let hourly = tokenCoverage == nil ? [] : try await ledger.hourlyUsageRows(in: interval, calendar: calendar)
         let activity = sliceCoverage == nil ? [] : try await ledger.activitySliceRows(in: interval, calendar: calendar)
 
-        let density = WorkDensityProfile(
-            coverageStart: toolCallCoverage,
-            quarterHours: toolCalls,
-            provider: nil,
-            now: now
-        )
         var tokensByHour: [Date: Int64] = [:]
         for row in hourly where UsageTokenScope.all.includes(row.metric) {
             tokensByHour[row.hourStart] = try checkedAdd(tokensByHour[row.hourStart, default: 0], row.quantity)

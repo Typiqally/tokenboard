@@ -53,6 +53,8 @@ public struct WorkPatternDay: Equatable, Sendable {
     public let longestFocusSessionMinutes: Int
     /// The day's focus minutes by work density; they add up to `focusMinuteCount`.
     public let density: WorkDensityMinutes
+    /// The typical pace the day's density was graded against; `nil` when density is not graded.
+    public let densityBaseline: WorkDensityBaseline?
 
     /// Focus weighted by work density: light background work counts for less than dense work.
     public var gradedFocusMinuteCount: Int { density.gradedMinutes() }
@@ -239,7 +241,7 @@ public struct WorkPatternFocusBlock: Equatable, Sendable {
     /// The block's minutes by density tier; all ungraded when the block carries no segments.
     public var density: WorkDensityMinutes {
         guard !densitySegments.isEmpty else {
-            return WorkDensityMinutes(light: 0, steady: 0, dense: 0, ungraded: minuteCount)
+            return WorkDensityMinutes(ungraded: minuteCount)
         }
         var minutes = WorkDensityMinutes.zero
         for segment in densitySegments { minutes.add(minutes: segment.minuteCount, tier: segment.tier) }
@@ -346,6 +348,7 @@ public struct WorkPatternCalculator: Sendable {
             buckets: buckets,
             sessions: focus.sessions,
             densityByDay: focus.densityByDay,
+            density: density,
             start: effectiveStart,
             end: effectiveEnd,
             calendar: calendar
@@ -534,6 +537,7 @@ public struct WorkPatternCalculator: Sendable {
         buckets: [ActivityBucket],
         sessions: [FocusSession],
         densityByDay: [String: WorkDensityMinutes],
+        density: WorkDensityProfile,
         start: Date,
         end: Date,
         calendar: Calendar
@@ -567,7 +571,8 @@ public struct WorkPatternCalculator: Sendable {
                 firstActivityHour: focusValues.first?.hour,
                 lastActivityHour: focusValues.last?.hour,
                 longestFocusSessionMinutes: daySessions.map(\.minuteCount).max() ?? 0,
-                density: densityByDay[localDay.value] ?? .zero
+                density: densityByDay[localDay.value] ?? .zero,
+                densityBaseline: density.baseline(forDayStartingAt: date)
             ))
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else {
                 throw UsageHistoryError.calendarArithmeticFailure

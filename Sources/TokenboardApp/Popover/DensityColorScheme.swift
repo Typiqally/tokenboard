@@ -5,9 +5,10 @@ import TokenboardCore
 /// The colours the popover draws work density in, chosen in ⚙︎ → Density Colors.
 ///
 /// Every scheme keeps lightness monotone with density (rising on dark backgrounds, falling on light ones), so the
-/// tiers read in order without hue, and each appearance is validated for step separation (OKLCH ΔL ≥ 0.06) and a
-/// light end of at least 2:1 against the popover. Aurora and Ember span hues on purpose; Ocean and Graphite are
-/// one-hue ramps.
+/// five tiers read in order without hue. Each appearance's ramp is spread from the scheme's hues over evenly spaced
+/// OKLCH lightness steps (dark 0.475 → 0.885, light 0.69 → 0.32) and validated for step separation (ΔL ≥ 0.085)
+/// and a light end of at least 2:1 against the popover (dark `#2B2B2D`, light `#E8E8E8` or lighter). Aurora and
+/// Ember span hues on purpose; Ocean and Graphite are one-hue ramps.
 enum DensityColorScheme: String, CaseIterable, Sendable {
     case aurora
     case ember
@@ -25,22 +26,22 @@ enum DensityColorScheme: String, CaseIterable, Sendable {
         }
     }
 
-    /// sRGB hex per tier, light → steady → dense.
+    /// sRGB hex per tier, trickle → light → steady → dense → peak.
     private var darkRamp: [UInt32] {
         switch self {
-        case .aurora: [0x4A5AA8, 0x1F9E96, 0xA6E05A]
-        case .ember: [0x7A3F9C, 0xD0507F, 0xF5B04E]
-        case .ocean: [0x36589A, 0x4A8FE0, 0xA6D1FF]
-        case .graphite: [0x5E5E63, 0x98989E, 0xECECF0]
+        case .aurora: [0x4A5891, 0x1F7FAD, 0x2DA69E, 0x5ACD8A, 0xB2F062]
+        case .ember: [0x71478B, 0xA84F9B, 0xE05F8D, 0xFF9067, 0xFED096]
+        case .ocean: [0x415B8D, 0x4876BB, 0x4F94E6, 0x80B7F5, 0xBEDDFE]
+        case .graphite: [0x5C5C5F, 0x75757A, 0x919197, 0xB2B2B7, 0xD9D9DD]
         }
     }
 
     private var lightRamp: [UInt32] {
         switch self {
-        case .aurora: [0x9AA5DF, 0x2AA79F, 0x3B7410]
-        case .ember: [0xBF7FCC, 0xC0406F, 0x8A4500]
-        case .ocean: [0x85A9DE, 0x3F75C4, 0x173F7A]
-        case .graphite: [0xA6A6AB, 0x6E6E73, 0x2C2C2E]
+        case .aurora: [0x9199C1, 0x4D89AE, 0x027871, 0x005C39, 0x1A3D01]
+        case .ember: [0xB589BE, 0xB3609C, 0xAF2F61, 0x892415, 0x502601]
+        case .ocean: [0x849DC2, 0x5C83BC, 0x3166B4, 0x1D4B8E, 0x073069]
+        case .graphite: [0x9B9B9E, 0x818186, 0x67676C, 0x4D4D50, 0x333335]
         }
     }
 
@@ -80,7 +81,7 @@ enum DensityColorScheme: String, CaseIterable, Sendable {
         return Gradient(stops: stops)
     }
 
-    /// A small light → dense swatch for the menu item, drawn in the menu's appearance.
+    /// A small trickle → peak swatch for the menu item, drawn in the menu's appearance.
     var swatch: NSImage {
         let tiers = WorkDensityTier.allCases
         let size = NSSize(width: 30, height: 10)

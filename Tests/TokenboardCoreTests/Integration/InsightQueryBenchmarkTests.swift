@@ -71,9 +71,36 @@ final class InsightQueryBenchmarkTests: XCTestCase {
             }
         }
         print("insight benchmark: \(loaded.focusBlocks.count) blocks, \(loaded.toolCallsByQuarterHour.count) quarter hours, query \(query), report \(reports / 7)")
+        // The popover's widest read: every range at once, density graded against 28 days of lookback before the
+        // 90 days.
+        var snapshots: [UsageHistoryRange: UsageHistorySnapshot] = [:]
+        let historyQuery = try await clock.measure {
+            snapshots = try await service.history(ranges: UsageHistoryRange.allCases, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(snapshots[.ninetyDays]?.workPatterns?.days.last?.densityBaseline?.isPersonal, true)
+        // The profile on its own: 90 days plus the 28-day lookback of both agents' quarter hours, with every
+        // local day's baseline.
+        let lookback = try WorkDensityProfile.lookbackStart(
+            for: now.addingTimeInterval(-90 * 86_400),
+            calendar: calendar
+        )
+        let quarterHours = try await ledger.agentActivityQuarterHours(.toolCalls, in: DateInterval(start: lookback, end: now))
+        var profile: WorkDensityProfile?
+        let profileBuild = clock.measure {
+            profile = WorkDensityProfile(
+                coverageStart: lookback,
+                quarterHours: quarterHours,
+                provider: nil,
+                now: now,
+                calendar: calendar
+            )
+        }
+        XCTAssertNotNil(profile?.tier(at: now.addingTimeInterval(-86_400)))
+        print("history benchmark: 90-day read \(historyQuery) (machine-dependent), density profile of \(quarterHours.count) quarter hours \(profileBuild)")
         XCTAssertNotNil(report?.insights[.tokensPerFocusHour]?.current)
         XCTAssertLessThan(query, .milliseconds(400))
         XCTAssertLessThan(reports / 7, .milliseconds(30))
+        XCTAssertLessThan(profileBuild, .milliseconds(100))
         try await ledger.shutdown()
     }
 }

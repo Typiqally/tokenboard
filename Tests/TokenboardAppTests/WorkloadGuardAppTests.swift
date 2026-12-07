@@ -349,16 +349,18 @@ final class WorkloadGuardAppTests: XCTestCase {
         }
     }
 
-    /// Renders the popover with graded work density for comparison with mockup C of the `work-density` session.
-    /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
+    /// Renders the popover with graded work density, fixed levels and against a personal median, for comparison
+    /// with mockup A of the `density-levels` session. Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing
+    /// directory.
     func testRenderWorkDensityForDesignReview() async throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
         }
         let harness = try GuardHarness(scenario: .steady)
         await harness.load()
+        for personal in [false, true] {
         harness.model.commitState(try WorkdayPopoverPresentationTests.readyState(
-            density: WorkdayPopoverPresentationTests.densityProfile()
+            density: WorkdayPopoverPresentationTests.densityProfile(personalHistory: personal)
         ))
         for scheme in DensityColorScheme.allCases {
         harness.model.select(densityColorScheme: scheme)
@@ -382,7 +384,9 @@ final class WorkloadGuardAppTests: XCTestCase {
             view.cacheDisplay(in: view.bounds, to: representation)
             let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
             let suffix = appearance == .darkAqua ? "dark" : "light"
-            try data.write(to: URL(fileURLWithPath: directory).appending(path: "density-\(scheme.rawValue)-\(suffix).png"))
+            let levels = personal ? "personal" : "fixed"
+            try data.write(to: URL(fileURLWithPath: directory).appending(path: "density-\(levels)-\(scheme.rawValue)-\(suffix).png"))
+        }
         }
         }
     }

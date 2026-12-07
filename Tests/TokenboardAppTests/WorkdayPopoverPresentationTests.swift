@@ -194,26 +194,48 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         let presentation = WorkdayPopoverPresentation.make(state: state, dayOffset: 0, now: now, calendar: Self.calendar)
         let day = try XCTUnwrap(readyDay(presentation))
 
-        // Light 25m (×0.25), dense 75m, steady 60m (×0.6): 117.25m of 160m active.
+        // Trickle 25m (×0.10), peak 75m, steady 60m (×0.65): 116.5m of 160m active, rounded half up.
         XCTAssertEqual(day.focusTitle, "1h 57m")
         XCTAssertEqual(day.focusDetail, "of 2h 40m active")
         XCTAssertEqual(day.focusAccessibilityTitle, "1 hour 57 minutes estimated focus, of 2 hours 40 minutes active")
-        XCTAssertEqual(day.densityLegend.map(\.title), ["Dense 1h 15m", "Steady 1h", "Light 25m"])
+        XCTAssertEqual(
+            day.densityLegend.map(\.title),
+            ["Trickle 25m", "Light none", "Steady 1h", "Dense none", "Peak 1h 15m"]
+        )
+        XCTAssertEqual(day.densityLegend.map(\.durationTitle), ["25m", "—", "1h", "—", "1h 15m"])
+        XCTAssertEqual(day.densityLegend.map(\.hasMinutes), [true, false, true, false, true])
+        XCTAssertEqual(day.densityBaselineTitle, "Fixed levels until 7 days of history (0 so far)")
         let block = try XCTUnwrap(day.timeline.blocks.last)
-        XCTAssertEqual(block.density.map(\.tier), [.light, .dense, .steady])
+        XCTAssertEqual(block.density.map(\.tier), [.trickle, .peak, .steady])
         XCTAssertEqual(block.density.first?.startFraction, 0)
         XCTAssertEqual(block.density.last?.endFraction, 1)
         XCTAssertEqual(try XCTUnwrap(block.density.first?.endFraction), 5.0 / 140, accuracy: 1e-9)
-        XCTAssertTrue(block.title.hasSuffix("(1h 15m dense, 1h steady, 5m light)"), block.title)
+        XCTAssertTrue(block.title.hasSuffix("(1h 15m peak, 1h steady, 5m trickle)"), block.title)
 
-        XCTAssertEqual(presentation.week.map(\.focusMinutes), [0, 0, 0, 0, 75, 5, 117])
+        XCTAssertEqual(presentation.week.map(\.focusMinutes), [0, 0, 0, 0, 75, 2, 117])
         XCTAssertEqual(presentation.week[4].density.map(\.tier), [nil], "Sunday predates tool-call counting")
-        XCTAssertEqual(presentation.week.last?.density.map(\.tier), [.dense, .steady, .light])
+        XCTAssertEqual(presentation.week.last?.density.map(\.tier), [.peak, .steady, .trickle])
         XCTAssertEqual(
             presentation.week.last?.accessibilityTitle,
-            "Today, 1 hour 57 minutes estimated focus, including 25 minutes of light background work"
+            "Today, 1 hour 57 minutes estimated focus, including 25 minutes of trickle or light background work"
         )
         XCTAssertEqual(StatusItemPresentation.todayFocusMinutes(state: state, now: now), 117)
+    }
+
+    func testBaselineTitleNamesThePersonalMedianOrHowLongTheFixedLevelsLast() {
+        XCTAssertEqual(
+            WorkdayPopoverPresentation.densityBaselineTitle(WorkDensityBaseline(toolCalls: 38, activeDayCount: 20, isPersonal: true)),
+            "Compared with your median: 38 tool calls per 15 min"
+        )
+        XCTAssertEqual(
+            WorkdayPopoverPresentation.densityBaselineTitle(WorkDensityBaseline(toolCalls: 30, activeDayCount: 3, isPersonal: false)),
+            "Fixed levels until 7 days of history (3 so far)"
+        )
+        XCTAssertEqual(
+            WorkdayPopoverPresentation.densityScaleHelp,
+            "Each quarter hour is graded by its tool calls against your median: trickle under 10%, light 10–40%, "
+                + "steady 40–80%, dense 80–150%, peak 150%+."
+        )
     }
 
     func testUngradedDaysKeepTheirFocusAndShowNoDensity() throws {
@@ -223,6 +245,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         let day = try XCTUnwrap(readyDay(presentation))
         XCTAssertNil(day.focusDetail)
         XCTAssertEqual(day.densityLegend, [])
+        XCTAssertNil(day.densityBaselineTitle)
         XCTAssertEqual(day.timeline.blocks.flatMap(\.density), [])
         XCTAssertEqual(presentation.week.last?.density.map(\.tier), [nil])
     }
@@ -540,23 +563,34 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         return day
     }
 
-    /// Tool calls from Monday 30 Nov (UTC) on: Sunday stays ungraded. Monday's late block and today's midnight
-    /// tail have none (light); today 08:40 local is light, 08:45–10:00 dense (50 a quarter hour), 10:00–11:00
-    /// steady (15).
-    static func densityProfile() -> WorkDensityProfile {
-        let quarters = stride(from: 0, to: 9, by: 1).map { index -> AgentActivityQuarterHour in
+    /// Tool calls from Monday 30 Nov (UTC) on, under a week of history so the default baseline (30) stands in:
+    /// Sunday stays ungraded. Monday's late block and today's midnight tail have none (trickle); today 08:40 local
+    /// is trickle, 08:45–10:00 peak (50 a quarter hour), 10:00–11:00 steady (15).
+    ///
+    /// With `personalHistory`, counting starts on 1 Nov and 14–28 Nov hold a quarter hour of 40 calls a day, so
+    /// today is graded against a personal median of 40: 50 is dense, 70 (08:45–09:15) peak, 15 light.
+    static func densityProfile(personalHistory: Bool = false) -> WorkDensityProfile {
+        let today = stride(from: 0, to: 9, by: 1).map { index -> AgentActivityQuarterHour in
             let start = date("2026-12-01T07:45:00Z").addingTimeInterval(TimeInterval(index * 900))
             return AgentActivityQuarterHour(
                 bucketStart: UsageBucket.start(of: start),
                 provider: .claudeCode,
-                quantity: index < 5 ? 50 : 15
+                quantity: index < 5 ? (personalHistory && (1...2).contains(index) ? 70 : 50) : 15
             )
         }
+        let history = personalHistory ? (13...27).map { day in
+            AgentActivityQuarterHour(
+                bucketStart: UsageBucket.start(of: date("2026-11-01T10:00:00Z").addingTimeInterval(TimeInterval(day) * 86_400)),
+                provider: .claudeCode,
+                quantity: 40
+            )
+        } : []
         return WorkDensityProfile(
-            coverageStart: date("2026-11-30T00:00:00Z"),
-            quarterHours: quarters,
+            coverageStart: date(personalHistory ? "2026-11-01T00:00:00Z" : "2026-11-30T00:00:00Z"),
+            quarterHours: history + today,
             provider: nil,
-            now: now
+            now: now,
+            calendar: calendar
         )
     }
 

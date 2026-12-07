@@ -26,7 +26,7 @@ public enum WorkInsightPolicy {
     public static let unusualChange = 0.3
     /// Rates need at least this much graded focus in a window, so one stray hour cannot swing them.
     public static let minimumFocusMinutesForRates = 60
-    /// A dense run this long counts as one deep stretch.
+    /// A run of dense or peak work this long counts as one deep stretch.
     public static let deepStretchMinutes = 90
     /// Peak hours are the busiest run of this many consecutive local hours.
     public static let peakHourSpan = 4
@@ -297,8 +297,8 @@ public struct WorkInsightCalculator: Sendable {
         var byHour = [Double](repeating: 0, count: 24)
         for block in blocks where window.start <= block.start && block.start < window.end {
             hundredths += block.density.weightedHundredths(policy: policy)
+            deep += Self.deepStretchCount(block.densitySegments)
             for segment in block.densitySegments {
-                if segment.tier == .dense, segment.minuteCount >= WorkInsightPolicy.deepStretchMinutes { deep += 1 }
                 let weight = Double(policy.percent(for: segment.tier)) / 100
                 var stepStart = segment.start
                 while stepStart < segment.end {
@@ -309,6 +309,36 @@ public struct WorkInsightCalculator: Sendable {
         }
         let graded = Double(hundredths) / 100
         return Focus(gradedMinutes: graded, deepStretches: deep, peak: Self.peak(byHour))
+    }
+
+    /// Runs of dense or peak work of at least `deepStretchMinutes`; a dip to peak and back stays one stretch.
+    static func deepStretchCount(_ segments: [WorkDensitySegment]) -> Int {
+        var count = 0
+        var runStart: Date?
+        var runEnd: Date?
+        func close() {
+            if let runStart, let runEnd,
+               runEnd.timeIntervalSince(runStart) >= TimeInterval(WorkInsightPolicy.deepStretchMinutes * 60) {
+                count += 1
+            }
+        }
+        for segment in segments {
+            guard let tier = segment.tier, tier >= .dense else {
+                close()
+                runStart = nil
+                runEnd = nil
+                continue
+            }
+            if let end = runEnd, end == segment.start {
+                runEnd = segment.end
+            } else {
+                close()
+                runStart = segment.start
+                runEnd = segment.end
+            }
+        }
+        close()
+        return count
     }
 
     private static func peak(_ byHour: [Double]) -> WorkInsightPeak? {

@@ -43,17 +43,17 @@ final class ProjectDaySplitTests: XCTestCase {
 
         let split = ProjectDaySplit.make(blocks: [block], usage: usage, day: day)
 
-        // alpha: three dense steps (15m) and four light ones (4 × 1.25m); beta: one light step (1.25m).
-        XCTAssertEqual(split.projects.map(\.focusMinutes), [20, 1])
+        // alpha: three dense steps (15m) and four light ones (4 × 1.75m); beta: one light step (1.75m).
+        XCTAssertEqual(split.projects.map(\.focusMinutes), [22, 2])
         XCTAssertEqual(split.projects.reduce(0) { $0 + $1.focusMinutes }, block.density.gradedMinutes())
     }
 
     func testRoundingHandsLeftoverMinutesToTheLargestRemainderSoRowsMatchTheGradedDay() {
-        // Two light steps, one per project: 1.25m each, 2.5m together, which the day rounds up to 3m.
+        // Two steady steps, one per project: 3.25m each, 6.5m together, which the day rounds up to 7m.
         let block = focusBlock(
             "2026-08-05T10:10:00Z", "2026-08-05T10:20:00Z",
             slices: ["10:10", "10:15"],
-            density: [("10:10", "10:20", .light)]
+            density: [("10:10", "10:20", .steady)]
         )
         let usage = snapshot([
             bucket("2026-08-05T10:00:00Z", alpha, 10),
@@ -63,8 +63,8 @@ final class ProjectDaySplitTests: XCTestCase {
         let split = ProjectDaySplit.make(blocks: [block], usage: usage, day: day)
 
         XCTAssertEqual(split.projects.map(\.label), ["alpha", "beta"])
-        XCTAssertEqual(split.projects.map(\.focusMinutes), [2, 1], "the tie goes to the smaller id")
-        XCTAssertEqual(block.density.gradedMinutes(), 3)
+        XCTAssertEqual(split.projects.map(\.focusMinutes), [4, 3], "the tie goes to the smaller id")
+        XCTAssertEqual(block.density.gradedMinutes(), 7)
     }
 
     func testStepsWithoutProjectTokensStayUnattributedSoTheSplitAddsUpToTheDay() {

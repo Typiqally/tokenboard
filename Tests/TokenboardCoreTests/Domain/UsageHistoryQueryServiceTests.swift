@@ -53,10 +53,54 @@ final class UsageHistoryQueryServiceTests: XCTestCase {
         let codex = try await service.history(ranges: [.today], now: now, calendar: amsterdamCalendar(), provider: .codex)
 
         XCTAssertEqual(all[.today]?.workPatterns?.totalFocusMinutes, 5)
-        XCTAssertEqual(all[.today]?.workPatterns?.density, WorkDensityMinutes(light: 0, steady: 0, dense: 5, ungraded: 0))
+        // Under seven days of history the default baseline (30 per quarter hour) stands in: 44 calls is dense, 4 light.
+        XCTAssertEqual(all[.today]?.workPatterns?.density, WorkDensityMinutes([.dense: 5], ungraded: 0))
         XCTAssertEqual(all[.today]?.workPatterns?.totalGradedFocusMinutes, 5)
-        XCTAssertEqual(codex[.today]?.workPatterns?.density, WorkDensityMinutes(light: 5, steady: 0, dense: 0, ungraded: 0))
-        XCTAssertEqual(codex[.today]?.workPatterns?.totalGradedFocusMinutes, 1)
+        XCTAssertEqual(codex[.today]?.workPatterns?.density, WorkDensityMinutes([.light: 5], ungraded: 0))
+        XCTAssertEqual(codex[.today]?.workPatterns?.totalGradedFocusMinutes, 2)
+    }
+
+    func testADayGradesTheSameInEveryRangeAndInInsightsAgainstItsOwnLookback() async throws {
+        // Twelve days of history at 40 calls a quarter hour make a personal baseline of 40 for 2 Dec; the 90-day,
+        // 7-day, today and insight reads all start at different places but must all read 2 Dec's lookback.
+        let calendar = amsterdamCalendar()
+        let history = (0..<12).map { day in
+            AgentActivityQuarterHour(
+                bucketStart: UsageBucket.start(of: date("2026-11-20T10:00:00Z").addingTimeInterval(TimeInterval(day) * 86_400)),
+                provider: .claudeCode,
+                quantity: 40
+            )
+        }
+        let target = [("09:00", 70), ("09:15", 35), ("09:30", 10)].map { time, calls in
+            AgentActivityQuarterHour(bucketStart: UsageBucket.start(of: date("2026-12-02T\(time):00Z")), provider: .claudeCode, quantity: Int64(calls))
+        }
+        let ledger = HistoryQueryTestLedger(
+            rows: [],
+            activityRows: ["09:00", "09:15", "09:30", "09:40"].map { activityRow(at: "2026-12-02T\($0):00Z", provider: .claudeCode) },
+            toolCalls: history + target + [
+                // Inside the insight read's lookback but before its 41 days, and outside 2 Dec's 28.
+                AgentActivityQuarterHour(bucketStart: UsageBucket.start(of: date("2026-10-10T10:00:00Z")), provider: .claudeCode, quantity: 999),
+            ]
+        )
+        let service = UsageQueryService(ledger: ledger)
+        let expected = WorkDensityMinutes([.peak: 15, .dense: 15, .light: 15], ungraded: 0)
+
+        let dayNow = date("2026-12-02T20:00:00Z")
+        let today = try await service.history(ranges: [.today], now: dayNow, calendar: calendar)
+        let wide = try await service.history(ranges: [.sevenDays, .ninetyDays], now: date("2026-12-06T12:00:00Z"), calendar: calendar)
+        let insights = try await service.insightHistory(now: date("2026-12-06T12:00:00Z"), calendar: calendar)
+
+        for snapshot in [today[.today], wide[.sevenDays], wide[.ninetyDays]] {
+            let day = try XCTUnwrap(snapshot?.workPatterns?.days.first { $0.localDay.value == "2026-12-02" })
+            XCTAssertEqual(day.density, expected)
+            XCTAssertEqual(day.densityBaseline, WorkDensityBaseline(toolCalls: 40, activeDayCount: 12, isPersonal: true))
+        }
+        XCTAssertEqual(insights.focusBlocks.map(\.density), [expected])
+        XCTAssertNil(
+            insights.toolCallsByQuarterHour[UsageBucket.start(of: date("2026-10-10T10:00:00Z"))],
+            "the lookback rows are read for grading but the stats keep to their 41 days"
+        )
+        XCTAssertEqual(insights.toolCallsByQuarterHour.count, 15)
     }
 
     func testInsightHistoryReadsGradedFocusAllTokensAndQuarterHourCountsAcrossProviders() async throws {
@@ -99,7 +143,7 @@ final class UsageHistoryQueryServiceTests: XCTestCase {
         XCTAssertEqual(history.toolCallsByQuarterHour[bucket], 45)
         XCTAssertEqual(history.promptsByQuarterHour, [bucket: 3])
         XCTAssertEqual(history.focusBlocks.count, 1, "the October slice is outside the 41 days")
-        XCTAssertEqual(history.focusBlocks.first?.density, WorkDensityMinutes(light: 0, steady: 0, dense: 10, ungraded: 0))
+        XCTAssertEqual(history.focusBlocks.first?.density, WorkDensityMinutes([.peak: 10], ungraded: 0), "45 calls is 150% of the default baseline")
     }
 
     func testTodayHistoryBuildsHourlyProgressionAndKeepsPreUpgradeUsageAsBaseline() async throws {

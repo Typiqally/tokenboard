@@ -67,13 +67,15 @@ final class WorkInsightsTests: XCTestCase {
         XCTAssertNil(report.peak, "under an hour of graded focus has no peak")
     }
 
-    func testDeepStretchesCountDenseRunsOfAtLeastNinetyMinutes() throws {
+    func testDeepStretchesCountDenseOrPeakRunsOfAtLeastNinetyMinutes() throws {
         let start = date("2026-12-02T09:00:00Z")
         let blocks = [
             block(start, [(90, .dense)]),
             block(start.addingTimeInterval(3 * 3_600), [(85, .dense)]),
             block(start.addingTimeInterval(6 * 3_600), [(60, .dense), (15, .steady), (60, .dense)]),
             block(start.addingTimeInterval(10 * 3_600), [(30, .light), (120, .dense)]),
+            // A run that peaks on the way stays one stretch: 40 + 30 + 30 minutes.
+            block(start.addingTimeInterval(14 * 3_600), [(40, .dense), (30, .peak), (30, .dense), (20, .trickle)]),
         ]
         let history = WorkInsightHistory(
             interval: try WorkInsightHistory.interval(endingAt: today, calendar: utc),
@@ -87,7 +89,7 @@ final class WorkInsightsTests: XCTestCase {
             promptsByQuarterHour: [:]
         )
         let report = try XCTUnwrap(report(history))
-        XCTAssertEqual(report.insights[.deepStretches]?.current, 2)
+        XCTAssertEqual(report.insights[.deepStretches]?.current, 3)
         XCTAssertNil(report.insights[.tokensPerFocusHour]?.current, "tokens were never covered")
         XCTAssertNil(report.insights[.linesPerMillionTokens]?.current)
     }
@@ -98,7 +100,7 @@ final class WorkInsightsTests: XCTestCase {
             // 22:00–24:00 dense, then 00:00–02:00 dense the next day (blocks are cut at midnight).
             block(night, [(120, .dense)]),
             block(night.addingTimeInterval(2 * 3_600), [(120, .dense)]),
-            // A longer light stretch at noon counts for a quarter.
+            // A longer light stretch at noon counts for 35%.
             block(date("2026-12-04T11:00:00Z"), [(300, .light)]),
         ]
         let history = WorkInsightHistory(
@@ -118,7 +120,7 @@ final class WorkInsightsTests: XCTestCase {
         XCTAssertTrue(peak.contains(hour: 0))
         XCTAssertFalse(peak.contains(hour: 2))
         XCTAssertEqual(peak.minutesByHour[23], 60)
-        XCTAssertEqual(peak.minutesByHour[12], 15)
+        XCTAssertEqual(peak.minutesByHour[12], 21, accuracy: 1e-9)
     }
 
     func testTheNoteIsTheLargestUnusualChangeWithoutThePair() {
