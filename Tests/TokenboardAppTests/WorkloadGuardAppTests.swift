@@ -202,7 +202,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         await harness.controller.prepareNotifications()
         XCTAssertEqual(harness.notifier.authorizationRequests, 1)
         XCTAssertFalse(harness.controller.notificationsDenied)
-        XCTAssertEqual(harness.notifier.delivered.map(\.kind), [.breakDue])
+        XCTAssertEqual(harness.notifier.delivered.map(\.kind), [.workload(.breakDue)])
         XCTAssertNotNil(harness.notifier.responseHandler)
 
         await harness.controller.prepareNotifications()
@@ -230,13 +230,13 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertEqual(harness.controller.presentation(selectedDay: harness.clock.now, now: harness.clock.now)?
             .banner?.kind, .breakDue)
 
-        await harness.controller.handle(.action(.breakDue))
+        await harness.controller.notifications.route(.action(.workload(.breakDue)))
         XCTAssertNil(harness.controller.presentation(selectedDay: harness.clock.now, now: harness.clock.now)?
             .banner, "snoozed for 30 minutes, as the banner's button does")
 
         var opened = 0
-        harness.controller.onOpenRequested = { opened += 1 }
-        await harness.controller.handle(.open)
+        harness.controller.notifications.onOpen = { opened += 1 }
+        await harness.controller.notifications.route(.open)
         XCTAssertEqual(opened, 1)
     }
 
@@ -669,13 +669,13 @@ final class GuardClock: @unchecked Sendable {
 }
 
 @MainActor
-final class FakeWorkloadNotifier: WorkloadNotifying {
+final class FakeNotifier: Notifying {
     var grants = true
     var accepts = true
-    var currentPermission: WorkloadNotificationPermission = .allowed
+    var currentPermission: NotificationPermission = .allowed
     var authorizationRequests = 0
-    var delivered: [WorkloadNotificationContent] = []
-    var responseHandler: (@MainActor (WorkloadNotificationResponse) -> Void)?
+    var delivered: [NotificationContent] = []
+    var responseHandler: (@MainActor (NotificationResponse) -> Void)?
 
     func requestAuthorization() async -> Bool {
         authorizationRequests += 1
@@ -683,13 +683,13 @@ final class FakeWorkloadNotifier: WorkloadNotifying {
         return grants
     }
 
-    func permission() async -> WorkloadNotificationPermission { currentPermission }
+    func permission() async -> NotificationPermission { currentPermission }
 
-    func setResponseHandler(_ handler: @escaping @MainActor (WorkloadNotificationResponse) -> Void) {
+    func setResponseHandler(_ handler: @escaping @MainActor (NotificationResponse) -> Void) {
         responseHandler = handler
     }
 
-    func deliver(_ content: WorkloadNotificationContent) async -> Bool {
+    func deliver(_ content: NotificationContent) async -> Bool {
         delivered.append(content)
         return accepts
     }
@@ -716,7 +716,7 @@ final class FakeScreenLock: ScreenLockMonitoring {
 final class GuardHarness {
     let scenario: GuardScenario
     let clock: GuardClock
-    let notifier = FakeWorkloadNotifier()
+    let notifier = FakeNotifier()
     let lock = FakeScreenLock()
     let defaults: UserDefaults
     let suite: String
@@ -741,7 +741,7 @@ final class GuardHarness {
             preferences: preferences,
             now: { clock.now },
             calendar: GuardScenario.calendar,
-            makeNotifier: { notifier },
+            notifications: NotificationHub(makeNotifier: { notifier }),
             screenLock: lock
         )
         model = AppModel(

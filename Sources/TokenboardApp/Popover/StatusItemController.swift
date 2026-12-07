@@ -107,7 +107,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             self?.updateStatus(for: state)
         }
         updateStatus(for: model.state)
-        model.workload.onOpenRequested = { [weak self] in self?.showPopover() }
+        model.notifications.onOpen = { [weak self] in self?.showPopover() }
         Task { await model.workload.prepareNotifications() }
     }
 
@@ -298,7 +298,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         alert.runModal()
     }
 
-    /// Opens the popover, as clicking a workload reminder does; a popover already shown stays as it is.
+    /// Opens the popover, as clicking a delivered notification does; a popover already shown stays as it is.
     func showPopover() {
         guard let button = statusItem.button, !popover.isShown else { return }
         activateApplication()

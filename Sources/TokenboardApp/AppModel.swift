@@ -79,6 +79,7 @@ final class AppModel: ObservableObject {
     let visibleHistoryRefreshInterval: Duration
     let hiddenHistoryRefreshInterval: Duration
     let discordPresence: DiscordPresenceCoordinator
+    let notifications: NotificationHub
     let workload: WorkloadGuardController
     /// `nil` in builds and tests without git line counting; the LINES cell then reads as off.
     let gitLines: (any AppGitLineReading)?
@@ -138,6 +139,7 @@ final class AppModel: ObservableObject {
         bundledCatalogData: Data,
         applicationPaths: ApplicationPaths,
         discordPresence: DiscordPresenceCoordinator? = nil,
+        notifications: NotificationHub? = nil,
         gitLines: (any AppGitLineReading)? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = ViewingCalendar.current(),
@@ -175,7 +177,14 @@ final class AppModel: ObservableObject {
             configuration: nil,
             client: DiscordIPCClient()
         )
-        workload = WorkloadGuardController(preferences: preferences, now: now, calendar: calendar)
+        let notifications = notifications ?? NotificationHub()
+        self.notifications = notifications
+        workload = WorkloadGuardController(
+            preferences: preferences,
+            now: now,
+            calendar: calendar,
+            notifications: notifications
+        )
         self.gitLines = gitLines
         gitLineCountingEnabled = gitLines != nil && preferences.gitLineCountingEnabled
         discordPresenceEnabled = preferences.discordPresenceEnabled

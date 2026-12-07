@@ -24,10 +24,6 @@ final class WorkloadGuardController: ObservableObject {
     @Published private(set) var settings: WorkloadSettings
     @Published private(set) var state: WorkloadNudgeState
     @Published private(set) var history: WorkloadHistory?
-    /// The user turned notifications on but macOS did not allow them.
-    @Published private(set) var notificationsDenied = false
-    /// Clicking a delivered reminder opens the popover; set by the status item.
-    var onOpenRequested: (@MainActor () -> Void)?
     /// When the timer will next evaluate; `nil` while idle.
     private(set) var scheduledEvaluation: Date?
 
@@ -35,8 +31,7 @@ final class WorkloadGuardController: ObservableObject {
     private let preferences: AppPreferences
     private let now: @Sendable () -> Date
     private var calendar: Calendar
-    private let makeNotifier: @MainActor () -> (any WorkloadNotifying)?
-    private var resolvedNotifier: (any WorkloadNotifying)??
+    let notifications: NotificationHub
     private let screenLock: any ScreenLockMonitoring
     private var timer: Task<Void, Never>?
     private var revision = 0
@@ -47,43 +42,30 @@ final class WorkloadGuardController: ObservableObject {
         preferences: AppPreferences,
         now: @escaping @Sendable () -> Date,
         calendar: Calendar,
-        makeNotifier: @escaping @MainActor () -> (any WorkloadNotifying)? = { SystemWorkloadNotifier() },
+        notifications: NotificationHub,
         screenLock: (any ScreenLockMonitoring)? = nil
     ) {
         self.preferences = preferences
         self.now = now
         self.calendar = calendar
-        self.makeNotifier = makeNotifier
+        self.notifications = notifications
         self.screenLock = screenLock ?? DistributedScreenLockMonitor()
         settings = preferences.workloadSettings
         state = preferences.workloadState(now: now())
         if settings.notifications { startScreenLockMonitor() }
+        notifications.onWorkloadAction = { [weak self] kind in await self?.performAction(for: kind) }
     }
 
-    /// Reminders are on by default. The first launch with them on asks macOS for permission once; a refusal shows
-    /// in the Workload menu and nothing is delivered until the user allows it in System Settings.
+    /// Reminders are on by default. The first launch with them on asks macOS for permission once (through the hub);
+    /// a refusal shows in the ⚙︎ menu and nothing is delivered until the user allows it in System Settings.
     func prepareNotifications() async {
-        guard let notifier else { return }
-        notifier.setResponseHandler { [weak self] response in
-            Task { @MainActor [weak self] in await self?.handle(response) }
-        }
-        guard settings.notifications else { return }
-        switch await notifier.permission() {
-        case .allowed: notificationsDenied = false
-        case .denied: notificationsDenied = true
-        case .notDetermined: notificationsDenied = !(await notifier.requestAuthorization())
-        }
+        await notifications.prepare(requestingPermission: settings.notifications)
         await evaluate()
     }
 
-    func handle(_ response: WorkloadNotificationResponse) async {
-        switch response {
-        case let .action(kind): await performAction(for: kind)
-        case .open: onOpenRequested?()
-        }
-    }
-
-    var notificationsAvailable: Bool { notifier != nil }
+    /// The user turned notifications on but macOS did not allow them.
+    var notificationsDenied: Bool { notifications.denied }
+    var notificationsAvailable: Bool { notifications.isAvailable }
 
     // MARK: Reading
 
@@ -160,12 +142,7 @@ final class WorkloadGuardController: ObservableObject {
                 next.notifications = false
                 screenLock.stop()
             } else {
-                guard let notifier else { return }
-                guard await notifier.requestAuthorization() else {
-                    notificationsDenied = true
-                    return
-                }
-                notificationsDenied = false
+                guard notifications.isAvailable, await notifications.requestAuthorization() else { return }
                 next = settings
                 next.notifications = true
                 startScreenLockMonitor()
@@ -193,7 +170,7 @@ final class WorkloadGuardController: ObservableObject {
     /// Eligibility is per kind: a week reminder already sent (or a dismissed week nudge) never holds back the
     /// day's break or late reminder, even though the popover shows only the top nudge.
     private func notifyIfDue(_ assessment: WorkloadAssessment, at date: Date) async {
-        guard settings.notifications, !isEvaluating, !screenLock.isLocked, let notifier else { return }
+        guard settings.notifications, !isEvaluating, !screenLock.isLocked, notifications.isAvailable else { return }
         let blockStart = assessment.today.block?.start
         let due = assessment.active.filter {
             !state.hasNotified($0.kind, blockStart: blockStart, now: date, calendar: calendar)
@@ -203,9 +180,9 @@ final class WorkloadGuardController: ObservableObject {
         defer { isEvaluating = false }
         for nudge in due {
             let banner = WorkloadPresentation.banner(nudge, settings: settings)
-            let delivered = await notifier.deliver(WorkloadNotificationContent(
+            let delivered = await notifications.deliver(NotificationContent(
                 identifier: "workload.\(nudge.kind.rawValue)",
-                kind: nudge.kind,
+                kind: .workload(nudge.kind),
                 title: banner.title,
                 body: banner.message
             ))
@@ -232,13 +209,6 @@ final class WorkloadGuardController: ObservableObject {
     private func invalidate() {
         revision &+= 1
         cache = nil
-    }
-
-    private var notifier: (any WorkloadNotifying)? {
-        if let resolvedNotifier { return resolvedNotifier }
-        let notifier = makeNotifier()
-        resolvedNotifier = .some(notifier)
-        return notifier
     }
 
     private func startScreenLockMonitor() {
