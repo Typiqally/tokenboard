@@ -57,6 +57,11 @@ final class AlertPolicyTests: XCTestCase {
         ])
         let fine = health.replacing(claude: .notGranted, codex: .indexing(fileCount: 3), database: .healthy)
         XCTAssertEqual(AlertPolicy.trackingProblems(fine), [:], "revoking access or indexing is not a problem")
+        for perFile in [TokenboardHealthIssue.unknownFormats, .truncatedLog, .replacedLog, .oversizedRecord,
+                        .unsafeSource, .missingStableIdentity] {
+            let paused = fine.replacing(codex: .warning(issue: perFile, message: ""))
+            XCTAssertEqual(AlertPolicy.trackingProblems(paused), [:], "\(perFile): the other logs keep importing")
+        }
     }
 
     func testTrackingFiresOnceOnTheChangeAndNotAgainOnRelaunch() throws {
@@ -101,7 +106,7 @@ final class AlertPolicyTests: XCTestCase {
     func testOneHealthyBatchInALongOutageDoesNotReportItAgain() {
         var memory = AlertMemory()
         let start = date(7, 8)
-        let problem: [AlertTrackingSource: TokenboardHealthIssue] = [.provider(.codex): .truncatedLog]
+        let problem: [AlertTrackingSource: TokenboardHealthIssue] = [.provider(.codex): .missingRoot]
         XCTAssertEqual(AlertPolicy.tracking(problem, now: start, memory: &memory).count, 1)
         let hoursLater = start.addingTimeInterval(AlertPolicy.trackingCooldown * 2)
         XCTAssertEqual(AlertPolicy.tracking(problem, now: hoursLater, memory: &memory), [])

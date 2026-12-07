@@ -2,7 +2,7 @@ import Foundation
 
 /// The things besides workload reminders Tokenboard notifies about.
 public enum AlertKind: String, CaseIterable, Codable, Sendable {
-    /// A log folder or the database stopped being read, so the numbers silently stop moving.
+    /// A log folder or the database stopped being read as a whole, so the numbers silently stop moving.
     case trackingStopped
     /// A model in use has no price, so API-equivalent estimates leave it out.
     case unpricedModel
@@ -176,8 +176,9 @@ public enum AlertPolicy {
 
     // MARK: Tracking
 
-    /// Health problems that mean usage stopped being recorded. A failed summary query or an invalid pricing update
-    /// does not: tracking goes on and the popover says so.
+    /// Health problems that mean a whole source stopped being recorded. A paused or skipped log file does not: the
+    /// provider's other logs keep importing and the popover's status names it. Nor does a failed summary query or an
+    /// invalid pricing update.
     public static func trackingProblems(_ health: TokenboardHealth) -> [AlertTrackingSource: TokenboardHealthIssue] {
         var problems: [AlertTrackingSource: TokenboardHealthIssue] = [:]
         for provider in Provider.allCases {
@@ -193,9 +194,10 @@ public enum AlertPolicy {
 
     static func stopsTracking(_ issue: TokenboardHealthIssue) -> Bool {
         switch issue {
+        case .staleBookmark, .missingRoot, .importFailure, .migrationFailure, .integrityFailure: true
+        // Per file: the rest of the source keeps importing.
+        case .unknownFormats, .truncatedLog, .replacedLog, .oversizedRecord, .unsafeSource, .missingStableIdentity: false
         case .applicationFailure, .invalidPricingCatalog: false
-        case .unknownFormats, .staleBookmark, .missingRoot, .truncatedLog, .replacedLog, .oversizedRecord,
-             .unsafeSource, .missingStableIdentity, .importFailure, .migrationFailure, .integrityFailure: true
         }
     }
 
