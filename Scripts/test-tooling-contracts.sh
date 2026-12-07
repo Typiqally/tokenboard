@@ -129,6 +129,7 @@ print -r -- '{"type":"user","sessionId":"sentinel-session","message":{"content":
 print -r -- '{"type":"assistant","sessionId":"sentinel-session","requestId":"sentinel-request","message":{"id":"sentinel-message","model":"sentinel-model","content":[{"type":"text","text":"SENTINEL_RESPONSE"}],"usage":{"input_tokens":1,"output_tokens":1}}}' >> "$probe_claude_log"
 print -r -- '{"type":"assistant","sessionId":"sentinel-session","requestId":"sentinel-request","message":{"id":"sentinel-message","model":"sentinel-model","content":[{"type":"tool_use","id":"sentinel-tool","name":"Edit","input":{"file_path":"/SENTINEL_PATH"}}],"usage":{"input_tokens":1,"output_tokens":1}}}' >> "$probe_claude_log"
 print -r -- '{"type":"user","sessionId":"sentinel-session","message":{"content":[{"type":"tool_result","tool_use_id":"sentinel-tool","content":"SENTINEL_OUTPUT"}]},"toolUseResult":{"filePath":"/SENTINEL_PATH","structuredPatch":[{"lines":["+SENTINEL_ADDED","-SENTINEL_REMOVED"]}]}}' >> "$probe_claude_log"
+print -r -- '{"type":"user","sessionId":"sentinel-session","origin":{"kind":"task-notification"},"message":{"content":"SENTINEL_NOTIFICATION"}}' >> "$probe_claude_log"
 print -r -- '{"type":"user","isSidechain":true,"agentId":"sentinel-agent","sessionId":"sentinel-session","message":{"content":"SENTINEL_SUBAGENT_PROMPT"}}' > "$probe_subagent_log"
 print -r -- '{"type":"session_meta","payload":{"id":"sentinel-codex-session","source":"cli","cli_version":"0.99.0","cwd":"/SENTINEL_CWD"}}' > "$probe_codex_log"
 print -r -- '{"type":"turn_context","payload":{"model":"sentinel-codex-model"}}' >> "$probe_codex_log"
@@ -146,6 +147,8 @@ for expected_line in \
   '1  claude.tool_use.on_duplicate_usage_line' \
   '1  claude.lines.added' \
   '1  claude.lines.removed' \
+  '1  claude.user.origin=task-notification.main' \
+  '1  claude.task.prompt' \
   '1  claude.subagent_files_sharing_a_top_level_session_id' \
   '1  codex.task.counted'; do
   /usr/bin/grep -q -- "$expected_line" "$test_root/probe-report" \

@@ -718,6 +718,51 @@ final class SQLiteLedgerTests: XCTestCase {
         } catch LedgerError.corruptData {}
     }
 
+    func testHumanPromptCoverageStartsAtTheFirstTaskInALedgerThatNeverCountedInjectedMessages() async throws {
+        let (ledger, _) = try makeLedger()
+        try await ledger.migrate()
+        let empty = try await ledger.humanPromptCoverageStart()
+        XCTAssertNil(empty)
+        try await ledger.commit(
+            [],
+            agentActivity: [agentActivity(timestamp: timestamp("2026-08-05T09:50:00Z"), delta: .init(tasks: 1))],
+            skipped: [],
+            checkpoint: checkpoint()
+        )
+        let coverage = try await ledger.humanPromptCoverageStart()
+        XCTAssertEqual(coverage, timestamp("2026-08-05T09:45:00Z"))
+    }
+
+    func testHumanPromptCoverageStartsAtTheUpgradeWhenTasksWereCountedBeforeIt() async throws {
+        let root = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appending(path: "ledger.sqlite")
+        let backups = root.appending(path: "Backups")
+        let connection = try SQLiteConnection(url: database)
+        try DatabaseMigrator(
+            connection: connection,
+            backupDirectory: backups,
+            migrations: Array(Migrations.all.prefix(14))
+        ).migrate()
+        try connection.execute("""
+        INSERT INTO agent_activity_buckets VALUES(1785923100, 'claude_code', 'claude-test', 'tasks', 3);
+        """)
+        try connection.close()
+
+        let before = Date()
+        let ledger = try SQLiteLedger(databaseURL: database, backupDirectory: backups)
+        try await ledger.migrate()
+        let coverage = try await ledger.humanPromptCoverageStart()
+        let tasks = try await ledger.agentActivityCoverageStart(.tasks)
+        try await ledger.shutdown()
+
+        XCTAssertEqual(tasks, Date(timeIntervalSince1970: 1_785_923_100))
+        let mark = try XCTUnwrap(coverage)
+        XCTAssertGreaterThanOrEqual(mark.timeIntervalSince1970, before.timeIntervalSince1970.rounded(.down))
+        XCTAssertLessThanOrEqual(mark.timeIntervalSince1970, Date().timeIntervalSince1970)
+    }
+
     func testContextPeakKeepsTheLargestRequestAcrossCommitsWhileOtherCountersSum() async throws {
         let (ledger, _) = try makeLedger()
         try await ledger.migrate()

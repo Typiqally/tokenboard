@@ -93,12 +93,26 @@ final class ClaudeCodeAdapterActivityTests: XCTestCase {
             user(#"[{"type":"tool_result","tool_use_id":"t","content":"ok"}]"#),
             user(#""Investigate""#, extra: #""isSidechain":true,"agentId":"a-1","#),
             user(#"[]"#),
+            user(#""<task-notification>done</task-notification>""#, extra: #""origin":{"kind":"task-notification"},"#),
+            user(#""Message from another session""#, extra: #""origin":{"kind":"peer"},"#),
             Data(#"{"type":"user","timestamp":"2026-08-05T09:59:00Z","sessionId":"s","message":{"role":"user"}}"#.utf8)
         ]
         for line in notPrompts {
             var adapter = ClaudeCodeAdapter()
             XCTAssertEqual(adapter.consume(line: line), .ignored)
             XCTAssertEqual(activity(adapter.consume(line: assistant(message: "m-1"))).tasks, 0)
+        }
+    }
+
+    func testPromptsTaggedHumanOrUntaggedStartTasks() {
+        for line in [
+            user(#""Fix the bug""#, extra: #""origin":{"kind":"human"},"#),
+            user(#""Fix the bug""#),
+            user(#""Fix the bug""#, extra: #""origin":"unexpected","#)
+        ] {
+            var adapter = ClaudeCodeAdapter()
+            XCTAssertEqual(adapter.consume(line: line), .ignored)
+            XCTAssertEqual(activity(adapter.consume(line: assistant(message: "m-1"))).tasks, 1)
         }
     }
 

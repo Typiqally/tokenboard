@@ -5,7 +5,9 @@ import Foundation
 ///
 /// Activity rules, matched to the record shapes `Scripts/probe-log-structure.sh` reports:
 /// - A task is a human prompt on the main chain: a user line whose content is a string or content blocks without
-///   a `tool_result`, excluding meta lines and compact summaries. It is counted on the first following main-chain
+///   a `tool_result`, excluding meta lines, compact summaries and lines Claude Code tags with a non-human
+///   `origin` (background-task notifications and messages from other sessions). Lines without an `origin`, as
+///   older versions wrote them, still count. It is counted on the first following main-chain
 ///   assistant line from a real model (not `<synthetic>`) with a positive token total, attributed to that model.
 ///   Prompts that get no such response collapse into the next task. Subagent (sidechain) prompts are not tasks.
 /// - Tool calls are the `tool_use` and `server_tool_use` blocks of every assistant line, main chain and
@@ -179,10 +181,12 @@ private struct ClaudeRecord: Decodable {
     let isSidechain: Bool
     let isMeta: Bool
     let isCompactSummary: Bool
+    /// `origin.kind`: `human` for a prompt someone typed; other kinds are injected by Claude Code itself.
+    let originKind: String?
     let toolUseResult: ClaudeToolUseResult?
 
     enum CodingKeys: String, CodingKey {
-        case type, timestamp, message, isSidechain, isMeta, isCompactSummary, toolUseResult
+        case type, timestamp, message, isSidechain, isMeta, isCompactSummary, toolUseResult, origin
         case sessionID = "sessionId"
         case sessionIDSnake = "session_id"
         case requestID = "requestId"
@@ -200,13 +204,15 @@ private struct ClaudeRecord: Decodable {
         isSidechain = values.lenient(Bool.self, forKey: .isSidechain) ?? false
         isMeta = values.lenient(Bool.self, forKey: .isMeta) ?? false
         isCompactSummary = values.lenient(Bool.self, forKey: .isCompactSummary) ?? false
+        originKind = values.lenient(ClaudeOrigin.self, forKey: .origin)?.kind
         toolUseResult = values.lenient(ClaudeToolUseResult.self, forKey: .toolUseResult)
     }
 
     /// A prompt a person typed or pasted on the main chain, as opposed to tool results, meta lines (command
-    /// caveats, hook output), compact summaries and subagent prompts.
+    /// caveats, hook output), compact summaries, subagent prompts and messages Claude Code injected.
     var isHumanPrompt: Bool {
-        guard !isSidechain, !isMeta, !isCompactSummary, let content = message?.content else { return false }
+        guard !isSidechain, !isMeta, !isCompactSummary, originKind.map({ $0 == "human" }) ?? true,
+              let content = message?.content else { return false }
         switch content {
         case .text:
             return true
@@ -220,6 +226,10 @@ private struct ClaudeRecord: Decodable {
         guard let toolUseResult, message?.content?.reportsToolError != true else { return nil }
         return toolUseResult.changedLines
     }
+}
+
+private struct ClaudeOrigin: Decodable {
+    let kind: String?
 }
 
 private struct ClaudeMessage: Decodable {

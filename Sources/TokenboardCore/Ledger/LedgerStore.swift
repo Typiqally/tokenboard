@@ -189,6 +189,8 @@ public protocol LedgerStore: Sendable {
     ) async throws -> [AgentActivityQuarterHour]
     /// The start of the first quarter hour in which `counter` was counted above zero, or `nil` when it never was.
     func agentActivityCoverageStart(_ counter: AgentActivityCounter) async throws -> Date?
+    /// From when the `tasks` counter counts only prompts a person typed; `nil` when no task was ever counted.
+    func humanPromptCoverageStart() async throws -> Date?
     func checkpoint(for fingerprint: String) async throws -> SourceCheckpoint?
     /// Re-keys the checkpoint stored under `legacyFingerprint`, and everything stored by that source, to
     /// `fingerprint`, only while it still equals `expected` and `fingerprint` has none. Returns whether it moved.
@@ -257,6 +259,10 @@ public extension LedgerStore {
     }
 
     func agentActivityCoverageStart(_ counter: AgentActivityCounter) async throws -> Date? { nil }
+
+    func humanPromptCoverageStart() async throws -> Date? {
+        try await agentActivityCoverageStart(.tasks)
+    }
 
     /// Stores without legacy source keys have nothing to adopt.
     func adoptCheckpoint(

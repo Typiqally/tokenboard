@@ -4,7 +4,9 @@ import Foundation
 ///
 /// These definitions are the single source of truth for the activity metrics:
 /// - `tasks`: human prompts that received at least one billed model response, attributed to the model of that
-///   first response. Prompts that got no response of their own collapse into the next task.
+///   first response. Prompts that got no response of their own collapse into the next task. Messages the agent
+///   injects into a session (background-task notifications, messages from other sessions) are not prompts; ledgers
+///   that counted them before schema v15 mark when the corrected count began (`humanPromptCoverageStart`).
 /// - `toolCalls`: tool invocations the model requested, including subagents.
 /// - `linesAdded` / `linesRemoved`: lines changed by successful agent edit tools. Edits made through shell
 ///   commands are not visible in the logs and are not counted.

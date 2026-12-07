@@ -136,8 +136,13 @@ reduce (inputs | (try fromjson catch null)) as $record (
               | if . == "" then "empty_array" else . end)
            else "none" end) as $kind
         | bump("claude.user." + $kind + "." + $chain)
+        | (if ($record.origin | type) == "object" and ($record.origin.kind | type) == "string"
+           then $record.origin.kind else null end) as $originKind
+        | bump("claude.user.origin=" + (if $originKind == null then "absent"
+            else ($originKind | allow(["human", "task-notification", "peer"])) end) + "." + $chain)
         | (($side | not) and ($kind != "compact_summary") and ($kind != "meta") and ($kind != "none")
-            and ($kind != "empty_array") and (($kind | contains("tool_result")) | not)) as $prompt
+            and ($kind != "empty_array") and (($kind | contains("tool_result")) | not)
+            and ($originKind == null or $originKind == "human")) as $prompt
         | if $prompt then
             bump("claude.task.prompt")
             | (if .pending then bump("claude.task.collapsed_into_next") else . end)

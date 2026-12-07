@@ -154,6 +154,31 @@ extension SQLiteLedger {
         return Self.date(sqlite3_column_int64(statement, 0))
     }
 
+    /// From when task counts count only human prompts: the first counted task, or the v15 mark when the ledger
+    /// counted tasks before injected messages were excluded, whichever is later.
+    public func humanPromptCoverageStart() async throws -> Date? {
+        let connection = try requiredConnection()
+        let statement = try prepare(
+            """
+            SELECT MAX(
+              (SELECT bucket_start FROM agent_activity_buckets
+               WHERE counter = 'tasks' AND quantity > 0 ORDER BY bucket_start LIMIT 1),
+              COALESCE(
+                (SELECT CAST(CAST(value AS TEXT) AS INTEGER) FROM app_metadata
+                 WHERE key = 'human_prompts_counted_from'),
+                0
+              )
+            );
+            """,
+            using: connection
+        )
+        defer { sqlite3_finalize(statement) }
+        let result = sqlite3_step(statement)
+        guard result == SQLITE_ROW else { throw failure(result, using: connection) }
+        guard sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
+        return Self.date(sqlite3_column_int64(statement, 0))
+    }
+
     /// Whether an adapter has ever counted a task, tool call or changed line. Request and context counters are
     /// derived from usage and do not count: until an adapter reports activity, those values are unknown, not zero.
     public func hasCountedAgentActivity() throws -> Bool {

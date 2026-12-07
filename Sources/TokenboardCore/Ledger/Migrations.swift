@@ -403,5 +403,19 @@ public enum Migrations {
         """
     )
 
-    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14]
+    /// Tasks counted before this version also counted messages Claude Code injects into a session (background-task
+    /// notifications, messages from other sessions) as human prompts. Counts from before the fix stay as they
+    /// were, so a ledger that already counted tasks records when the corrected count began; comparisons of prompt
+    /// rates start there. A new ledger counts all of its history with the corrected rule and needs no mark.
+    public static let v15 = Migration(
+        version: 15,
+        name: "mark when human prompts were first counted without injected messages",
+        sql: """
+        INSERT INTO app_metadata(key, value)
+          SELECT 'human_prompts_counted_from', CAST(CAST(strftime('%s', 'now') AS TEXT) AS BLOB)
+          WHERE EXISTS(SELECT 1 FROM agent_activity_buckets WHERE counter = 'tasks' AND quantity > 0);
+        """
+    )
+
+    public static let all = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15]
 }
