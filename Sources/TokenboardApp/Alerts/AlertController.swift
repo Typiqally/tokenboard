@@ -33,8 +33,9 @@ struct AlertObservation {
 }
 
 /// Decides which alerts are due from each observation (through `AlertPolicy`), remembers what it reported, and
-/// delivers through the shared hub. A kind that is turned off is still observed, silently, so turning it on later
-/// does not replay old news.
+/// delivers through the shared hub. Nothing is judged until macOS is known to deliver, so an alert is never marked
+/// reported while the permission prompt is open or permission is denied. A kind that is turned off is still observed,
+/// silently, so turning it on later does not replay old news.
 @MainActor
 final class AlertController: ObservableObject {
     @Published private(set) var settings: AlertSettings
@@ -66,7 +67,7 @@ final class AlertController: ObservableObject {
 
     func observe(_ observation: AlertObservation) {
         lastObservation = observation
-        guard notifications.isAvailable else { return }
+        guard notifications.canDeliver else { return }
         let before = memory
         var due: [DueAlert] = []
         if observation.isReady {
@@ -119,7 +120,7 @@ final class AlertController: ObservableObject {
         let contents = due.map(AlertPresentation.content)
         Task { @MainActor [notifications] in
             for content in contents where !(await notifications.deliver(content)) {
-                Self.logger.info("Alert not delivered: \(content.kind.rawValue, privacy: .public)")
+                Self.logger.error("Alert not delivered: \(content.kind.rawValue, privacy: .public)")
             }
         }
     }
@@ -147,7 +148,7 @@ final class AlertController: ObservableObject {
         preferences.alertSettings = next
         settings = preferences.alertSettings
         // A threshold already passed today is recorded, not announced: the user is looking at the menu right now.
-        if let observation = lastObservation, notifications.isAvailable {
+        if let observation = lastObservation, notifications.canDeliver {
             _ = spend(observation, announce: false)
             preferences.alertMemory = memory
         }

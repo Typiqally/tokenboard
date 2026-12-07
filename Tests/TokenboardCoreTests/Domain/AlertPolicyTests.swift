@@ -92,10 +92,22 @@ final class AlertPolicyTests: XCTestCase {
                        "back within the cooldown")
         XCTAssertEqual(AlertPolicy.tracking([:], now: start.addingTimeInterval(1_800), memory: &memory), [])
 
-        let later = start.addingTimeInterval(AlertPolicy.trackingCooldown + 3_600)
+        let later = start.addingTimeInterval(1_800 + AlertPolicy.trackingCooldown)
         XCTAssertEqual(AlertPolicy.tracking([:], now: later, memory: &memory), [])
         XCTAssertTrue(memory.tracking.isEmpty, "recovered sources are forgotten after the cooldown")
         XCTAssertEqual(AlertPolicy.tracking(problem, now: later, memory: &memory).count, 1)
+    }
+
+    func testOneHealthyBatchInALongOutageDoesNotReportItAgain() {
+        var memory = AlertMemory()
+        let start = date(7, 8)
+        let problem: [AlertTrackingSource: TokenboardHealthIssue] = [.provider(.codex): .truncatedLog]
+        XCTAssertEqual(AlertPolicy.tracking(problem, now: start, memory: &memory).count, 1)
+        let hoursLater = start.addingTimeInterval(AlertPolicy.trackingCooldown * 2)
+        XCTAssertEqual(AlertPolicy.tracking(problem, now: hoursLater, memory: &memory), [])
+        XCTAssertEqual(AlertPolicy.tracking([:], now: hoursLater.addingTimeInterval(60), memory: &memory), [])
+        XCTAssertEqual(AlertPolicy.tracking(problem, now: hoursLater.addingTimeInterval(120), memory: &memory), [],
+                       "the cooldown runs from the recovery, not from the first notification")
     }
 
     // MARK: Unpriced models

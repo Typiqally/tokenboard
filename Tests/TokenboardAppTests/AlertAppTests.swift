@@ -15,14 +15,17 @@ final class AlertAppTests: XCTestCase {
         super.tearDown()
     }
 
+    /// Prepared like the app at launch, so macOS permission is known.
     private func makeController(
         notifier: FakeNotifier? = FakeNotifier()
-    ) -> (AlertController, AppPreferences, NotificationHub) {
+    ) async -> (AlertController, AppPreferences, NotificationHub) {
         let suite = "AlertAppTests.\(UUID().uuidString)"
         suites.append(suite)
         let preferences = AppPreferences(defaults: UserDefaults(suiteName: suite)!)
         let hub = NotificationHub(makeNotifier: { notifier })
-        return (AlertController(preferences: preferences, notifications: hub), preferences, hub)
+        let controller = AlertController(preferences: preferences, notifications: hub)
+        await hub.prepare(requestingPermission: true)
+        return (controller, preferences, hub)
     }
 
     private func observation(
@@ -81,7 +84,7 @@ final class AlertAppTests: XCTestCase {
 
     func testTrackingProblemIsDeliveredOnceAndRememberedAcrossLaunches() async throws {
         let notifier = FakeNotifier()
-        let (controller, preferences, hub) = makeController(notifier: notifier)
+        let (controller, preferences, hub) = await makeController(notifier: notifier)
         controller.observe(observation(codex: .warning(issue: .missingRoot, message: "")))
         controller.observe(observation(codex: .warning(issue: .missingRoot, message: "")))
         let sent = await delivered(notifier, count: 1)
@@ -100,12 +103,12 @@ final class AlertAppTests: XCTestCase {
 
     func testNothingIsJudgedBeforeSourcesAreReadyOrWithoutTheAppBundle() async {
         let notifier = FakeNotifier()
-        let (controller, preferences, _) = makeController(notifier: notifier)
+        let (controller, preferences, _) = await makeController(notifier: notifier)
         controller.observe(observation(isReady: false, codex: .warning(issue: .missingRoot, message: "")))
         await Task.yield()
         XCTAssertEqual(notifier.delivered, [])
 
-        let (bare, barePreferences, _) = makeController(notifier: nil)
+        let (bare, barePreferences, _) = await makeController(notifier: nil)
         bare.observe(observation(codex: .warning(issue: .missingRoot, message: ""), unpriced: [unpriced("x")]))
         XCTAssertEqual(barePreferences.alertMemory, AlertMemory(), "a bare binary remembers nothing it could not send")
         XCTAssertNotEqual(preferences.alertMemory, AlertMemory(), "unpriced models were seeded")
@@ -113,7 +116,7 @@ final class AlertAppTests: XCTestCase {
 
     func testATurnedOffKindIsObservedSilentlySoTurningItOnDoesNotReplayIt() async {
         let notifier = FakeNotifier()
-        let (controller, _, _) = makeController(notifier: notifier)
+        let (controller, _, _) = await makeController(notifier: notifier)
         await controller.apply(.toggle(.unpricedModel))
         XCTAssertFalse(controller.settings.unpricedModels)
         controller.observe(observation(unpriced: []))
@@ -131,7 +134,7 @@ final class AlertAppTests: XCTestCase {
 
     func testChoosingAThresholdAlreadyPassedRecordsItAndDeniedPermissionKeepsItOff() async {
         let notifier = FakeNotifier()
-        let (controller, _, hub) = makeController(notifier: notifier)
+        let (controller, _, hub) = await makeController(notifier: notifier)
         controller.observe(observation(knownUSD: 40))
         let threshold = SpendThreshold(amount: 25, currency: .usd)
         await controller.apply(.spendThreshold(threshold))
@@ -148,7 +151,7 @@ final class AlertAppTests: XCTestCase {
 
     func testSpendIsDeliveredWhenTodayPassesTheThreshold() async {
         let notifier = FakeNotifier()
-        let (controller, _, _) = makeController(notifier: notifier)
+        let (controller, _, _) = await makeController(notifier: notifier)
         await controller.apply(.spendThreshold(SpendThreshold(amount: 25, currency: .usd)))
         controller.observe(observation(knownUSD: 10))
         controller.observe(observation(knownUSD: 26.5))
@@ -159,6 +162,37 @@ final class AlertAppTests: XCTestCase {
 
     // MARK: Hub
 
+    func testNothingIsJudgedUntilMacOSAllowsDelivery() async {
+        let notifier = FakeNotifier()
+        notifier.currentPermission = .notDetermined
+        let suite = "AlertAppTests.\(UUID().uuidString)"
+        suites.append(suite)
+        let preferences = AppPreferences(defaults: UserDefaults(suiteName: suite)!)
+        let hub = NotificationHub(makeNotifier: { notifier })
+        let controller = AlertController(preferences: preferences, notifications: hub)
+        let failing = observation(codex: .warning(issue: .staleBookmark, message: ""))
+
+        controller.observe(failing)
+        XCTAssertEqual(preferences.alertMemory, AlertMemory(), "the permission prompt is still open")
+
+        notifier.grants = false
+        await hub.prepare(requestingPermission: true)
+        controller.observe(failing)
+        XCTAssertEqual(preferences.alertMemory, AlertMemory(), "denied: nothing is marked reported")
+
+        notifier.currentPermission = .allowed
+        await hub.prepare(requestingPermission: true)
+        controller.observe(failing)
+        let sent = await delivered(notifier, count: 1)
+        XCTAssertEqual(sent.map(\.title), ["Codex usage is no longer tracked"], "allowed later: still reported")
+
+        notifier.accepts = false
+        _ = await hub.deliver(AlertPresentation.content(.unpricedModels([])))
+        notifier.currentPermission = .denied
+        _ = await hub.deliver(AlertPresentation.content(.unpricedModels([])))
+        XCTAssertFalse(hub.canDeliver, "a refused delivery re-reads permission")
+    }
+
     func testKindsRoundTripAndAlertActionsRouteToTheirSender() async {
         for kind in NotificationKind.allCases {
             XCTAssertEqual(NotificationKind(rawValue: kind.rawValue), kind)
@@ -167,7 +201,7 @@ final class AlertAppTests: XCTestCase {
         XCTAssertEqual(NotificationKind.alert(.unpricedModel).actionTitle, "Copy Pricing Prompt")
         XCTAssertNil(NotificationKind.alert(.trackingStopped).actionTitle)
 
-        let (controller, _, hub) = makeController()
+        let (controller, _, hub) = await makeController()
         var copied = 0
         var opened = 0
         controller.onCopyPricingPrompt = { copied += 1 }
@@ -239,8 +273,8 @@ final class AlertAppTests: XCTestCase {
         withExtendedLifetime(builder) {}
     }
 
-    func testSettingsAreStoredVersionedAndFallBackWhenUnreadable() {
-        let (_, preferences, _) = makeController()
+    func testSettingsAreStoredVersionedAndFallBackWhenUnreadable() async {
+        let (_, preferences, _) = await makeController()
         XCTAssertEqual(preferences.alertSettings, .default)
         preferences.alertSettings = AlertSettings(trackingProblems: false)
         XCTAssertFalse(preferences.alertSettings.trackingProblems)

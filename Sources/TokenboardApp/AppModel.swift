@@ -201,7 +201,11 @@ final class AppModel: ObservableObject {
         settingsState = .initial
         state.projectDetail = preferences.projectTrackingEnabled ? .on(nil) : .off
         state.gitLines = gitLineCountingEnabled ? .loading : .off
-        alerts.onCopyPricingPrompt = { [weak self] in await self?.copyAgentPrompt() }
+        alerts.onCopyPricingPrompt = { [weak self] in
+            // The prompt lists the unpriced models the settings read last; read again so it names the new one.
+            await self?.refreshSettings()
+            await self?.copyAgentPrompt()
+        }
     }
 
     func hasActiveGrant(for provider: Provider) -> Bool {

@@ -172,7 +172,7 @@ final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenterDelegat
         notification.interruptionLevel = .active
         do {
             try await center.add(UNNotificationRequest(identifier: content.identifier, content: notification, trigger: nil))
-            Self.logger.info("Delivered \(content.kind.rawValue, privacy: .public)")
+            Self.logger.notice("Delivered \(content.kind.rawValue, privacy: .public)")
             return true
         } catch {
             Self.logger.error("Notification delivery failed: \(error.localizedDescription, privacy: .public)")
@@ -187,6 +187,8 @@ final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenterDelegat
 final class NotificationHub: ObservableObject {
     /// Some notifications are turned on but macOS does not allow them.
     @Published private(set) var denied = false
+    /// What macOS last said; `nil` until it was asked or read.
+    private(set) var permission: NotificationPermission?
     /// Clicking a delivered notification opens the popover; set by the status item.
     var onOpen: (@MainActor () -> Void)?
     var onWorkloadAction: (@MainActor (WorkloadNudgeKind) async -> Void)?
@@ -214,24 +216,32 @@ final class NotificationHub: ObservableObject {
                 Task { @MainActor [weak self] in await self?.route(response) }
             }
         }
-        switch await notifier.permission() {
-        case .allowed: denied = false
-        case .denied: denied = wanted
-        case .notDetermined: denied = wanted ? !(await notifier.requestAuthorization()) : false
+        var current = await notifier.permission()
+        if current == .notDetermined, wanted {
+            current = await notifier.requestAuthorization() ? .allowed : .denied
         }
+        permission = current
+        denied = wanted && current == .denied
     }
+
+    /// macOS is known to deliver. Alerts are judged only then, so nothing is marked reported that could not be shown.
+    var canDeliver: Bool { notifier != nil && permission == .allowed }
 
     /// Asks for permission when the user turns a notification on. Returns whether macOS allows them.
     func requestAuthorization() async -> Bool {
         guard let notifier else { return false }
         let granted = await notifier.requestAuthorization()
+        permission = granted ? .allowed : .denied
         denied = !granted
         return granted
     }
 
     func deliver(_ content: NotificationContent) async -> Bool {
         guard let notifier else { return false }
-        return await notifier.deliver(content)
+        let delivered = await notifier.deliver(content)
+        // Permission may have been withdrawn in System Settings; re-read it so alerts stop being judged.
+        if !delivered { permission = await notifier.permission() }
+        return delivered
     }
 
     func route(_ response: NotificationResponse) async {

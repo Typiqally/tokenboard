@@ -146,6 +146,8 @@ public struct AlertMemory: Codable, Equatable, Sendable {
         public var notifiedAt: Date
         /// False once the source recovered; kept so a problem that flaps back within the cooldown stays quiet.
         public var active: Bool
+        /// When the source last read as fine again; the cooldown runs from here.
+        public var recoveredAt: Date?
     }
 
     public var tracking: [String: TrackingRecord] = [:]
@@ -198,30 +200,33 @@ public enum AlertPolicy {
     }
 
     /// Reports each source the moment it starts failing, or fails with a different problem. A source that is fine
-    /// again is forgotten after the cooldown, so the same problem returning later is reported anew.
+    /// again is forgotten once it has stayed fine for the cooldown, so one healthy batch in a long outage never
+    /// reports the outage twice, while the same problem returning much later is reported anew.
     public static func tracking(
         _ problems: [AlertTrackingSource: TokenboardHealthIssue],
         now: Date,
         memory: inout AlertMemory
     ) -> [DueAlert] {
         var due: [DueAlert] = []
+        func withinCooldown(_ record: AlertMemory.TrackingRecord) -> Bool {
+            record.active || now.timeIntervalSince(record.recoveredAt ?? record.notifiedAt) < trackingCooldown
+        }
         for (key, record) in memory.tracking where record.active {
             if !problems.keys.contains(where: { $0.key == key }) {
                 memory.tracking[key]?.active = false
+                memory.tracking[key]?.recoveredAt = now
             }
         }
         for (source, issue) in problems.sorted(by: { $0.key.key < $1.key.key }) {
-            if let record = memory.tracking[source.key], record.issue == issue.rawValue,
-               record.active || now.timeIntervalSince(record.notifiedAt) < trackingCooldown {
+            if let record = memory.tracking[source.key], record.issue == issue.rawValue, withinCooldown(record) {
                 memory.tracking[source.key]?.active = true
+                memory.tracking[source.key]?.recoveredAt = nil
                 continue
             }
             memory.tracking[source.key] = .init(issue: issue.rawValue, notifiedAt: now, active: true)
             due.append(.trackingStopped(source, issue))
         }
-        memory.tracking = memory.tracking.filter {
-            $0.value.active || now.timeIntervalSince($0.value.notifiedAt) < trackingCooldown
-        }
+        memory.tracking = memory.tracking.filter { withinCooldown($0.value) }
         return due
     }
 
