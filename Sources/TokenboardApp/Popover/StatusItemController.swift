@@ -148,6 +148,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         visibility.isPresented = true
         model?.historyPresentationDidAppear()
         clickAwayDismissal.popoverDidShow()
+        // One permission read per open: the cheapest moment that follows a visit to System Settings.
+        if let model { Task { await model.refreshNotificationPermission() } }
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -237,6 +239,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             Task { await model.workload.apply(command) }
         case let .alerts(command):
             Task { await model.alerts.apply(command) }
+        case .openNotificationSettings:
+            popover.performClose(nil)
+            NSWorkspace.shared.open(NotificationHub.systemSettingsURL)
         case .about:
             popover.performClose(nil)
             NSApplication.shared.activate()

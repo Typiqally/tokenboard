@@ -243,7 +243,9 @@ final class WorkloadGuardAppTests: XCTestCase {
                 denied: harness.controller.notificationsDenied,
                 currency: .usd
             )).submenu)
-        XCTAssertNotNil(menu.item(withTitle: "Allow Tokenboard in System Settings → Notifications"))
+        XCTAssertNotNil(menu.item(withTitle: "macOS doesn’t allow Tokenboard’s notifications"))
+        let allow = try XCTUnwrap(menu.item(withTitle: "Allow in System Settings…"))
+        XCTAssertTrue(allow.isEnabled)
     }
 
     func testRemindersWaitWhileTheScreenIsLockedAndAFailedDeliveryIsRetried() async throws {

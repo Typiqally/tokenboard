@@ -11,6 +11,13 @@ extension AppModel {
         observeAlerts(state)
     }
 
+    /// Picks up a permission the user changed in System Settings while Tokenboard ran; called when the popover opens.
+    func refreshNotificationPermission() async {
+        guard await notifications.refreshPermission() else { return }
+        await workload.evaluate()
+        observeAlerts(state)
+    }
+
     /// Hands each committed state to the alerts. Cheap: comparisons against what was reported, plus last week's
     /// insight report once a week.
     func observeAlerts(_ state: AppPublishedState) {

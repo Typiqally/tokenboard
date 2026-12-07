@@ -185,10 +185,12 @@ final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenterDelegat
 /// with a delivered notification back to whatever sent it.
 @MainActor
 final class NotificationHub: ObservableObject {
+    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "notifications")
     /// Some notifications are turned on but macOS does not allow them.
     @Published private(set) var denied = false
     /// What macOS last said; `nil` until it was asked or read.
     private(set) var permission: NotificationPermission?
+    private var wantsNotifications = false
     /// Clicking a delivered notification opens the popover; set by the status item.
     var onOpen: (@MainActor () -> Void)?
     var onWorkloadAction: (@MainActor (WorkloadNudgeKind) async -> Void)?
@@ -209,6 +211,7 @@ final class NotificationHub: ObservableObject {
     /// is turned on, asks once; a refusal shows in the ⚙︎ menu and nothing is delivered until the user allows it in
     /// System Settings.
     func prepare(requestingPermission wanted: Bool) async {
+        wantsNotifications = wanted
         guard let notifier else { return }
         if !isPrepared {
             isPrepared = true
@@ -222,7 +225,28 @@ final class NotificationHub: ObservableObject {
         }
         permission = current
         denied = wanted && current == .denied
+        Self.logger.notice(
+            "Notification permission: \(String(describing: current), privacy: .public), wanted: \(wanted, privacy: .public)"
+        )
     }
+
+    /// Re-reads permission without asking, for when the user may have changed it in System Settings (macOS asks only
+    /// once, so after a refusal that is the only way back). Returns whether it changed.
+    @discardableResult
+    func refreshPermission() async -> Bool {
+        guard isPrepared, let notifier else { return false }
+        let current = await notifier.permission()
+        guard current != permission else { return false }
+        permission = current
+        denied = wantsNotifications && current == .denied
+        Self.logger.notice("Notification permission changed: \(String(describing: current), privacy: .public)")
+        return true
+    }
+
+    /// The Notifications page of System Settings, where a refusal is undone.
+    static let systemSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.tokenboard.Tokenboard"
+    )!
 
     /// macOS is known to deliver. Alerts are judged only then, so nothing is marked reported that could not be shown.
     var canDeliver: Bool { notifier != nil && permission == .allowed }
@@ -231,6 +255,7 @@ final class NotificationHub: ObservableObject {
     func requestAuthorization() async -> Bool {
         guard let notifier else { return false }
         let granted = await notifier.requestAuthorization()
+        wantsNotifications = true
         permission = granted ? .allowed : .denied
         denied = !granted
         return granted

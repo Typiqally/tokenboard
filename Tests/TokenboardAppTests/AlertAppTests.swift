@@ -181,7 +181,9 @@ final class AlertAppTests: XCTestCase {
         XCTAssertEqual(preferences.alertMemory, AlertMemory(), "denied: nothing is marked reported")
 
         notifier.currentPermission = .allowed
-        await hub.prepare(requestingPermission: true)
+        let changed = await hub.refreshPermission()
+        XCTAssertTrue(changed, "allowed in System Settings while running, picked up without a relaunch")
+        XCTAssertFalse(hub.denied)
         controller.observe(failing)
         let sent = await delivered(notifier, count: 1)
         XCTAssertEqual(sent.map(\.title), ["Codex usage is no longer tracked"], "allowed later: still reported")

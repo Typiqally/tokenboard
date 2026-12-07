@@ -64,7 +64,8 @@ extension SettingsMenuBuilder {
         ]
         if state.denied {
             items.append(.separator())
-            items.append(info("Allow Tokenboard in System Settings → Notifications"))
+            items.append(info("macOS doesn’t allow Tokenboard’s notifications"))
+            items.append(item("Allow in System Settings…", .openNotificationSettings))
         }
         return submenu("Notifications", items: items)
     }

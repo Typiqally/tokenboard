@@ -124,6 +124,7 @@ enum SettingsMenuCommand: Equatable {
     case openDatabaseRecovery
     case workload(WorkloadMenuCommand)
     case alerts(AlertMenuCommand)
+    case openNotificationSettings
     case about
     case quit
 }
