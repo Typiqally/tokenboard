@@ -391,6 +391,44 @@ final class WorkloadGuardAppTests: XCTestCase {
         }
     }
 
+    /// Opt-in render of the Insights tab and its note for comparison with the approved mockup.
+    func testRenderInsightsForDesignReview() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
+        }
+        let harness = try GuardHarness(scenario: .steady)
+        await harness.load()
+        var state = try WorkdayPopoverPresentationTests.readyState(density: WorkdayPopoverPresentationTests.densityProfile())
+        state.insightHistory = WorkdayInsightsPresentationTests.insightHistory()
+        state.gitLines = .counted(WorkdayInsightsPresentationTests.gitLines())
+        harness.model.commitState(state)
+        for tab in [WeekTab.insights, .week] {
+            for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+                let view = NSHostingView(rootView: WorkdayPopoverView(
+                    model: harness.model,
+                    visibility: PopoverVisibility(),
+                    showSettingsMenu: { _ in },
+                    fixedNow: WorkdayPopoverPresentationTests.now,
+                    initialWeekTab: tab
+                ))
+                view.appearance = NSAppearance(named: appearance)
+                view.frame = NSRect(origin: .zero, size: view.fittingSize)
+                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: appearance)
+                window.backgroundColor = appearance == .darkAqua
+                    ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+                window.contentView = view
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: representation)
+                let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+                let name = "insights-\(tab == .insights ? "tab" : "week")-\(appearance == .darkAqua ? "dark" : "light").png"
+                try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
+            }
+        }
+    }
+
     // MARK: Helpers
 
     private func makePreferences() -> (AppPreferences, UserDefaults, () -> Void) {

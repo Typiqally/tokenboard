@@ -317,6 +317,8 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
     let canSelectNextDay: Bool
     let content: Content
     let week: [WorkdayStripDay]
+    /// The Insights tab for the seven days ending with the selected day; `nil` until its history loads.
+    let insights: WorkdayInsightsPresentation?
 
     static func contentKind(state: AppPublishedState, startupError: String? = nil) -> ContentKind {
         if startupError != nil { return .failed }
@@ -345,6 +347,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let dayStart = Self.dayStart(offset: dayOffset, now: now, calendar: calendar)
         let content: Content
         var week: [WorkdayStripDay] = []
+        var insights: WorkdayInsightsPresentation?
         switch contentKind(state: state, startupError: startupError) {
         case .failed:
             content = .failed(
@@ -370,6 +373,13 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 calendar: calendar
             ))
             week = strip(snapshot: snapshot, dayOffset: dayOffset, now: now, calendar: calendar)
+            insights = WorkdayInsightsPresentation.make(
+                history: state.insightHistory,
+                gitLines: state.gitLines,
+                dayStart: dayStart,
+                isToday: dayOffset == 0,
+                calendar: calendar
+            )
         }
         return WorkdayPopoverPresentation(
             dayOffset: dayOffset,
@@ -377,7 +387,8 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             canSelectPreviousDay: dayOffset < visibleDayCount - 1,
             canSelectNextDay: dayOffset > 0,
             content: content,
-            week: week
+            week: week,
+            insights: insights
         )
     }
 
@@ -805,6 +816,11 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
     private static func dayTitle(offset: Int, dayStart: Date, calendar: Calendar) -> String {
         if offset == 0 { return "Today" }
         if offset == 1 { return "Yesterday" }
+        return shortDayTitle(dayStart, calendar: calendar)
+    }
+
+    /// `Sat 28 Nov`, in the viewing zone and the user's locale.
+    static func shortDayTitle(_ dayStart: Date, calendar: Calendar) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone

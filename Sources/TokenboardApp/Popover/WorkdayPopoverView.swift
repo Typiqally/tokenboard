@@ -32,6 +32,12 @@ enum WorkdayProjectPalette {
     }
 }
 
+/// What the popover's week area shows.
+enum WeekTab: Hashable {
+    case week
+    case insights
+}
+
 struct WorkdayPopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var visibility: PopoverVisibility
@@ -39,6 +45,22 @@ struct WorkdayPopoverView: View {
     /// Pins the clock for snapshot renders; the app follows `TimelineView`.
     var fixedNow: Date?
     @State private var dayOffset = 0
+    /// The week area's tab; kept while the popover closes and reopens.
+    @State private var weekTab: WeekTab
+
+    init(
+        model: AppModel,
+        visibility: PopoverVisibility,
+        showSettingsMenu: @escaping (NSView) -> Void,
+        fixedNow: Date? = nil,
+        initialWeekTab: WeekTab = .week
+    ) {
+        self.model = model
+        self.visibility = visibility
+        self.showSettingsMenu = showSettingsMenu
+        self.fixedNow = fixedNow
+        _weekTab = State(initialValue: initialWeekTab)
+    }
     @State private var isRefreshPending = false
 
     /// Read from the model: the environment value is set for this view's children, not for itself.
@@ -161,15 +183,24 @@ struct WorkdayPopoverView: View {
             .padding(.horizontal, WorkdayPopoverMetrics.inset)
             .padding(.vertical, 16)
         case let .ready(day):
-            ready(day, week: presentation.week)
+            ready(day, week: presentation.week, insights: presentation.insights)
         }
     }
 
-    private func ready(_ day: WorkdayDayPresentation, week: [WorkdayStripDay]) -> some View {
+    private func ready(
+        _ day: WorkdayDayPresentation,
+        week: [WorkdayStripDay],
+        insights: WorkdayInsightsPresentation?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             hero(day)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                .padding(.bottom, 14)
+                .padding(.bottom, insights?.note == nil ? 14 : 10)
+            if let note = insights?.note {
+                WorkdayInsightNoteButton(note: note) { weekTab = .insights }
+                    .padding(.horizontal, WorkdayPopoverMetrics.inset)
+                    .padding(.bottom, 14)
+            }
             WorkloadDaySection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
             WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
@@ -185,7 +216,7 @@ struct WorkdayPopoverView: View {
             stats(day)
             Divider()
             projectsSection(day.projects)
-            weekStrip(week)
+            weekSection(week, insights: insights)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.top, 12)
                 .padding(.bottom, 16)
@@ -341,30 +372,59 @@ struct WorkdayPopoverView: View {
         }
     }
 
-    private func weekStrip(_ week: [WorkdayStripDay]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("THIS WEEK", trailing: "graded focus per day")
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(week) { day in
-                    Button { dayOffset = day.dayOffset } label: {
-                        VStack(spacing: 4) {
-                            weekBar(day)
-                                .frame(height: max(3, WorkdayPopoverMetrics.weekBarHeight * day.heightFraction))
-                                .frame(height: WorkdayPopoverMetrics.weekBarHeight, alignment: .bottom)
-                            Text(day.letter)
-                                .font(.system(size: 11, weight: day.isSelected ? .semibold : .regular))
-                                .foregroundStyle(day.isSelected ? .primary : .secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
+    private func weekSection(_ week: [WorkdayStripDay], insights: WorkdayInsightsPresentation?) -> some View {
+        let tab = insights == nil ? WeekTab.week : weekTab
+        return VStack(alignment: .leading, spacing: 8) {
+            if insights == nil {
+                sectionTitle("THIS WEEK", trailing: "graded focus per day")
+            } else {
+                HStack(spacing: 8) {
+                    Picker("Week view", selection: $weekTab) {
+                        Text("This week").tag(WeekTab.week)
+                        Text("Insights").tag(WeekTab.insights)
                     }
-                    .buttonStyle(.plain)
-                    .help(day.accessibilityTitle)
-                    .accessibilityLabel(day.accessibilityTitle)
-                    .accessibilityAddTraits(day.isSelected ? .isSelected : [])
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    Spacer(minLength: 4)
+                    Text(tab == .week ? "graded focus per day" : "\(insights?.rangeTitle ?? "") vs typical")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .accessibilityHidden(true)
                 }
             }
-            WorkloadWeekLine(workload: model.workload)
+            if tab == .insights, let insights {
+                WorkdayInsightsView(insights: insights)
+            } else {
+                weekBars(week)
+                WorkloadWeekLine(workload: model.workload)
+            }
+        }
+    }
+
+    private func weekBars(_ week: [WorkdayStripDay]) -> some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            ForEach(week) { day in
+                Button { dayOffset = day.dayOffset } label: {
+                    VStack(spacing: 4) {
+                        weekBar(day)
+                            .frame(height: max(3, WorkdayPopoverMetrics.weekBarHeight * day.heightFraction))
+                            .frame(height: WorkdayPopoverMetrics.weekBarHeight, alignment: .bottom)
+                        Text(day.letter)
+                            .font(.system(size: 11, weight: day.isSelected ? .semibold : .regular))
+                            .foregroundStyle(day.isSelected ? .primary : .secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(day.accessibilityTitle)
+                .accessibilityLabel(day.accessibilityTitle)
+                .accessibilityAddTraits(day.isSelected ? .isSelected : [])
+            }
         }
     }
 

@@ -923,7 +923,8 @@ extension AppModel {
                     allTokenToday: allTokenToday,
                     projectUsage: projectUsage,
                     agentActivityCounted: agentActivityCounted,
-                    workload: await Self.queryWorkloadHistory(queryService, now: requestedAt, calendar: calendar)
+                    workload: await Self.queryWorkloadHistory(queryService, now: requestedAt, calendar: calendar),
+                    insights: await Self.queryInsightHistory(queryService, now: requestedAt, calendar: calendar)
                 ))
             } catch {
                 return .failure(error)
@@ -944,6 +945,7 @@ extension AppModel {
             next.allTokenTodaySnapshot = result.allTokenToday
             next.projectDetail = projectTrackingEnabled && tracksProjects ? .on(result.projectUsage) : next.projectDetail
             next.agentActivityCounted = result.agentActivityCounted ?? next.agentActivityCounted
+            next.insightHistory = result.insights ?? next.insightHistory
         case let .failure(error):
             if let cachedSnapshots {
                 next.historyState = .loaded(cachedSnapshots)

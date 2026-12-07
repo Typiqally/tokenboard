@@ -41,11 +41,13 @@ extension AppModel {
         }
     }
 
-    /// The popover's seven days, with one more day of margin so a zone change can still be cut from the same read.
+    /// The days the Insights tab compares (the popover's seven days and the four earlier windows of the oldest),
+    /// with one more day of margin so a zone change can still be cut from the same read.
     nonisolated static func gitLinesWindowStart(now: Date, calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)
-        return calendar.date(byAdding: .day, value: -(WorkdayPopoverPresentation.visibleDayCount), to: today)
-            ?? today.addingTimeInterval(-TimeInterval(WorkdayPopoverPresentation.visibleDayCount) * 86_400)
+        let days = WorkInsightPolicy.historyDayCount
+        return calendar.date(byAdding: .day, value: -days, to: today)
+            ?? today.addingTimeInterval(-TimeInterval(days) * 86_400)
     }
 
     private func applyGitLines(_ result: GitLineReadResult, requestedAt: Date) {

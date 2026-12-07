@@ -29,7 +29,7 @@ final class AppModelTests: XCTestCase {
 
     // MARK: Lines from git
 
-    func testStartupEnablesGitCountingBeforeTheFirstScanAndReadsTheWeekPlusADay() async throws {
+    func testStartupEnablesGitCountingBeforeTheFirstScanAndReadsTheInsightDaysPlusOne() async throws {
         let git = FakeGitLines(events: OrderedRecorder())
         let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
         defer { setup.cleanup() }
@@ -44,8 +44,8 @@ final class AppModelTests: XCTestCase {
         let expectedStart = AppModel.gitLinesWindowStart(now: setup.model.now(), calendar: setup.model.calendar)
         XCTAssertEqual(reads.first, expectedStart)
         XCTAssertEqual(
-            setup.model.calendar.dateComponents([.day], from: expectedStart, to: setup.model.now()).day, 7,
-            "seven popover days plus one of margin"
+            setup.model.calendar.dateComponents([.day], from: expectedStart, to: setup.model.now()).day, 41,
+            "the 41 days the Insights tab compares, plus one of margin"
         )
         guard case .counted = setup.model.state.gitLines else {
             return XCTFail("expected a count, got \(setup.model.state.gitLines)")
