@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "catalogID": "tokenboard-2026-12-02",
-  "generatedAt": "2026-12-02T09:00:00Z",
+  "catalogID": "tokenboard-2026-12-14",
+  "generatedAt": "2026-12-14T22:48:27Z",
   "origin": {
     "kind": "tokenboard_repository",
     "url": "https://raw.githubusercontent.com/Typiqally/tokenboard/main/Resources/tokenboard-pricing.json"
@@ -1622,19 +1622,44 @@
           "verifiedAt": "2026-12-01"
         }
       ]
+    },
+    {
+      "provider": "codex",
+      "canonicalModelID": "gpt-6.3-astra",
+      "aliases": [
+        {
+          "observedModelID": "gpt-6.3-astra",
+          "effectiveFrom": "2026-12-11",
+          "effectiveTo": null
+        }
+      ],
+      "rates": [
+        {
+          "effectiveFrom": "2026-12-11",
+          "effectiveTo": null,
+          "prices": {
+            "input_uncached": "8",
+            "input_cache_read": "0.4",
+            "input_cache_write": "10",
+            "output": "40"
+          },
+          "provenanceURL": "https://developers.openai.com/api/docs/pricing",
+          "verifiedAt": "2026-12-14"
+        }
+      ]
     }
   ],
   "exchangeRates": {
     "baseCurrency": "USD",
-    "effectiveDate": "2026-12-01",
-    "verifiedAt": "2026-12-01",
+    "effectiveDate": "2026-12-14",
+    "verifiedAt": "2026-12-14",
     "provenanceURL": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
     "rates": {
       "USD": "1",
-      "EUR": "0.916842395",
-      "JPY": "159.869808380",
-      "GBP": "0.765957642",
-      "CNY": "6.664619052"
+      "EUR": "0.929886554",
+      "JPY": "161.865352427",
+      "GBP": "0.776808629",
+      "CNY": "6.692021573"
     }
   }
 }

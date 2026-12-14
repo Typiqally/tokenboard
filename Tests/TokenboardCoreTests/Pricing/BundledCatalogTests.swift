@@ -8,7 +8,7 @@ final class BundledCatalogTests: XCTestCase {
         let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
 
         XCTAssertEqual(catalog.schemaVersion, 2)
-        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-02")
+        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-14")
         let latestAliases: Set<String> = [
                 "claude-fable-5",
                 "claude-fable-5-1",
@@ -150,17 +150,17 @@ final class BundledCatalogTests: XCTestCase {
 
         let exchangeRates = try XCTUnwrap(catalog.exchangeRates)
         XCTAssertEqual(exchangeRates.baseCurrency, .usd)
-        XCTAssertEqual(exchangeRates.effectiveDate, "2026-12-01")
-        XCTAssertEqual(exchangeRates.verifiedAt, "2026-12-01")
+        XCTAssertEqual(exchangeRates.effectiveDate, "2026-12-14")
+        XCTAssertEqual(exchangeRates.verifiedAt, "2026-12-14")
         XCTAssertEqual(
             exchangeRates.provenanceURL.absoluteString,
             "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
         )
         XCTAssertEqual(exchangeRates.rates[.usd], 1)
-        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.916842395"))
-        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "159.869808380"))
-        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.765957642"))
-        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.664619052"))
+        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.929886554"))
+        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "161.865352427"))
+        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.776808629"))
+        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.692021573"))
     }
 
     func testDecemberCatalogAddsTheCurrentClaudeAndOpenAIModels() throws {
@@ -192,6 +192,13 @@ final class BundledCatalogTests: XCTestCase {
             try assertRate(in: catalog, modelID: id, from: released, prices: prices,
                            provenance: openAIPricing, verifiedAt: "2026-12-01")
         }
+        // GPT-6.3 Astra: released 2026-12-11 per the API changelog; short-context Standard prices.
+        try assertRate(in: catalog, modelID: "gpt-6.3-astra", from: "2026-12-11",
+                       prices: openAIPrices(input: "8", cacheRead: "0.4", cacheWrite: "10", output: "40"),
+                       provenance: openAIPricing, verifiedAt: "2026-12-14")
+        let astra = try model(in: catalog, named: "gpt-6.3-astra")
+        XCTAssertEqual(Set(astra.aliases.map(\.observedModelID)), ["gpt-6.3-astra"] as Set<String>)
+        XCTAssertEqual(astra.aliases.first?.effectiveFrom, "2026-12-11")
     }
 
     func testSeptemberModelsHaveVerifiedRatesAndEffectiveDates() throws {
