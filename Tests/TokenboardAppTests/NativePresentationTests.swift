@@ -365,6 +365,42 @@ final class NativePresentationTests: XCTestCase {
         }
     }
 
+    /// Renders the README screenshots from `ReadmeScreenshotFixture`'s synthetic week.
+    /// Opt-in: set TOKENBOARD_README_SNAPSHOT_DIR to an existing directory, such as `docs/images`.
+    func testRenderReadmeScreenshots() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_README_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_README_SNAPSHOT_DIR to render the README screenshots")
+        }
+        let setup = try makeModel(calendar: ReadmeScreenshotFixture.calendar)
+        defer { setup.cleanup() }
+        setup.model.commitState(try ReadmeScreenshotFixture.state())
+        for tab in [WeekTab.week, .insights] {
+            for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+                let view = NSHostingView(rootView: WorkdayPopoverView(
+                    model: setup.model,
+                    visibility: PopoverVisibility(),
+                    showSettingsMenu: { _ in },
+                    fixedNow: ReadmeScreenshotFixture.now,
+                    initialWeekTab: tab
+                ))
+                view.appearance = NSAppearance(named: appearance)
+                view.frame = NSRect(origin: .zero, size: view.fittingSize)
+                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: appearance)
+                window.backgroundColor = appearance == .darkAqua
+                    ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+                window.contentView = view
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: representation)
+                let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+                let name = "popover-\(tab == .week ? "today" : "insights")-\(appearance == .darkAqua ? "dark" : "light").png"
+                try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
+            }
+        }
+    }
+
     private func makeModel(
         calendar: Calendar = .current
     ) throws -> (model: AppModel, preferences: AppPreferences, cleanup: () -> Void) {

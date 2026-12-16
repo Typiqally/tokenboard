@@ -27,7 +27,10 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<p align="center"><img src="docs/design/work-popover-dark.png" width="350" alt="Tokenboard's popover with sample data: 2h 40m estimated focus, 412,640,118 tokens worth about $98.40 at API prices, a day timeline, 46 tasks with 1,284 tool calls, +3.21K and −1.09K lines, two focus blocks and a seven-day focus strip."></p>
+<table align="center"><tr>
+<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-today-light.png"><img src="docs/design/popover-today-dark.png" width="350" alt="Tokenboard's popover for today with synthetic data: 5h 36m estimated focus of 6h 30m active, 312,447,903 tokens worth about $76.80 at API prices, an insight note about 14 deep stretches, a timeline of two focus blocks coloured by work density, time per density level, 38 tasks with 1,046 tool calls, +1.36K and −508 lines in 3 repos, and a week of graded focus bars."></picture></td>
+<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
+</tr></table>
 
 **Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
