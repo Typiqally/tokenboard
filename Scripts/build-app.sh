@@ -47,7 +47,15 @@ if [[ "$architecture" == "universal" ]]; then
     target_triple="$target_architecture-apple-macosx14.0"
     swift build -c "$configuration" --product TokenboardApp --triple "$target_triple"
     binary_dir=$(swift build -c "$configuration" --show-bin-path --triple "$target_triple")
-    binary_paths+=("$binary_dir/TokenboardApp")
+    # The Swift Build backend shares one product directory across triples, so keep each slice before the next
+    # build overwrites it.
+    slice="$staging_root/TokenboardApp-$target_architecture"
+    ditto "$binary_dir/TokenboardApp" "$slice"
+    if [[ "$(/usr/bin/lipo -archs "$slice")" != "$target_architecture" ]]; then
+      print -u2 "expected a $target_architecture binary, found: $(/usr/bin/lipo -archs "$slice")"
+      exit 65
+    fi
+    binary_paths+=("$slice")
   done
   /usr/bin/lipo -create "${binary_paths[@]}" -output "$staging_app/Contents/MacOS/TokenboardApp"
 else
