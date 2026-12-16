@@ -14,9 +14,16 @@ trap '/bin/rm -f -- "$metrics_file"' EXIT
 # not an incidental compiler cache miss.
 swift test --filter ImportBenchmarkTests >/dev/null
 binary_directory=$(swift build --show-bin-path)
-test_bundle="$binary_directory/TokenboardPackageTests.xctest"
-if [[ ! -d "$test_bundle" ]]; then
-  print -u2 "unable to locate the built Tokenboard test bundle"
+# Older SwiftPM builds one combined bundle; the Swift Build backend builds one per test target.
+test_bundle=
+for candidate in TokenboardPackageTests TokenboardCoreTests; do
+  if [[ -d "$binary_directory/$candidate.xctest" ]]; then
+    test_bundle="$binary_directory/$candidate.xctest"
+    break
+  fi
+done
+if [[ -z "$test_bundle" ]]; then
+  print -u2 "unable to locate the built Tokenboard test bundle in $binary_directory"
   exit 65
 fi
 TOKENBOARD_RUN_BENCHMARK=1 /usr/bin/time -l -o "$metrics_file" \
