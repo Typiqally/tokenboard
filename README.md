@@ -162,13 +162,36 @@ No. It reads files that are already on your Mac and makes no network requests. T
 
 No. It is an API-equivalent estimate at public list prices — useful for comparing days and seeing what heavy agent use is worth, not a bill. If you are on a Claude or ChatGPT subscription, your real spend is the subscription price.
 
-### How is Tokenboard different from a usage CLI?
+### How do I see how many tokens I used in Claude Code or Codex today?
 
-Command-line usage reports answer "how many tokens did I use?" when you run them. Tokenboard is always one glance away in the menu bar, updates from file-system events as you work, keeps history after your agents delete old logs, and adds focus time, work density, committed lines, insights and workload reminders.
+Install Tokenboard, choose your `~/.claude` and `~/.codex` folders, and set ⚙︎ → Menu Bar Shows → Tokens. The menu bar then shows today's exact total, and the popover splits it by day with its API-equivalent cost. Switch ⚙︎ → Tokens to Input or Output to count only one side.
+
+### How much would my Claude Code usage cost at API prices?
+
+Set ⚙︎ → Menu Bar Shows → API Equivalent. Tokenboard prices each model's input, cache and output tokens at the public list price that applied on that day, in USD, EUR, JPY, GBP or CNY, and lists any model it has no price for instead of guessing.
+
+### How do I track how much time I spend working with AI coding agents?
+
+Tokenboard estimates it from when your agents were active: five-minute slices joined into focus blocks, graded by how much work happened in them. The menu bar shows today's focus by default, and the popover shows the day's timeline and the last seven days. See [How is focus time estimated?](#how-is-focus-time-estimated)
+
+### How is Tokenboard different from other Claude Code usage trackers?
+
+Most trackers answer "how many tokens did I use?" or "how close am I to my rate limit?". Tokenboard answers "how did my working day with agents go?":
+
+| | Tokenboard | Usage CLIs (for example ccusage) | Rate-limit menu bar apps |
+| --- | --- | --- | --- |
+| Where it lives | macOS menu bar | Terminal, when you run it | macOS menu bar |
+| Main question | How did my day go? | How many tokens and dollars? | How much of my limit is left? |
+| Focus time, work density, workload reminders | Yes | No | No |
+| Lines from your own git commits | Yes | No | No |
+| Keeps history after logs are deleted | Yes, in a local ledger | No, it reads the logs that exist | Varies |
+| Needs your Claude login or browser cookies | No, only the log folders | No | Often, for live limits |
+
+Tokenboard does not show subscription rate limits; it only knows what is in your local logs.
 
 ### Does it slow down my Mac?
 
-It is built to stay idle at rest: native file-system events instead of polling, no helper processes or daemons, and an automated gate that checks idle CPU, memory, threads and network sockets on every release.
+It is built to stay idle at rest: native file-system events instead of polling, no background helpers or daemons, and an automated gate that checks idle CPU, memory, threads and network sockets on every release.
 
 ### What happens to my history when Claude Code deletes old logs?
 
