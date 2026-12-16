@@ -1,13 +1,14 @@
 <p align="center">
-  <img src="Resources/AppIcon.png" width="104" height="104" alt="Tokenboard app icon">
+  <img src="Resources/AppIcon.png" width="104" height="104" alt="Tokenboard app icon: a plain dial with a three-quarter arc">
 </p>
 
 <h1 align="center">Tokenboard</h1>
 
-<p align="center"><strong>A native, local-only read of your working day with Claude Code and Codex.</strong></p>
+<p align="center"><strong>See how your working day with Claude Code and Codex went, from the macOS menu bar.</strong></p>
 
 <p align="center">
-  Estimated focus, tasks, lines changed, exact tokens and API-equivalent cost for any of the last seven days, from the macOS menu bar.
+  Estimated focus time, work density, tasks, committed lines, exact token usage and API-equivalent cost.<br>
+  Read locally from your agents' own logs. No account, no cloud, no telemetry.
 </p>
 
 <p align="center">
@@ -20,57 +21,26 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#what-you-get">Features</a> ·
+  <a href="#what-does-tokenboard-show">Features</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="PRIVACY.md">Privacy</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="https://github.com/Typiqally/tokenboard/issues">Issues</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<p align="center"><img src="docs/design/work-popover-dark.png" width="350" alt="Tokenboard's popover with sample data: 2h 40m estimated focus, 412,640,118 tokens, a focus timeline, 46 tasks, lines changed, focus blocks and a seven-day focus strip."></p>
+<p align="center"><img src="docs/design/work-popover-dark.png" width="350" alt="Tokenboard's popover with sample data: 2h 40m estimated focus, 412,640,118 tokens worth about $98.40 at API prices, a day timeline, 46 tasks with 1,284 tool calls, +3.21K and −1.09K lines, two focus blocks and a seven-day focus strip."></p>
 
-<p align="center"><em>One glance in the menu bar, one click for the whole day.</em></p>
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
-## Current release — 0.9.5
+## Release status
 
-Tokenboard 0.9.5 fixes startup for databases already upgraded by the activity-metrics development build, preserving their usage, pricing, and activity records. It includes daily activity storage and backfill, and retains All/Input/Output token selection, the refreshed model prices, and Discord companion artwork.
-
-<p align="center">
-  <strong><a href="https://github.com/Typiqally/tokenboard/releases/download/v0.9.5/Tokenboard-0.9.5.zip">Download Tokenboard 0.9.5</a></strong>
-  ·
-  <a href="https://github.com/Typiqally/tokenboard/releases/tag/v0.9.5">Release notes</a>
-</p>
-
-The archive contains a universal Apple silicon and Intel app for macOS 14 or newer. SHA-256: `4b477509b32243b867af7adadf54620a84c18330b16ef00ff7793e01597754b9`.
-
-## Why Tokenboard
-
-Claude Code and Codex record token usage locally, but neither gives you one durable, shared view of that activity. Tokenboard reads only the folders you choose, reduces supported records to content-safe aggregates, and keeps the result available after old source logs disappear.
-
-There is no account, cloud service, telemetry endpoint, or background helper. The app is one native macOS process, uses filesystem events as its fast path, and reconciles read-only JSONL metadata so silently missed appends still appear.
-
-## What you get
-
-| Surface | What it answers |
-| --- | --- |
-| **Menu bar** | How long have I been in focus today? (Or: how many tokens, or how much API-equivalent value.) |
-| **Popover** | How did a given day go: focus blocks, tasks, tool calls, lines changed, exact tokens and their API-equivalent value? |
-| **⚙︎ menu** | Menu bar value, token scope, currency, pricing, log folders, launch at login, Discord, quit. |
-| **Discord Activity** | Can I optionally share today's focus, task count and tokens with friends? |
-
-Highlights:
-
-- One local day at a time — today or any of the six before it — with `‹ ›` or the seven-day focus strip.
-- A day timeline of estimated focus blocks with a "now" marker.
-- Tasks, tool calls and lines added/removed from local agent activity.
-- Exact token totals with a remembered All / Input / Output scope, and effective-dated API-equivalent estimates that leave unknown prices visibly unpriced.
-- Event-driven updates backed by read-only metadata reconciliation, with an explicit Refresh.
-- Optional Discord Rich Presence with a static **View on GitHub** action.
+> [!NOTE]
+> The latest download is **[0.9.5](https://github.com/Typiqally/tokenboard/releases/tag/v0.9.5)** (September 2026). This README describes **0.10.0**, which is on `main` and not released yet. 0.10.0 replaces 0.9.5's history window and companions with the single-day popover shown above, and adds work density, Insights, workload reminders, notifications, project split and line counts from git. [Build from source](#build-from-source) to use it today.
 
 ## Install
 
-### Homebrew
+Tokenboard needs macOS 14 Sonoma or newer and runs on Apple silicon and Intel Macs.
 
-Tokenboard requires macOS 14 Sonoma or newer. It is not Apple-notarized yet; Homebrew verifies the downloaded release, and the second command removes quarantine only from the installed Tokenboard app.
+### Homebrew
 
 ```zsh
 brew install --cask typiqally/tokenboard/tokenboard
@@ -78,14 +48,18 @@ xattr -dr com.apple.quarantine /Applications/Tokenboard.app
 open /Applications/Tokenboard.app
 ```
 
-Upgrade later with `brew upgrade --cask tokenboard`. Uninstall with `brew uninstall --cask tokenboard`.
+Tokenboard is ad-hoc signed and not Apple-notarized yet. Homebrew verifies the download; the second command removes quarantine from the installed app only. Upgrade with `brew upgrade --cask tokenboard`, uninstall with `brew uninstall --cask tokenboard`.
 
-You can also download the universal app archive from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest). Verify it against the SHA-256 digest GitHub publishes for the release asset before opening it.
+### Direct download
 
-### Ask a coding agent to install it
+Download the universal app archive from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and check it against the SHA-256 digest GitHub publishes for the asset before you open it.
+
+### First run
+
+Tokenboard asks you to choose your Claude Code folder (usually `~/.claude`) and your Codex folder (usually `~/.codex`) and to approve a one-time import of the history already there. It reads nothing else. You can revoke either folder later from ⚙︎ → Log Folders.
 
 <details>
-<summary>Copy the installation prompt</summary>
+<summary>Ask a coding agent to install it</summary>
 
 ```text
 Install the latest public release of Tokenboard from
@@ -110,67 +84,103 @@ that prompt to an agent. Never invent or guess model prices.
 
 </details>
 
-## The popover
+## What does Tokenboard show?
 
-The menu bar shows the Tokenboard dial and one value. Opening it shows a single local day:
+**The menu bar** shows the Tokenboard dial and one number: today's estimated focus (the default), today's tokens, or today's API-equivalent cost.
 
-- **Header** — `‹ Today ›` steps back through the last seven days; the recency label refreshes local usage; ⚙︎ opens the native settings menu.
-- **Estimated focus** — the day's focus time, then exact tokens and the API-equivalent estimate. A warning triangle appears when some models are unpriced.
-- **Timeline** — the day's focus blocks from 06:00 (or midnight when work started earlier) to 24:00. A block that runs past midnight is split across both days.
-- **Tasks · Lines · Blocks** — prompts that got a response and the tool calls behind them, lines added and removed by agent edits, and the number and longest length of focus blocks.
-- **This week** — focus per day for the last seven days; click a day to open it.
+**One click opens a single day** — today or any of the six before it, with `‹ ›` or the week strip:
 
-Focus time is a conservative estimate of AI-assisted work, not time tracking. Tokenboard records provider-only five-minute activity slices when usage occurs. Slices up to 15 minutes apart form one focus block; larger gaps start another. One isolated interaction counts as five minutes. Work without Claude Code or Codex activity is not measured. Focus and tasks are descriptive, never productivity scores.
+| Section | What it tells you |
+| --- | --- |
+| **Estimated focus** | Focus time for the day, graded by work density, with exact tokens and their API-equivalent cost underneath. |
+| **Timeline** | Your focus blocks from morning to midnight, coloured from trickle to peak, with a "now" marker and the baseline they were graded against. |
+| **Tasks · Lines · Blocks** | Prompts that got a response and the tool calls behind them; lines added and removed in your own git commits; how many focus blocks and the longest one. |
+| **Projects** (opt-in) | Focus and tokens for the day's top three projects. |
+| **This week** | Graded focus per day for the last seven days, plus your week's load against your usual week. |
+| **Insights** | The last seven days against your typical: tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, deep stretches of 90 minutes or more, and your peak hours. |
 
-## Private by construction
+**The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
+
+## How is focus time estimated?
+
+Tokenboard records a five-minute activity slice whenever an agent bills tokens. Slices up to 15 minutes apart form one focus block; a longer gap starts the next. One isolated interaction counts as five minutes.
+
+Each step of a block is then graded by **work density**: the tool calls in its quarter hour compared with your own typical pace, the median of your working quarter hours over the previous 28 days. Five levels — trickle, light, steady, dense, peak — weigh how much of that time counts, so an agent trickling along overnight no longer inflates your day. Until you have seven days of history, a fixed default stands in, and the popover says so.
+
+Focus is an estimate of AI-assisted work, not time tracking. Work without Claude Code or Codex activity is not measured, and Tokenboard never turns it into a productivity score.
+
+## How are tokens and cost counted?
+
+Token totals are exact sums of what the logs record, split into input (including cache reads and writes) and output. A billed Claude Code response counts once even when a resumed or forked session copies it into another log.
+
+The **API-equivalent cost** is what those tokens would cost at standard public API list prices. It is not your bill: it cannot reflect subscriptions, discounts, credits or batch pricing. Prices are effective-dated, so old usage keeps the price of its day; a model without a known price stays visibly unpriced instead of being guessed.
+
+Tokenboard never fetches prices itself. ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
+
+## Workload reminders and notifications
+
+A built-in workload guard learns your rhythm from your own history and checks it against research-based limits: a break after 50–90 minutes of continuous work, an 8-hour daily span, a 48-hour week with a fixed warning at 55 hours, and a rest day after seven working days in a row. It shows at most one nudge at a time — snooze it, call it a day, or plan a day off — with no streaks or scores. The sources are listed in [DESIGN.md](DESIGN.md#workload-guard).
+
+Optional notifications tell you when a log folder stops being read, when a new model has no price yet, when last week had something unusual, and when today's API-equivalent cost passes a threshold you set.
+
+## Is Tokenboard private?
+
+Yes. Tokenboard is one native macOS process with no account, cloud service, analytics, telemetry or remote network access.
 
 ```text
 Folders you choose
       ↓ read-only
 Local parsers
-      ↓ content-safe token aggregates + five-minute activity slices
-Local SQLite ledger
+      ↓ token and activity aggregates per quarter hour
+Local SQLite ledger  ←  your own commit counts from local git
       ↓
 Menu bar · Popover
 ```
 
-Tokenboard stores token aggregates, provider-only five-minute activity slices, exact content-safe model IDs, price history, opaque salted bookkeeping hashes, the two selected-root bookmarks, and explicit preferences. It does **not** store prompts, responses, tool content, project metadata, paths beneath the granted roots, raw session IDs, or per-session totals.
+- It stores token and activity aggregates, model IDs, price history and your preferences. It does **not** store prompts, responses, tool output or session IDs, and never edits or deletes your agents' logs.
+- **Lines from git** (on by default) stores the full local paths of the repositories your agents worked in, and runs Apple's `/usr/bin/git` there, read-only and with every network transport disabled. Turn it off in the ⚙︎ menu to stop git and securely delete those paths.
+- **Track projects** (off by default) stores a project's folder name and a salted hash of its path, never the full path.
+- **Discord Activity** (off by default) shares only a short daily summary, after an exact preview and your confirmation. See below.
 
-- No telemetry, analytics, remote API, web view, helper, daemon, or XPC service.
-- No source-log edits or deletions.
-- Native filesystem events backed by a periodic, read-only comparison of JSONL paths, sizes, and modification dates.
-- One unsandboxed process with no privilege entitlements. The unsandboxed boundary exists for Discord's same-user local Unix socket.
-- Discord Activity is off by default and requires an exact first-use preview and confirmation.
-
-Read the full [privacy and retention model](PRIVACY.md), including source revocation, local-data deletion, recovery backups, and Discord's narrow payload.
-
-## API-equivalent value
-
-API-equivalent value estimates what recorded token categories would cost at standard public API list prices. It is not a bill and cannot reproduce subscription spend, discounts, credits, batch pricing, or provider-side classification.
-
-Rates are effective-dated, so old usage keeps the price that covered its day. Exact zero means known-free; missing coverage stays unpriced. USD is canonical, while optional display currencies use the latest locally approved conversion snapshot.
-
-Tokenboard never fetches pricing itself. The ⚙︎ menu can copy a constrained pricing-update prompt for Claude Code or Codex; the external agent researches approved first-party sources and writes a local candidate. Tokenboard validates and applies that candidate atomically, retaining an auditable price history.
+Read the full [privacy and retention model](PRIVACY.md), including source revocation, local-data deletion and recovery backups.
 
 ## Discord Activity
 
-Discord sharing is deliberately narrow and disabled by default. When enabled from the ⚙︎ menu (after an exact preview and confirmation), Tokenboard sends only:
+When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profile as `Playing Tokenboard` with today's focus, task count and token total, the Tokenboard mark and a **View on GitHub** button. It never sends provider, model, project, path, conversation, cost, timestamps, git data or secrets, and it talks only to the Discord desktop app on your own Mac through its local socket.
 
-- `Playing Tokenboard`
-- today's estimated focus duration
-- today's task count and compact token total
-- the fixed Tokenboard mark
-- a static **View on GitHub** action
+## FAQ
 
-It does not send provider, model, project, path, conversation, cost, timestamps, party data, or secrets. Communication goes only to the running Discord desktop client's same-user local IPC socket. Discord hides Rich Presence buttons from the account publishing the activity, so the GitHub action is visible to other users rather than in your own Current Activity card.
+### Does Tokenboard work with Claude Code and OpenAI Codex?
+
+Yes, both, and it combines them into one day. It reads Claude Code's and the Codex CLI's local JSONL session logs, including subagent sessions. Other agents and editors are not supported yet.
+
+### Does it need an API key or send my data anywhere?
+
+No. It reads files that are already on your Mac and makes no network requests. The only optional outside connection is Discord's local desktop client, and only after you turn it on.
+
+### Is the cost Tokenboard shows what I actually pay?
+
+No. It is an API-equivalent estimate at public list prices — useful for comparing days and seeing what heavy agent use is worth, not a bill. If you are on a Claude or ChatGPT subscription, your real spend is the subscription price.
+
+### How is Tokenboard different from a usage CLI?
+
+Command-line usage reports answer "how many tokens did I use?" when you run them. Tokenboard is always one glance away in the menu bar, updates from file-system events as you work, keeps history after your agents delete old logs, and adds focus time, work density, committed lines, insights and workload reminders.
+
+### Does it slow down my Mac?
+
+It is built to stay idle at rest: native file-system events instead of polling, no helper processes or daemons, and an automated gate that checks idle CPU, memory, threads and network sockets on every release.
+
+### What happens to my history when Claude Code deletes old logs?
+
+Tokenboard keeps its own aggregates, so your history stays after the source logs are gone. Logs deleted before Tokenboard first imported them cannot be recovered.
+
+### Which macOS versions does it support?
+
+macOS 14 Sonoma or newer, on Apple silicon and Intel.
 
 ## Build from source
 
-Requirements:
-
-- macOS 14 Sonoma or newer
-- Apple Swift 6 toolchain and macOS SDK
-- No third-party runtime dependencies
+Requires macOS 14 or newer and Apple's Swift 6 toolchain. There are no third-party runtime dependencies.
 
 ```zsh
 git clone https://github.com/Typiqally/tokenboard.git
@@ -181,44 +191,27 @@ TOKENBOARD_DISCORD_APPLICATION_ID=1543692689571192862 \
 open .build/release/Tokenboard.app
 ```
 
-For the complete release-quality gate:
-
-```zsh
-swift test
-Scripts/benchmark-import.sh
-Scripts/test-tooling-contracts.sh
-TOKENBOARD_DISCORD_APPLICATION_ID=1543692689571192862 Scripts/build-app.sh release universal
-Scripts/verify-entitlements.sh .build/release/Tokenboard.app
-Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
-git diff --check
-```
-
-The shared public Discord application ID is required only for release builds. The Discord application needs one Rich Presence image asset with the exact key `tokenboard`; upload [`Resources/Discord/tokenboard-mark-1024.png`](Resources/Discord/tokenboard-mark-1024.png). See [Resources/Discord/README.md](Resources/Discord/README.md).
+The full release gate (import benchmark, runtime resource limits, entitlement checks) is documented in [CONTRIBUTING.md](CONTRIBUTING.md). The Discord application ID is public configuration and is needed only for release builds; see [Resources/Discord/README.md](Resources/Discord/README.md).
 
 ## Repository map
 
 | Path | Purpose |
 | --- | --- |
-| [`Sources/TokenboardCore`](Sources/TokenboardCore) | Parsing, aggregation, pricing, local SQLite ledger, and filesystem monitoring |
-| [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI application and presentation logic |
-| [`Resources`](Resources) | App metadata, pricing catalog, app icon, and the Discord mark |
-| [`Tests`](Tests) | Core, lifecycle, UI-presentation, migration, privacy, and release-contract coverage |
-| [`Scripts`](Scripts) | Building, packaging, benchmarks, and runtime gates |
-| [`docs/design`](docs/design) | Product visualization used by this README |
+| [`Sources/TokenboardCore`](Sources/TokenboardCore) | Log parsing, aggregation, work density, insights, workload guard, pricing, git line counting, SQLite ledger, file monitoring |
+| [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI app: menu bar, popover, ⚙︎ menu, notifications, Discord |
+| [`Resources`](Resources) | App metadata, pricing catalog, app icon, Discord mark |
+| [`Tests`](Tests) | Core, lifecycle, presentation, migration, privacy and release-contract tests |
+| [`Scripts`](Scripts) | Build, packaging, benchmarks and runtime gates |
+| [`PRODUCT.md`](PRODUCT.md) · [`DESIGN.md`](DESIGN.md) | Product purpose and the exact behaviour of every surface |
 
 ## Contributing
 
-Contributions are welcome when they preserve Tokenboard's core boundaries: native macOS behavior, explicit read-only grants, content-free persistence, honest estimates, and low idle resource use.
-
-Start with [CONTRIBUTING.md](CONTRIBUTING.md). It documents the automated gate, synthetic-fixture rules, security constraints, and release acceptance process. For product and interface decisions, see [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md).
-
-Found a bug or have a focused proposal? [Open an issue](https://github.com/Typiqally/tokenboard/issues).
+Contributions are welcome when they keep Tokenboard's boundaries: native macOS behaviour, explicit read-only folder grants, no prompt or response content stored, honest estimates and low idle resource use. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and [open an issue](https://github.com/Typiqally/tokenboard/issues) for bugs or focused proposals.
 
 ## Known limits
 
-- Totals depend on supported Claude Code and Codex local JSONL formats.
-- Logs deleted before the first successful import cannot be recovered.
-- Unknown formats are skipped and reported; unknown models remain counted but unpriced.
-- Usage is stored in UTC quarter hours, so days and hours always follow the zone the Mac is in now, including after travel. Older history that only has a daily record keeps its original day, placed at local noon of the zone it was recorded in.
-- Refresh remains available for an immediate full rescan if a filesystem event is missed.
-- Tokenboard is currently ad-hoc signed and not Apple-notarized.
+- Totals depend on the local JSONL formats of Claude Code and Codex; unknown formats are skipped and reported.
+- Codex responses carry no response ID, so a Codex response copied into a second log counts twice.
+- Lines count only your own commits in repositories an agent worked in during the last 120 days; uncommitted work counts once it is committed.
+- Days and hours always follow the time zone your Mac is in now, including after travel.
+- Tokenboard is ad-hoc signed and not Apple-notarized.
