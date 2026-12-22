@@ -3,14 +3,19 @@ import Foundation
 /// Which files below a granted folder can hold sessions, whichever tool the folder belongs to. The tool's own
 /// `isSessionLog` decides among them.
 enum SessionFiles {
-    private static let databaseNames: Set<String> = ["sessions.db", "db.sqlite"]
+    private static let databaseNames: Set<String> = ["sessions.db", "db.sqlite", "opencode.db", "kilo.db"]
+    private static let channelDatabasePrefixes = ["opencode-", "kilo-"]
     private static let logSuffix = "-wal"
 
     static func isCandidate(_ url: URL) -> Bool {
         url.pathExtension.lowercased() == "jsonl" || isDatabase(url)
     }
 
-    static func isDatabase(_ url: URL) -> Bool { databaseNames.contains(url.lastPathComponent) }
+    static func isDatabase(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        return databaseNames.contains(name)
+            || name.hasSuffix(".db") && channelDatabasePrefixes.contains(where: name.hasPrefix)
+    }
 
     /// The file to scan when `url` changed: new rows of an open database reach its `-wal` file first.
     static func scanned(forChangeAt url: URL) -> URL {
@@ -25,6 +30,7 @@ enum SessionFiles {
     /// Whether folders below this one are searched. A tool with a database keeps nothing to count next to it, and
     /// some keep whole working copies there.
     static func searchesFolders(below folder: URL) -> Bool {
-        !databaseNames.contains { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
+        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return !entries.contains(where: isDatabase)
     }
 }

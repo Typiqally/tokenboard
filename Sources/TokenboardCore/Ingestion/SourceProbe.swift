@@ -146,7 +146,7 @@ public struct SourceProbe: Sendable {
             }
         case .grokBuild:
             return nonEmpty((object["params"] as? [String: Any])?["sessionId"]).map { SourceIdentity(stableID: $0) }
-        case .kimiCLI, .kimiCode, .copilotCLI, .goose, .zcode:
+        case .kimiCLI, .kimiCode, .copilotCLI, .goose, .zcode, .openCode, .kilo:
             return nil
         case .pi, .openClaw:
             guard object["type"] as? String == "session" else { return nil }

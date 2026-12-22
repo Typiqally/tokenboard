@@ -45,6 +45,13 @@ extension ForeignDatabaseReader {
     func require(_ columns: Set<String>, of table: String) throws {
         guard try self.columns(of: table).isSuperset(of: columns) else { throw UnknownStoreFormat() }
     }
+
+    /// The last row selected from `table`, whether or not it holds a response; `nil` when none is left.
+    func lastPosition(of table: String, _ selection: StoreSelection) throws -> Int64? {
+        try rows("SELECT max(rowid) FROM \(table) WHERE \(selection.condition(on: "rowid", newestFrom: table))") {
+            $0.integer(0)
+        }.first ?? nil
+    }
 }
 
 extension StoreSelection {
@@ -65,6 +72,7 @@ extension Provider {
         switch self {
         case .goose: GooseStore()
         case .zcode: ZCodeStore()
+        case .openCode, .kilo: OpenCodeStore(provider: self)
         case .claudeCode, .codex, .geminiCLI, .pi, .qwenCode, .kimiCLI, .kimiCode, .copilotCLI, .openClaw, .grokBuild: nil
         }
     }

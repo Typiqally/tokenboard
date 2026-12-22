@@ -19,10 +19,9 @@ struct GooseStore: ResponseStore {
                  "cache_write_tokens", "cost_source"], of: "usage_ledger"
             )
             try database.require(["session_id", "role", "content_json", "created_timestamp", "metadata_json"], of: "messages")
-            var page = StorePage()
+            var page = StorePage(lastPosition: try database.lastPosition(of: "usage_ledger", selection))
             _ = try database.rows(Self.query(selection)) { row in
                 guard let id = row.integer(0) else { return }
-                page.lastPosition = max(page.lastPosition ?? 0, id)
                 guard row.text(8) != "carried_forward", let session = row.text(1), let seconds = row.integer(2) else { return }
                 let input = row.integer(4) ?? 0, cacheRead = row.integer(6) ?? 0, cacheWrite = row.integer(7) ?? 0
                 page.responses.append(StoredResponse(
@@ -51,7 +50,10 @@ struct GooseStore: ResponseStore {
     /// The ledger does not name the message it paid for, so a call takes the prompt and tool calls written since the
     /// session's previous one. Messages from before the session are copies from the one it was made from.
     private static func query(_ selection: StoreSelection) -> String {
-        """
+        // One damaged value must not fail the query.
+        let content = "CASE WHEN json_valid(m.content_json) THEN m.content_json END"
+        let metadata = "CASE WHEN json_valid(m.metadata_json) THEN m.metadata_json END"
+        return """
         WITH call AS (
           SELECT u.*, s.session_type, s.working_dir, max(
             coalesce((SELECT max(p.created_timestamp) FROM usage_ledger AS p WHERE p.session_id = u.session_id AND p.id < u.id), 0),
@@ -65,14 +67,14 @@ struct GooseStore: ResponseStore {
           (SELECT count(*) FROM messages AS m
             WHERE m.session_id = call.session_id AND m.role = 'user'
               AND m.created_timestamp > call.since AND m.created_timestamp <= call.created_timestamp
-              AND json_valid(m.content_json) AND json_valid(m.metadata_json)
-              AND json_extract(m.metadata_json, '$.userVisible') = 1
-              AND json_extract(m.metadata_json, '$.turnContext') IS NULL
-              AND json_extract(m.metadata_json, '$.steer') IS NULL
-              AND json_extract(m.metadata_json, '$.compactionSummary') IS NULL
-              AND EXISTS (SELECT 1 FROM json_each(m.content_json) AS part WHERE json_extract(part.value, '$.type') = 'text')),
+              AND json_extract(\(metadata), '$.userVisible') = 1
+              AND json_extract(\(metadata), '$.turnContext') IS NULL
+              AND json_extract(\(metadata), '$.steer') IS NULL
+              AND json_extract(\(metadata), '$.compactionSummary') IS NULL
+              AND EXISTS (SELECT 1 FROM json_each(\(content)) AS part
+                WHERE part.type = 'object' AND json_extract(part.value, '$.type') = 'text')),
           (SELECT count(DISTINCT json_extract(part.value, '$.id'))
-            FROM messages AS m, json_each(CASE WHEN json_valid(m.content_json) THEN m.content_json ELSE '[]' END) AS part
+            FROM messages AS m, json_each(\(content)) AS part
             WHERE m.session_id = call.session_id AND m.role = 'assistant'
               AND m.created_timestamp > call.since AND m.created_timestamp <= call.created_timestamp
               AND part.type = 'object' AND json_extract(part.value, '$.type') = 'toolRequest'),

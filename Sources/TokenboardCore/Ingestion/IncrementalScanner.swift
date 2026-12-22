@@ -1084,7 +1084,7 @@ private struct ProjectSourceMetadata: Decodable {
             }
         // Gemini CLI and Kimi CLI record only a hash of the project path, Grok Build only its folder's name.
         // A response store names each response's folder itself.
-        case .geminiCLI, .kimiCLI, .grokBuild, .goose, .zcode: nil
+        case .geminiCLI, .kimiCLI, .grokBuild, .goose, .zcode, .openCode, .kilo: nil
         }
     }
 }

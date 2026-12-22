@@ -13,6 +13,8 @@ public enum Provider: String, Codable, CaseIterable, Sendable {
     case grokBuild = "grok_build"
     case goose
     case zcode
+    case openCode = "opencode"
+    case kilo
 }
 
 public enum MetricAggregation: String, Codable, Sendable {

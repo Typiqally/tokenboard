@@ -15,10 +15,8 @@ struct ZCodeStore: ResponseStore {
                  "output_tokens", "reasoning_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
                  "computed_total_tokens"], of: "model_usage"
             )
-            var page = StorePage()
+            var page = StorePage(lastPosition: try database.lastPosition(of: "model_usage", selection))
             _ = try database.rows(Self.query(selection)) { row in
-                guard let position = row.integer(0) else { return }
-                page.lastPosition = max(page.lastPosition ?? 0, position)
                 guard row.text(3) != "running", let id = row.text(1), let session = row.text(2),
                       let completed = row.integer(5), let total = row.integer(11), total > 0 else { return }
                 let input = row.integer(6) ?? 0, cacheWrite = row.integer(9) ?? 0, cacheRead = row.integer(10) ?? 0

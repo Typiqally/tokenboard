@@ -15,6 +15,8 @@ extension Provider {
         case .grokBuild: "Grok Build"
         case .goose: "Goose"
         case .zcode: "ZCode"
+        case .openCode: "OpenCode"
+        case .kilo: "Kilo"
         }
     }
 }

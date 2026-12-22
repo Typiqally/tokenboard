@@ -17,6 +17,7 @@ public extension Provider {
         case .grokBuild: GrokAdapter.parserVersion
         case .goose: GooseStore.parserVersion
         case .zcode: ZCodeStore.parserVersion
+        case .openCode, .kilo: OpenCodeStore.parserVersion
         }
     }
 
@@ -35,6 +36,8 @@ public extension Provider {
         case .grokBuild: ".grok/sessions"
         case .goose: ".local/share/goose/sessions"
         case .zcode: ".zcode/cli/db"
+        case .openCode: ".local/share/opencode"
+        case .kilo: ".local/share/kilo"
         }
     }
 
@@ -43,7 +46,7 @@ public extension Provider {
     func isSessionLog(_ url: URL) -> Bool {
         guard SessionFiles.isCandidate(url) else { return false }
         let name = url.lastPathComponent
-        guard responseStore != nil || !SessionFiles.isDatabase(url) else { return false }
+        guard (responseStore != nil) == SessionFiles.isDatabase(url) else { return false }
         let folders = url.pathComponents.dropLast()
         return switch self {
         case .claudeCode, .codex, .pi: true
@@ -61,6 +64,9 @@ public extension Provider {
         case .grokBuild: name == "updates.jsonl"
         case .goose: name == "sessions.db"
         case .zcode: name == "db.sqlite"
+        // A release channel other than the main one has a database of its own.
+        case .openCode: name == "opencode.db" || name.hasPrefix("opencode-")
+        case .kilo: name == "kilo.db" || name.hasPrefix("kilo-")
         }
     }
 }
@@ -99,7 +105,7 @@ extension Provider {
             PiAdapter(provider: .openClaw, stableSourceID: stableSourceID, checkpointState: state)
         case .grokBuild:
             GrokAdapter(stableSourceID: stableSourceID, checkpointState: state)
-        case .goose, .zcode:
+        case .goose, .zcode, .openCode, .kilo:
             preconditionFailure("\(rawValue) is read through its response store")
         }
     }
