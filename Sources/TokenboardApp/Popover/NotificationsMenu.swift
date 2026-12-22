@@ -32,7 +32,7 @@ struct NotificationsMenuState: Equatable {
 }
 
 extension SettingsMenuBuilder {
-    /// Notifications ▸ Break & Workload Reminders · Tracking Problems · New Unpriced Models · Weekly Insight ·
+    /// Notifications ▸ Break & Workload Reminders, Tracking Problems, New Unpriced Models, Weekly Insight,
     /// API Equivalent Above ▸.
     func notificationsSubmenu(_ state: NotificationsMenuState) -> NSMenuItem {
         func toggle(_ title: String, _ command: SettingsMenuCommand, on: Bool) -> NSMenuItem {

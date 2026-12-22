@@ -44,11 +44,11 @@ final class WorkloadGuardAppTests: XCTestCase {
     func testTheFiveApprovedStatesReadLikeTheMockup() throws {
         let steady = try GuardScenario.steady.presentation()
         XCTAssertEqual(steady.pace.label, "Within your typical day")
-        XCTAssertTrue(steady.pace.detail.hasSuffix(" · limit 8h"), steady.pace.detail)
+        XCTAssertTrue(steady.pace.detail.hasSuffix(", limit 8h"), steady.pace.detail)
         XCTAssertTrue(steady.pace.accessibilityLabel.hasPrefix("Estimated focus 5 hours 15 minutes."), steady.pace.accessibilityLabel)
         XCTAssertTrue(steady.pace.accessibilityLabel.contains("your typical estimated focus is 4 hours 48 minutes"))
         XCTAssertNil(steady.banner)
-        XCTAssertEqual(steady.blockLine?.text, "25m in this block · break suggested at 1h 5m (your rhythm)")
+        XCTAssertEqual(steady.blockLine?.text, "25m in this block, break suggested at 1h 5m (your rhythm)")
         XCTAssertFalse(steady.week.lacksRestDay)
         XCTAssertNotNil(steady.week.usualFraction)
 
@@ -74,10 +74,10 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertTrue(week.week.isOverLimit)
 
         let learning = try GuardScenario.learning.presentation()
-        XCTAssertEqual(learning.pace.label, "Learning your rhythm · 4 of 10 days")
+        XCTAssertEqual(learning.pace.label, "Learning your rhythm, 4 of 10 days")
         XCTAssertNil(learning.pace.bandFractions)
         XCTAssertNil(learning.week.usualFraction)
-        XCTAssertEqual(learning.blockLine?.text, "25m in this block · break suggested at 1h")
+        XCTAssertEqual(learning.blockLine?.text, "25m in this block, break suggested at 1h")
     }
 
     func testTheNudgeAndBlockLineShowOnlyOnToday() throws {

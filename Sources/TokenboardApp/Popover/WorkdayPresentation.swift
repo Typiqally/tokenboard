@@ -134,7 +134,7 @@ enum TokenScopePresentation {
         case .gbp: "British Pound"
         case .cny: "Chinese Yuan"
         }
-        return "\(currency.rawValue) · \(name)"
+        return "\(name) (\(currency.rawValue))"
     }
 }
 
@@ -689,7 +689,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 index: nil
             ))
         }
-        return .rows(trailingTitle: "focus · \(scopeLabel)", rows: rows)
+        return .rows(trailingTitle: "focus, \(scopeLabel)", rows: rows)
     }
 
     private static func row(
@@ -784,12 +784,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             let project = projects.flatMap { offset < $0.count ? $0[offset] : nil }
             let density = densitySummary(block)
             let span = "\(clock.string(from: block.start))–\(clock.string(from: block.end))"
-                + " · \(ValueFormatter.duration(minutes: block.minuteCount))"
+                + ", \(ValueFormatter.duration(minutes: block.minuteCount))"
                 + (density.isEmpty ? "" : " (\(density))")
             return WorkdayTimelineBlock(
                 startFraction: fraction(block.start),
                 endFraction: fraction(block.end),
-                title: project.map { "\(span) · \($0.label)" } ?? span,
+                title: project.map { "\(span), \($0.label)" } ?? span,
                 projectIndex: project?.index,
                 density: blockDensity(block)
             )

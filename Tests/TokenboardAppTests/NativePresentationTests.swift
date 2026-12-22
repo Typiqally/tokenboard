@@ -220,8 +220,8 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(menuBar.items.map(\.state), [.on, .off, .off])
 
         let currencies = try XCTUnwrap(menu.item(withTitle: "Currency")?.submenu)
-        XCTAssertEqual(currencies.item(withTitle: "USD · US Dollar")?.isEnabled, true)
-        XCTAssertEqual(currencies.item(withTitle: "EUR · Euro")?.isEnabled, false,
+        XCTAssertEqual(currencies.item(withTitle: "US Dollar (USD)")?.isEnabled, true)
+        XCTAssertEqual(currencies.item(withTitle: "Euro (EUR)")?.isEnabled, false,
                        "a currency without installed exchange rates stays visible but disabled")
 
         XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .on)

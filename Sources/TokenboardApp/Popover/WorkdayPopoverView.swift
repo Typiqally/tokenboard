@@ -244,7 +244,7 @@ struct WorkdayPopoverView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(day.focusAccessibilityTitle)
             HStack(spacing: 5) {
-                Text("\(day.tokenTitle) · \(day.apiValueTitle)")
+                Text("\(day.tokenTitle), \(day.apiValueTitle)")
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

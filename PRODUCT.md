@@ -46,7 +46,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 ## Discord Activity
 
 - Off by default. The first enable shows the exact preview and the disclosure in a native alert; Cancel leaves it off. Consent is versioned (currently 4) and renewed whenever the disclosure changes.
-- Publish one narrow daily summary: `Playing Tokenboard`, `Focused 5h 40m today`, `46 tasks · 413M tokens`, the fixed `tokenboard` mark asset, and one static `View on GitHub` action. Never include provider, model, project, path, conversation, cost, timestamps, party data, or secrets.
+- Publish one narrow daily summary: `Playing Tokenboard`, `Focused 5h 40m today`, `46 tasks, 413M tokens`, the fixed `tokenboard` mark asset, and one static `View on GitHub` action. Never include provider, model, project, path, conversation, cost, timestamps, party data, or secrets.
 - Connect only to the running desktop client's documented local IPC socket. Retry when Discord launches or the Mac wakes; update after local refreshes and calendar changes; clear on disable or clean shutdown.
 
 ## Currency Conversion

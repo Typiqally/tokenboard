@@ -14,7 +14,7 @@ struct DatabaseRecoveryView: View {
                 .accessibilityLabel("Database recovery required: \(databaseMessage)")
 
             if let backup = model.settingsState.recoveryBackups.first {
-                Text("Latest backup · \(backup.modificationDate.formatted(date: .abbreviated, time: .shortened))")
+                Text("Latest backup: \(backup.modificationDate.formatted(date: .abbreviated, time: .shortened))")
                     .foregroundStyle(.secondary)
                 HStack {
                     Button("Reveal Data") { model.revealLocalData() }
