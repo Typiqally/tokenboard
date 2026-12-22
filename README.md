@@ -32,7 +32,7 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
 ## Release status
 
@@ -160,7 +160,7 @@ These, combined into one day, subagent sessions included:
 | Tool | Folder to choose | Good to know |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects` | |
-| OpenAI Codex | `~/.codex/sessions` | |
+| OpenAI Codex | `~/.codex/sessions` | Sessions you archived before the first import are not counted |
 | Gemini CLI | `~/.gemini/tmp` | No project split: its logs name no folder |
 | Pi | `~/.pi/agent/sessions` | |
 | Qwen Code | `~/.qwen/projects` | Subagent usage names no model, so it has no price |
@@ -184,7 +184,7 @@ No. It is an API-equivalent estimate at public list prices — useful for compar
 
 ### How do I see how many tokens I used in Claude Code or Codex today?
 
-Install Tokenboard, choose your `~/.claude` and `~/.codex` folders, and set ⚙︎ → Menu Bar Shows → Tokens. The menu bar then shows today's exact total, and the popover splits it by day with its API-equivalent cost. Switch ⚙︎ → Tokens to Input or Output to count only one side.
+Install Tokenboard, choose your `~/.claude/projects` and `~/.codex/sessions` folders, and set ⚙︎ → Menu Bar Shows → Tokens. The menu bar then shows today's exact total, and the popover splits it by day with its API-equivalent cost. Switch ⚙︎ → Tokens to Input or Output to count only one side.
 
 ### How much would my Claude Code usage cost at API prices?
 
