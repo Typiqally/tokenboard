@@ -16,7 +16,8 @@ enum ForeignDatabaseError: Error, Equatable {
 /// closed it. So the open mode follows what is there: with both files present, the shared index is mapped read-only;
 /// with no log to consider, the file is read as immutable and the read is discarded if the file changed meanwhile.
 ///
-/// The content is untrusted: no function or view in its schema runs with side effects, and a query has a deadline.
+/// The content is untrusted: views and triggers are off, its schema can call no unsafe function, and a query has a
+/// deadline.
 enum ForeignDatabase {
     static let queryTimeLimit: TimeInterval = 10
 
@@ -119,6 +120,12 @@ final class ForeignDatabaseReader {
             return ProcessInfo.processInfo.systemUptime > deadline.uptime ? 1 : 0
         }, Unmanaged.passUnretained(deadline).toOpaque())
         do {
+            for (option, enabled) in [
+                (SQLITE_DBCONFIG_DEFENSIVE, 1), (SQLITE_DBCONFIG_ENABLE_VIEW, 0), (SQLITE_DBCONFIG_ENABLE_TRIGGER, 0)
+            ] as [(Int32, Int32)] {
+                let result = tokenboard_sqlite3_db_config_flag(handle, option, enabled)
+                guard result == SQLITE_OK else { throw Self.failure(result) }
+            }
             try execute("PRAGMA query_only = ON")
             try execute("PRAGMA trusted_schema = OFF")
         } catch {
@@ -141,7 +148,12 @@ final class ForeignDatabaseReader {
 
     /// The columns of `table`, empty when there is no such table: what a reader checks before it queries.
     func columns(of table: String) throws -> Set<String> {
-        try Set(rows("SELECT name FROM pragma_table_info(?)", [.text(table)]) { $0.text(0) }.compactMap { $0 })
+        try Set(rows(
+            """
+            SELECT info.name FROM sqlite_schema AS stored, pragma_table_info(stored.name) AS info
+            WHERE stored.type = 'table' AND stored.name = ?
+            """, [.text(table)]
+        ) { $0.text(0) }.compactMap { $0 })
     }
 
     func rows<Row>(

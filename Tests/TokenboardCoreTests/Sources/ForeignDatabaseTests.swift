@@ -52,9 +52,12 @@ final class ForeignDatabaseTests: XCTestCase {
             try FileManager.default.copyItem(atPath: database.path + suffix, toPath: crashed.path + suffix)
         }
         try writer.close()
-        let before = try contents()
-        XCTAssertEqual(try ids(in: crashed), ["a", "b"])
-        XCTAssertEqual(try contents(), before)
+        for damagesIndex in [false, true] {
+            if damagesIndex { try Data(count: 32_768).write(to: URL(filePath: crashed.path + "-shm")) }
+            let before = try contents()
+            XCTAssertEqual(try ids(in: crashed), ["a", "b"], "index damaged: \(damagesIndex)")
+            XCTAssertEqual(try contents(), before)
+        }
     }
 
     func testWaitsWhenALogHasNoIndexOrARollbackJournalIsPresent() throws {
@@ -98,6 +101,14 @@ final class ForeignDatabaseTests: XCTestCase {
         }) { XCTAssertEqual($0 as? ForeignDatabaseError, .notReady) }
         XCTAssertEqual(try ids(), ["a"])
         try writer.close()
+    }
+
+    func testAViewPosingAsATableIsNotRead() throws {
+        let writer = try writer()
+        try writer.execute("CREATE VIEW posing AS SELECT id, tokens FROM message;")
+        try writer.close()
+        XCTAssertEqual(try ForeignDatabase.read(database) { try $0.columns(of: "posing") }, [])
+        XCTAssertThrowsError(try ForeignDatabase.read(database) { try $0.rows("SELECT id FROM posing") { $0.text(0) } })
     }
 
     func testReportsColumnsAndDoesNotConvertTypes() throws {
