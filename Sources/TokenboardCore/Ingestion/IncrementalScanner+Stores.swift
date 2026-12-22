@@ -162,7 +162,7 @@ extension IncrementalScanner {
         file: URL,
         provider: Provider,
         store: any ProjectDetailStore,
-        isCurrent: () -> Bool
+        generation: UInt64
     ) async throws {
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: responses.sourceID(of: file))
         guard let source = BilledResponseSource(fingerprint: fingerprint),
@@ -176,7 +176,7 @@ extension IncrementalScanner {
         var found = Set<Int64>()
         for isFull in [false, true] where found.count < end - start {
             try await forEachPage(of: responses, in: file, isFull: isFull) { page in
-                guard isCurrent() else { return false }
+                guard isCurrentProjectDetail(generation) else { return false }
                 var entries: [(usage: NormalizedUsage, id: BilledResponseID, directory: String?)] = []
                 for response in page.responses {
                     guard let contribution = try await contribution(of: response, fingerprint: fingerprint),
@@ -202,7 +202,7 @@ extension IncrementalScanner {
                 return found.count < end - start
             }
         }
-        guard isCurrent() else { return }
+        guard isCurrentProjectDetail(generation) else { return }
         checkpoint.offset = end
         _ = try await store.commitProjectDetail(
             aggregator.rows, labels: aggregator.projects, fingerprint: fingerprint, expectedOffset: start, checkpoint: checkpoint

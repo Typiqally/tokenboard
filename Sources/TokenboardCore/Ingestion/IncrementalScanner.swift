@@ -641,6 +641,11 @@ public actor IncrementalScanner {
         return ScanOutcome(committedUsageRecords: requestCount, skippedRecords: 0, finalOffset: countedFrom)
     }
 
+    /// Whether a replay started at `generation` may still write: detail is on and was not turned off since.
+    func isCurrentProjectDetail(_ generation: UInt64) -> Bool {
+        projectDetailEnabled && projectDetailGeneration == generation
+    }
+
     /// Replays the prefix that usage import already accepted, from the source's own detail checkpoint, and
     /// attributes each deduplicated usage record to the project in effect on its line.
     ///
@@ -649,9 +654,9 @@ public actor IncrementalScanner {
     /// its own checkpoint, so it is resumable and a repeat or crash never counts a line twice.
     private func replayProjectDetail(file: URL, provider: Provider, store: any ProjectDetailStore) async throws {
         let generation = projectDetailGeneration
-        func isCurrent() -> Bool { projectDetailEnabled && projectDetailGeneration == generation }
+        func isCurrent() -> Bool { isCurrentProjectDetail(generation) }
         if let responses = provider.responseStore {
-            return try await replayProjectDetail(of: responses, file: file, provider: provider, store: store, isCurrent: isCurrent)
+            return try await replayProjectDetail(of: responses, file: file, provider: provider, store: store, generation: generation)
         }
 
         let source = try RetainedSourceFile(url: file)
