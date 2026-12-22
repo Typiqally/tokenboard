@@ -37,6 +37,11 @@ public enum PricingLedgerError: Error, Equatable, Sendable {
     case invalidImportMetadata
 }
 
+private struct SkippedRecordCounts {
+    var total = 0
+    var byProvider: [Provider: Int] = [:]
+}
+
 public actor SQLiteLedger: LedgerStore {
     private var connection: SQLiteConnection?
     private let backupDirectory: URL
@@ -47,6 +52,8 @@ public actor SQLiteLedger: LedgerStore {
     private let migrations: [Migration]
     /// When expired billed responses were last pruned by this process; see `pruneBilledResponsesIfDue`.
     var lastBilledResponsePrune: Date?
+    /// Nil until counted, and again after a write that can change the counts; see `skippedRecordCounts`.
+    private var rememberedSkippedRecordCounts: SkippedRecordCounts?
 
     public init(
         databaseURL: URL,
@@ -123,53 +130,50 @@ public actor SQLiteLedger: LedgerStore {
     }
 
     public func skippedRecordCount() throws -> Int {
-        let connection = try requiredConnection()
-        let statement = try prepare(
-            "SELECT COUNT(*) FROM skipped_records;",
-            using: connection
-        )
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW else {
-            throw failure(sqlite3_errcode(connection.handle), using: connection)
-        }
-        let value = sqlite3_column_int64(statement, 0)
-        guard value >= 0, let count = Int(exactly: value) else {
-            throw LedgerError.corruptData("skipped-record count is invalid")
-        }
-        return count
+        try skippedRecordCounts().total
     }
 
     public func skippedRecordCountsByProvider() throws -> [Provider: Int] {
+        try skippedRecordCounts().byProvider
+    }
+
+    /// The app asks for these after every log write, and they almost never change, so they are counted once and
+    /// kept until a write that can change them.
+    private func skippedRecordCounts() throws -> SkippedRecordCounts {
         let connection = try requiredConnection()
+        if let rememberedSkippedRecordCounts { return rememberedSkippedRecordCounts }
         let statement = try prepare(
             """
-            SELECT source_checkpoints.provider, COUNT(*)
-            FROM skipped_records
-            JOIN source_checkpoints
-              ON source_checkpoints.fingerprint = skipped_records.source_fingerprint
-            GROUP BY source_checkpoints.provider
-            ORDER BY source_checkpoints.provider;
+            SELECT source_checkpoints.provider, SUM(skipped.quantity)
+            FROM (
+              SELECT source_fingerprint, COUNT(*) AS quantity FROM skipped_records GROUP BY source_fingerprint
+            ) AS skipped
+            LEFT JOIN source_checkpoints ON source_checkpoints.fingerprint = skipped.source_fingerprint
+            GROUP BY source_checkpoints.provider;
             """,
             using: connection
         )
         defer { sqlite3_finalize(statement) }
-        var counts: [Provider: Int] = [:]
+        var counts = SkippedRecordCounts()
         while true {
             let result = sqlite3_step(statement)
-            if result == SQLITE_DONE { return counts }
+            if result == SQLITE_DONE { break }
             guard result == SQLITE_ROW else {
                 throw failure(result, using: connection)
             }
-            let rawProvider = try sqliteText(statement, at: 0, using: connection)
-            guard let provider = Provider(rawValue: rawProvider) else {
+            guard let count = Int(exactly: sqlite3_column_int64(statement, 1)), count >= 0 else {
+                throw LedgerError.corruptData("skipped-record count is invalid")
+            }
+            counts.total += count
+            // A record whose source has no checkpoint belongs to no provider.
+            guard sqlite3_column_type(statement, 0) != SQLITE_NULL else { continue }
+            guard let provider = Provider(rawValue: try sqliteText(statement, at: 0, using: connection)) else {
                 throw LedgerError.corruptData("skipped-record provider is invalid")
             }
-            let rawCount = sqlite3_column_int64(statement, 1)
-            guard rawCount >= 0, let count = Int(exactly: rawCount) else {
-                throw LedgerError.corruptData("skipped-record provider count is invalid")
-            }
-            counts[provider] = count
+            counts.byProvider[provider] = count
         }
+        rememberedSkippedRecordCounts = counts
+        return counts
     }
 
     public func commit(
@@ -228,6 +232,9 @@ public actor SQLiteLedger: LedgerStore {
         let checkpointMetrics = try encodedJSON(checkpoint.cumulativeMetrics)
         let adapterState = try encodedJSON(checkpoint.adapterState)
 
+        // New skipped records change the counts, and a source's first checkpoint gives its records a provider.
+        let changesSkippedRecordCounts = try !skipped.isEmpty || self.checkpoint(for: checkpoint.fingerprint) == nil
+
         try connection.beginTransaction()
         do {
             try insertBilledResponseClaims(claims, using: connection)
@@ -253,6 +260,9 @@ public actor SQLiteLedger: LedgerStore {
         } catch {
             try? connection.rollbackTransaction()
             throw error
+        }
+        if changesSkippedRecordCounts {
+            rememberedSkippedRecordCounts = nil
         }
         if !claims.isEmpty {
             pruneBilledResponsesIfDue()
@@ -519,6 +529,7 @@ public actor SQLiteLedger: LedgerStore {
             }
             try moveBilledResponses(from: legacyFingerprint, to: fingerprint, using: connection)
             try connection.commitTransaction()
+            rememberedSkippedRecordCounts = nil
             return true
         } catch {
             try? connection.rollbackTransaction()

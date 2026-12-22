@@ -406,6 +406,81 @@ final class SQLiteLedgerTests: XCTestCase {
         try await reopened.shutdown()
     }
 
+    /// The counts are remembered between reads, so every write that can change them has to be seen.
+    func testSkippedRecordCountsFollowEveryWriteThatChangesThem() async throws {
+        let (ledger, directory) = try makeLedger()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await ledger.migrate()
+        let empty = try await ledger.skippedRecordCountsByProvider()
+        XCTAssertEqual(empty, [:])
+
+        try await ledger.commit([], skipped: [skippedRecord()], checkpoint: checkpoint(provider: .codex))
+        var total = try await ledger.skippedRecordCount()
+        var counts = try await ledger.skippedRecordCountsByProvider()
+        XCTAssertEqual(total, 1)
+        XCTAssertEqual(counts, [.codex: 1])
+
+        try await ledger.commit([], skipped: [], checkpoint: checkpoint(provider: .codex, byteOffset: 240))
+        counts = try await ledger.skippedRecordCountsByProvider()
+        XCTAssertEqual(counts, [.codex: 1])
+
+        // A record whose source has no checkpoint yet counts in the total, and joins its provider with the checkpoint.
+        try await ledger.commit(
+            [],
+            skipped: [skippedRecord(fingerprint: fingerprintB, recordHash: String(repeating: "e", count: 64))],
+            checkpoint: checkpoint(provider: .codex, byteOffset: 360)
+        )
+        total = try await ledger.skippedRecordCount()
+        counts = try await ledger.skippedRecordCountsByProvider()
+        XCTAssertEqual(total, 2)
+        XCTAssertEqual(counts, [.codex: 1])
+        try await ledger.commit([], skipped: [], checkpoint: checkpoint(fingerprint: fingerprintB, provider: .claudeCode))
+        counts = try await ledger.skippedRecordCountsByProvider()
+        XCTAssertEqual(counts, [.codex: 1, .claudeCode: 1])
+    }
+
+    /// Opt-in: reads the counts after each of many log writes, over a synthetic ledger with a long history.
+    func testSkippedRecordCountReadsStayCheapAfterEachWrite() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["TOKENBOARD_RUN_BENCHMARK"] == "1",
+            "Set TOKENBOARD_RUN_BENCHMARK=1 to run the skipped-record benchmark"
+        )
+        let (ledger, directory) = try makeLedger()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await ledger.migrate()
+        for source in 0..<2_000 {
+            let fingerprint = String(format: "%064x", source + 1)
+            try await ledger.commit(
+                [],
+                skipped: (0..<50).map { index in
+                    SkippedRecord(
+                        sourceFingerprint: fingerprint,
+                        byteOffset: Int64(index),
+                        recordHash: String(format: "%064x", index),
+                        parserVersion: 1,
+                        reason: "malformed_record"
+                    )
+                },
+                checkpoint: checkpoint(fingerprint: fingerprint)
+            )
+        }
+        let clock = ContinuousClock()
+        var reading = Duration.zero
+        for write in 0..<20 {
+            try await ledger.commit(
+                [], skipped: [], checkpoint: checkpoint(fingerprint: String(format: "%064x", 1), byteOffset: Int64(write))
+            )
+            let start = clock.now
+            let total = try await ledger.skippedRecordCount()
+            let counts = try await ledger.skippedRecordCountsByProvider()
+            reading += clock.now - start
+            XCTAssertEqual(total, 100_000)
+            XCTAssertEqual(counts, [.codex: 100_000])
+        }
+        print("skipped-record counts: \(reading / 20) per write over 100,000 records")
+        XCTAssertLessThan(reading / 20, .milliseconds(1))
+    }
+
     func testExistingQuantityOverflowRollsBackUsageSkippedRecordsAndCheckpoint() async throws {
         let (ledger, directory) = try makeLedger()
         try await ledger.migrate()

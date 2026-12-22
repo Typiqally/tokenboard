@@ -8,7 +8,7 @@ final class BundledCatalogTests: XCTestCase {
         let catalog = try PricingCatalogValidator().validate(PricingCatalogLoader().load(data))
 
         XCTAssertEqual(catalog.schemaVersion, 2)
-        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-14")
+        XCTAssertEqual(catalog.catalogID, "tokenboard-2026-12-22")
         let latestAliases: Set<String> = [
                 "claude-fable-5",
                 "claude-fable-5-1",
@@ -150,17 +150,17 @@ final class BundledCatalogTests: XCTestCase {
 
         let exchangeRates = try XCTUnwrap(catalog.exchangeRates)
         XCTAssertEqual(exchangeRates.baseCurrency, .usd)
-        XCTAssertEqual(exchangeRates.effectiveDate, "2026-12-14")
-        XCTAssertEqual(exchangeRates.verifiedAt, "2026-12-14")
+        XCTAssertEqual(exchangeRates.effectiveDate, "2026-12-22")
+        XCTAssertEqual(exchangeRates.verifiedAt, "2026-12-22")
         XCTAssertEqual(
             exchangeRates.provenanceURL.absoluteString,
             "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
         )
         XCTAssertEqual(exchangeRates.rates[.usd], 1)
-        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.929886554"))
-        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "161.865352427"))
-        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.776808629"))
-        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.692021573"))
+        XCTAssertEqual(exchangeRates.rates[.eur], Decimal(string: "0.935453695"))
+        XCTAssertEqual(exchangeRates.rates[.jpy], Decimal(string: "161.683816651"))
+        XCTAssertEqual(exchangeRates.rates[.gbp], Decimal(string: "0.782123480"))
+        XCTAssertEqual(exchangeRates.rates[.cny], Decimal(string: "6.706454630"))
     }
 
     func testDecemberCatalogAddsTheCurrentClaudeAndOpenAIModels() throws {
@@ -192,6 +192,13 @@ final class BundledCatalogTests: XCTestCase {
             try assertRate(in: catalog, modelID: id, from: released, prices: prices,
                            provenance: openAIPricing, verifiedAt: "2026-12-01")
         }
+        // Released 2026-12-21 per the platform release notes, at the prices of the models they follow.
+        try assertRate(in: catalog, modelID: "claude-opus-5-6", from: "2026-12-21",
+                       prices: claudePrices(input: "4", cacheRead: "0.2", cacheWrite5m: "5", cacheWrite1h: "8", output: "20"),
+                       provenance: anthropicPricing, verifiedAt: "2026-12-22")
+        try assertRate(in: catalog, modelID: "claude-sonnet-5-6", from: "2026-12-21",
+                       prices: claudePrices(input: "2", cacheRead: "0.1", cacheWrite5m: "2.5", cacheWrite1h: "4", output: "10"),
+                       provenance: anthropicPricing, verifiedAt: "2026-12-22")
         // GPT-6.3 Astra: released 2026-12-11 per the API changelog; short-context Standard prices.
         try assertRate(in: catalog, modelID: "gpt-6.3-astra", from: "2026-12-11",
                        prices: openAIPrices(input: "8", cacheRead: "0.4", cacheWrite: "10", output: "40"),

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "catalogID": "tokenboard-2026-12-14",
-  "generatedAt": "2026-12-14T22:48:27Z",
+  "catalogID": "tokenboard-2026-12-22",
+  "generatedAt": "2026-12-22T23:32:06Z",
   "origin": {
     "kind": "tokenboard_repository",
     "url": "https://raw.githubusercontent.com/Typiqally/tokenboard/main/Resources/tokenboard-pricing.json"
@@ -1647,19 +1647,71 @@
           "verifiedAt": "2026-12-14"
         }
       ]
+    },
+    {
+      "provider": "claude_code",
+      "canonicalModelID": "claude-opus-5-6",
+      "aliases": [
+        {
+          "observedModelID": "claude-opus-5-6",
+          "effectiveFrom": "2026-12-21",
+          "effectiveTo": null
+        }
+      ],
+      "rates": [
+        {
+          "effectiveFrom": "2026-12-21",
+          "effectiveTo": null,
+          "prices": {
+            "input_uncached": "4.00",
+            "input_cache_read": "0.20",
+            "input_cache_write_5m": "5.00",
+            "input_cache_write_1h": "8.00",
+            "output": "20.00"
+          },
+          "provenanceURL": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verifiedAt": "2026-12-22"
+        }
+      ]
+    },
+    {
+      "provider": "claude_code",
+      "canonicalModelID": "claude-sonnet-5-6",
+      "aliases": [
+        {
+          "observedModelID": "claude-sonnet-5-6",
+          "effectiveFrom": "2026-12-21",
+          "effectiveTo": null
+        }
+      ],
+      "rates": [
+        {
+          "effectiveFrom": "2026-12-21",
+          "effectiveTo": null,
+          "prices": {
+            "input_uncached": "2.00",
+            "input_cache_read": "0.10",
+            "input_cache_write_5m": "2.50",
+            "input_cache_write_1h": "4.00",
+            "output": "10.00"
+          },
+          "provenanceURL": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verifiedAt": "2026-12-22"
+        }
+      ]
     }
   ],
   "exchangeRates": {
     "baseCurrency": "USD",
-    "effectiveDate": "2026-12-14",
-    "verifiedAt": "2026-12-14",
+    "effectiveDate": "2026-12-22",
+    "verifiedAt": "2026-12-22",
     "provenanceURL": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
     "rates": {
       "USD": "1",
-      "EUR": "0.929886554",
-      "JPY": "161.865352427",
-      "GBP": "0.776808629",
-      "CNY": "6.692021573"
+      "EUR": "0.935453695",
+      "JPY": "161.683816651",
+      "GBP": "0.782123480",
+      "CNY": "6.706454630"
     }
   }
 }
