@@ -55,7 +55,7 @@ public struct AgentPromptBuilder: Sendable {
 
     private var hostPolicy: String {
         Provider.allCases.compactMap(\.pricingSource).map { source in
-            let hosts = source.hosts.dropLast().joined(separator: ", ") + ", or " + (source.hosts.last ?? "")
+            let hosts = source.hosts.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))
             return "For \(source.vendor) model pricing, use exact hosts \(hosts)."
         }.joined(separator: " ")
     }

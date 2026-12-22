@@ -59,11 +59,11 @@ extension Provider {
         case .geminiCLI:
             ("Google/Gemini", ["ai.google.dev", "aistudio.google.com", "cloud.google.com"])
         case .qwenCode:
-            ("Alibaba/Qwen", ["www.alibabacloud.com", "help.aliyun.com"])
+            ("Alibaba/Qwen", ["www.alibabacloud.com"])
         case .kimiCode:
             ("Moonshot/Kimi", ["platform.moonshot.ai", "platform.kimi.ai"])
         case .grokBuild:
-            ("xAI/Grok", ["x.ai", "docs.x.ai"])
+            ("xAI/Grok", ["docs.x.ai", "docs.grok.com"])
         case .pi, .kimiCLI, .copilotCLI, .openClaw:
             nil
         }
