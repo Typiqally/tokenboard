@@ -516,14 +516,15 @@ public struct UsageQueryService: Sendable {
         pricing: PricingSnapshot,
         priceResolver: PriceResolver
     ) throws -> UsageBreakdown {
-        let resolution = try priceResolver.resolve(rows: rows)
+        let analysis = try priceResolver.analyze(rows: rows)
+        let resolution = analysis.resolution
         return UsageBreakdown(
             tokenTotal: resolution.tokenTotal,
             knownAPIEquivalentUSD: resolution.knownUSD,
             unpricedTokens: resolution.unpricedTokens,
             exchangeRates: pricing.latestExchangeRates,
             providers: try providerBreakdown(rows),
-            models: try modelBreakdown(rows),
+            models: analysis.models,
             tokenTypes: try tokenTypeBreakdown(rows)
         )
     }
@@ -540,27 +541,6 @@ public struct UsageQueryService: Sendable {
                 if $0.tokenTotal != $1.tokenTotal { return $0.tokenTotal > $1.tokenTotal }
                 return $0.provider.rawValue < $1.provider.rawValue
             }
-    }
-
-    private func modelBreakdown(
-        _ rows: [DailyUsageRow]
-    ) throws -> [ModelUsageBreakdown] {
-        var totals: [ModelBreakdownKey: Int64] = [:]
-        for row in rows where row.aggregation == .additive {
-            let key = ModelBreakdownKey(provider: row.provider, observedModelID: row.observedModelID)
-            totals[key] = try checkedAdd(totals[key, default: 0], row.quantity)
-        }
-        return totals.map {
-            ModelUsageBreakdown(
-                provider: $0.key.provider,
-                observedModelID: $0.key.observedModelID,
-                tokenTotal: $0.value
-            )
-        }.sorted {
-            if $0.tokenTotal != $1.tokenTotal { return $0.tokenTotal > $1.tokenTotal }
-            if $0.provider != $1.provider { return $0.provider.rawValue < $1.provider.rawValue }
-            return $0.observedModelID < $1.observedModelID
-        }
     }
 
     private func tokenTypeBreakdown(
@@ -589,11 +569,6 @@ public struct UsageQueryService: Sendable {
         guard !overflow else { throw UsageHistoryError.tokenTotalOverflow }
         return result
     }
-}
-
-private struct ModelBreakdownKey: Hashable {
-    let provider: Provider
-    let observedModelID: String
 }
 
 private struct HistoryIntervals {

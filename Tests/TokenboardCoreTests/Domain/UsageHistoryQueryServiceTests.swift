@@ -252,8 +252,14 @@ final class UsageHistoryQueryServiceTests: XCTestCase {
             ProviderUsageBreakdown(provider: .claudeCode, tokenTotal: 70)
         ])
         XCTAssertEqual(snapshot.breakdown.models, [
-            ModelUsageBreakdown(provider: .codex, observedModelID: "gpt-5", tokenTotal: 180),
-            ModelUsageBreakdown(provider: .claudeCode, observedModelID: "claude-opus-4-1", tokenTotal: 70)
+            ModelUsageBreakdown(
+                provider: .codex, observedModelID: "gpt-5",
+                tokenTotal: 180, knownAPIEquivalentUSD: 0, unpricedTokens: 180
+            ),
+            ModelUsageBreakdown(
+                provider: .claudeCode, observedModelID: "claude-opus-4-1",
+                tokenTotal: 70, knownAPIEquivalentUSD: 0, unpricedTokens: 70
+            )
         ])
         XCTAssertEqual(snapshot.breakdown.tokenTypes, [
             TokenTypeUsageBreakdown(category: .input, tokenTotal: 110),

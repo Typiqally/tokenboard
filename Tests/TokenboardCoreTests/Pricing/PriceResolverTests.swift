@@ -87,6 +87,57 @@ final class PriceResolverTests: XCTestCase {
         ])
     }
 
+    func testSplitsTokensKnownCostAndUnpricedTokensByModelInOnePass() throws {
+        let opaqueIdentifier = "unknown-" + String(repeating: "c", count: 64)
+        let rows = [
+            row(day: "2026-08-05", model: "gpt-observed", metric: .inputUncached, quantity: 1_000_000),
+            row(day: "2026-08-06", model: "gpt-observed", metric: .inputUncached, quantity: 1_000_000),
+            // No output rate: this model is only partly priced.
+            row(day: "2026-08-05", model: "gpt-observed", metric: .output, quantity: 500_000),
+            row(day: "2026-08-05", model: "gpt-free", metric: .inputUncached, quantity: 700_000),
+            row(day: "2026-08-05", provider: .claudeCode, model: "claude-new", metric: .output, quantity: 700_000),
+            row(day: "2026-08-05", model: opaqueIdentifier, metric: .output, quantity: 5),
+            row(
+                day: "2026-08-05",
+                model: "gpt-observed",
+                metric: .detailReasoningOutput,
+                aggregation: .informationalSubset,
+                quantity: 9_000
+            )
+        ]
+        let resolver = try PriceResolver(pricing: pricing(
+            aliases: [alias(model: "gpt-observed"), alias(model: "gpt-free", canonical: "gpt-free")],
+            rates: [
+                rate(metric: .inputUncached, usd: "2", from: "2026-01-01"),
+                rate(canonical: "gpt-free", metric: .inputUncached, usd: "0", from: "2026-01-01")
+            ]
+        ))
+
+        let analysis = try resolver.analyze(rows: rows)
+
+        XCTAssertEqual(analysis.models, [
+            ModelUsageBreakdown(
+                provider: .codex, observedModelID: "gpt-observed",
+                tokenTotal: 2_500_000, knownAPIEquivalentUSD: 4, unpricedTokens: 500_000
+            ),
+            ModelUsageBreakdown(
+                provider: .claudeCode, observedModelID: "claude-new",
+                tokenTotal: 700_000, knownAPIEquivalentUSD: 0, unpricedTokens: 700_000
+            ),
+            ModelUsageBreakdown(
+                provider: .codex, observedModelID: "gpt-free",
+                tokenTotal: 700_000, knownAPIEquivalentUSD: 0, unpricedTokens: 0
+            ),
+            ModelUsageBreakdown(
+                provider: .codex, observedModelID: opaqueIdentifier,
+                tokenTotal: 5, knownAPIEquivalentUSD: 0, unpricedTokens: 5
+            )
+        ], "sorted by tokens, then provider; free and unpriced stay distinct")
+        XCTAssertEqual(analysis.models.reduce(0) { $0 + $1.tokenTotal }, analysis.resolution.tokenTotal)
+        XCTAssertEqual(analysis.models.reduce(0) { $0 + $1.unpricedTokens }, analysis.resolution.unpricedTokens)
+        XCTAssertEqual(analysis.models.reduce(Decimal.zero) { $0 + $1.knownAPIEquivalentUSD }, analysis.resolution.knownUSD)
+    }
+
     func testResolvesEachAdditiveRowUsingHistoricalAliasAndExactMetricRate() throws {
         let rows = [
             row(day: "2026-08-31", model: "gpt-observed", metric: .inputUncached, quantity: 1_000_000),
