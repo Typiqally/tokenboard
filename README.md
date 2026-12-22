@@ -165,13 +165,20 @@ These, combined into one day, subagent sessions included:
 | Qwen Code | `~/.qwen/projects` | Subagent usage names no model, so it has no price |
 | Kimi Code | `~/.kimi-code/sessions` | |
 | Kimi CLI | `~/.kimi/sessions` | Its logs name no model, so tokens count without a price |
-| GitHub Copilot CLI | `~/.copilot/session-state` | From about version 1.0.93 (October 2026); older logs hold no exact counts. Claude cache writes have no price |
+| GitHub Copilot CLI | `~/.copilot/session-state` | From about version 1.0.93 (October 2026); older logs hold no exact counts |
 | OpenClaw | `~/.openclaw/agents` | Versions before 2026.8.1, which moved sessions to a database |
 | Grok Build | `~/.grok/sessions` | Usage is logged per turn; no project split |
+| OpenCode | `~/.local/share/opencode` | Versions 1.2 and later, version 2 included. Session titles are not counted, and turns run through Claude Code count as Claude Code |
+| Kilo | `~/.local/share/kilo` | The CLI and current extension; the older extension's own task files name no model and are not counted |
+| Goose | `~/.local/share/goose/sessions` | From version 1.42; older sessions hold only a running total |
+| ZCode | `~/.zcode/cli/db` | |
+| Cline | `~/.cline/data/sessions` | Since September 2026 Cline leaves separately reported reasoning tokens out of its files, so output can read low. For the extension before version 4, choose its `tasks` folder instead |
 
 Claude Code and Codex are checked against real logs. The others arrive with 0.11.0, which is not released yet; until then they need a [build from source](#build-from-source). They are built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
 
-Tools that keep sessions in a database or rewrite one file per session, such as OpenCode, Goose and Cline, are not supported yet. Tokenboard cannot count tools that keep no exact count per response on your Mac: Cursor, Warp, Devin, Codebuff, Factory Droid (session totals only) and Amp (new threads are kept on its servers).
+Claude cache writes made through a tool that logs them as one number (Copilot CLI and the last five in the table) have no price, because their price depends on a lifetime the log leaves out.
+
+Tokenboard cannot count tools that keep no exact count per response on your Mac: Cursor, Warp, Devin, Codebuff, Hermes and Factory Droid (running totals only), Amp (new threads are kept on its servers), OpenClaw from 2026.8.1 (compressed records) and Roo Code (no model, and an input count whose meaning changed).
 
 ### Does it need an API key or send my data anywhere?
 
@@ -252,7 +259,7 @@ Contributions are welcome when they keep Tokenboard's boundaries: native macOS b
 
 ## Known limits
 
-- Totals depend on the local JSONL formats of the supported tools; unknown formats are skipped and reported.
+- Totals depend on the local log and database formats of the supported tools; unknown formats are skipped and reported.
 - Codex responses carry no response ID, so a Codex response copied into a second log counts twice.
 - Lines count only your own commits in repositories an agent worked in during the last 120 days; uncommitted work counts once it is committed.
 - Days and hours always follow the time zone your Mac is in now, including after travel.
