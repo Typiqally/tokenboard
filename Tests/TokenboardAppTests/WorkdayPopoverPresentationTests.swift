@@ -222,6 +222,13 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(StatusItemPresentation.todayFocusMinutes(state: state, now: now), 117)
     }
 
+    func testTheFocusTooltipNamesTheWeightsTheGradingUses() {
+        XCTAssertEqual(
+            WorkdayPopoverPresentation.densityWeightHelp,
+            "Focus counts each level by how much work happened: trickle 10%, light 35%, steady 65%, dense 100%, peak 100% of its time."
+        )
+    }
+
     func testBaselineTitleNamesThePersonalMedianOrHowLongTheFixedLevelsLast() {
         XCTAssertEqual(
             WorkdayPopoverPresentation.densityBaselineTitle(WorkDensityBaseline(toolCalls: 38, activeDayCount: 20, isPersonal: true)),

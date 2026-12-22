@@ -238,7 +238,7 @@ struct WorkdayPopoverView: View {
                         .font(.system(size: 13))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .help("Light work (under 10 tool calls a quarter hour) counts 25%, steady work 60%, dense work in full.")
+                        .help(WorkdayPopoverPresentation.densityWeightHelp)
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -305,9 +305,12 @@ struct WorkdayPopoverView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, WorkdayPopoverMetrics.inset)
+        // Keeps a wide value, such as thousands of lines added and removed, off the divider.
+        .padding(.trailing, 6)
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }

@@ -553,6 +553,13 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         return "Each quarter hour is graded by its tool calls against your median: " + ranges.joined(separator: ", ") + "."
     }()
 
+    /// How much of its time each level counts for in the headline focus, from the policy.
+    static let densityWeightHelp: String = {
+        let policy = WorkDensityPolicy.standard
+        let weights = WorkDensityTier.allCases.map { "\(densityTitle($0).lowercased()) \(policy.percent(for: $0))%" }
+        return "Focus counts each level by how much work happened: " + weights.joined(separator: ", ") + " of its time."
+    }()
+
     /// A week bar's fill, densest at the base: each tier's share of the graded focus.
     static func weekBarDensity(_ density: WorkDensityMinutes) -> [WorkdayDensityRun] {
         let policy = WorkDensityPolicy.standard
