@@ -18,6 +18,7 @@ public extension Provider {
         case .goose: GooseStore.parserVersion
         case .zcode: ZCodeStore.parserVersion
         case .openCode, .kilo: OpenCodeStore.parserVersion
+        case .cline: ClineStore.parserVersion
         }
     }
 
@@ -38,6 +39,7 @@ public extension Provider {
         case .zcode: ".zcode/cli/db"
         case .openCode: ".local/share/opencode"
         case .kilo: ".local/share/kilo"
+        case .cline: ".cline/data/sessions"
         }
     }
 
@@ -46,7 +48,7 @@ public extension Provider {
     func isSessionLog(_ url: URL) -> Bool {
         guard SessionFiles.isCandidate(url) else { return false }
         let name = url.lastPathComponent
-        guard (responseStore != nil) == SessionFiles.isDatabase(url) else { return false }
+        guard (responseStore != nil) == SessionFiles.isStore(url) else { return false }
         let folders = url.pathComponents.dropLast()
         return switch self {
         case .claudeCode, .codex, .pi: true
@@ -67,6 +69,7 @@ public extension Provider {
         // A release channel other than the main one has a database of its own.
         case .openCode: name == "opencode.db" || name.hasPrefix("opencode-")
         case .kilo: name == "kilo.db" || name.hasPrefix("kilo-")
+        case .cline: name.hasSuffix(ClineStore.sessionSuffix) || name == ClineStore.taskFileName
         }
     }
 }
@@ -105,7 +108,7 @@ extension Provider {
             PiAdapter(provider: .openClaw, stableSourceID: stableSourceID, checkpointState: state)
         case .grokBuild:
             GrokAdapter(stableSourceID: stableSourceID, checkpointState: state)
-        case .goose, .zcode, .openCode, .kilo:
+        case .goose, .zcode, .openCode, .kilo, .cline:
             preconditionFailure("\(rawValue) is read through its response store")
         }
     }

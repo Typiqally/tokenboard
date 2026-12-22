@@ -21,6 +21,8 @@ struct StorePage: Equatable {
     var responses: [StoredResponse] = []
     /// Where the next page starts; `nil` when no rows were left.
     var lastPosition: Int64?
+    /// Whether a response was left out that may be final without the file changing again.
+    var isUnfinished = false
 }
 
 /// Reads the finished responses of a tool that keeps them as records instead of appended lines.
@@ -32,10 +34,13 @@ protocol ResponseStore: Sendable {
     /// Names the store in the user's folder. Two files of the same name in one folder tree are one source.
     func sourceID(of file: URL) -> String
     func responses(in file: URL, _ selection: StoreSelection) throws -> StorePage
+    /// Whether a file is one session, read whole whatever the selection, instead of a database read in parts.
+    var isReadWhole: Bool { get }
 }
 
 extension ResponseStore {
     func sourceID(of file: URL) -> String { file.lastPathComponent }
+    var isReadWhole: Bool { false }
 }
 
 /// A store that lacks the tables its tool writes today: too old, too new, or another program's.
@@ -73,6 +78,7 @@ extension Provider {
         case .goose: GooseStore()
         case .zcode: ZCodeStore()
         case .openCode, .kilo: OpenCodeStore(provider: self)
+        case .cline: ClineStore()
         case .claudeCode, .codex, .geminiCLI, .pi, .qwenCode, .kimiCLI, .kimiCode, .copilotCLI, .openClaw, .grokBuild: nil
         }
     }

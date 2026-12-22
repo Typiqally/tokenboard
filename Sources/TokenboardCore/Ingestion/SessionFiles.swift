@@ -8,7 +8,13 @@ enum SessionFiles {
     private static let logSuffix = "-wal"
 
     static func isCandidate(_ url: URL) -> Bool {
-        url.pathExtension.lowercased() == "jsonl" || isDatabase(url)
+        url.pathExtension.lowercased() == "jsonl" || isStore(url)
+    }
+
+    /// Whether its tool changes the file in place, rather than appending lines to it.
+    static func isStore(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        return isDatabase(url) || name.hasSuffix(ClineStore.sessionSuffix) || name == ClineStore.taskFileName
     }
 
     static func isDatabase(_ url: URL) -> Bool {

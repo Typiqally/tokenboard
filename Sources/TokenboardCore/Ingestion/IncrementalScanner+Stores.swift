@@ -13,12 +13,19 @@ extension IncrementalScanner {
 
     func scan(_ store: any ResponseStore, file: URL, provider: Provider) async throws -> ScanOutcome {
         let started = now()
-        let isFull = lastFullReads[file].map { started.timeIntervalSince($0) >= Self.fullReadInterval || $0 > started } ?? true
+        let isFull = !store.isReadWhole && (lastFullReads[file].map { started.timeIntervalSince($0) >= Self.fullReadInterval || $0 > started } ?? true)
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: store.sourceID(of: file))
         guard let source = BilledResponseSource(fingerprint: fingerprint) else {
             throw LedgerValidationError.invalidCheckpointFingerprint
         }
         var checkpoint: SourceCheckpoint?
+        // Taken before the read: a write during it makes the file differ from what is recorded.
+        let metadata = store.isReadWhole ? try? RetainedSourceFile(url: file) : nil
+        if let metadata, let known = try await ledger.checkpoint(for: fingerprint), known.parserVersion == provider.parserVersion,
+           known.fileSize == metadata.size, known.modificationTime.map({ abs($0.timeIntervalSince(metadata.modificationTime)) < 0.001 }) == true {
+            return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: known.byteOffset)
+        }
+        var isUnfinished = false
         var usageCount = 0
         var skippedCount = 0
         do {
@@ -30,6 +37,7 @@ extension IncrementalScanner {
                 checkpoint = counted.checkpoint
                 usageCount += counted.usage
                 skippedCount += counted.skipped
+                isUnfinished = isUnfinished || page.isUnfinished
                 return true
             }
         } catch ForeignDatabaseError.notReady {
@@ -41,6 +49,16 @@ extension IncrementalScanner {
             return attention(.missingStableIdentity, offset: checkpoint?.byteOffset ?? 0)
         }
         if isFull { lastFullReads[file] = started }
+        if let metadata, !isUnfinished {
+            // Nothing is left in this version of the file, so later launches need not read it.
+            var read = checkpoint ?? emptyCheckpoint(
+                fingerprint: fingerprint, provider: provider, metadata: FileMetadata(size: 0, modificationTime: metadata.modificationTime)
+            )
+            read.parserVersion = provider.parserVersion
+            read.fileSize = metadata.size
+            read.modificationTime = metadata.modificationTime
+            try await ledger.commit([], agentActivity: [], billedResponses: [], skipped: [], checkpoint: read)
+        }
         return ScanOutcome(committedUsageRecords: usageCount, skippedRecords: skippedCount, finalOffset: checkpoint?.byteOffset ?? 0)
     }
 
@@ -48,7 +66,7 @@ extension IncrementalScanner {
     private func forEachPage(
         of store: any ResponseStore, in file: URL, isFull: Bool, _ body: (StorePage) async throws -> Bool
     ) async throws {
-        guard isFull else {
+        guard isFull, !store.isReadWhole else {
             _ = try await body(try store.responses(in: file, .newest(Self.newestResponses)))
             return
         }

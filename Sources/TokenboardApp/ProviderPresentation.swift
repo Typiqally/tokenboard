@@ -17,6 +17,7 @@ extension Provider {
         case .zcode: "ZCode"
         case .openCode: "OpenCode"
         case .kilo: "Kilo"
+        case .cline: "Cline"
         }
     }
 }

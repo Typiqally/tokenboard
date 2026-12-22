@@ -15,6 +15,7 @@ public enum Provider: String, Codable, CaseIterable, Sendable {
     case zcode
     case openCode = "opencode"
     case kilo
+    case cline
 }
 
 public enum MetricAggregation: String, Codable, Sendable {
