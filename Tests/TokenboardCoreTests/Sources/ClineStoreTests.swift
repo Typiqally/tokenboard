@@ -23,7 +23,7 @@ final class ClineStoreTests: XCTestCase {
         _ = try write("s1/s1.messages.json", session(first + [response("a2", at: 9), prompt("u3", at: 10), response("a3", at: 11)]), in: setup)
         _ = try await setup.scanner.scan(file: file, provider: .cline)
         totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.cline: 1_350 * 3])
+        XCTAssertEqual(totals.tokens, [.cline: 4_050])
         XCTAssertEqual(totals.activity[.tasks], 2)
 
         let page = try ClineStore().responses(in: file, .newest(1))
@@ -44,7 +44,7 @@ final class ClineStoreTests: XCTestCase {
         ]
         for file in files { _ = try await setup.scanner.scan(file: file, provider: .cline) }
         let totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.cline: 1_350 * 4], "one copied response and one imported session are left out")
+        XCTAssertEqual(totals.tokens, [.cline: 5_400], "one copied response and one imported session are left out")
         XCTAssertEqual(totals.activity[.tasks], 2, "a subagent's instructions are not prompts")
         XCTAssertEqual(totals.activity[.toolCalls], 1)
     }
@@ -126,7 +126,7 @@ final class ClineStoreTests: XCTestCase {
         XCTAssertFalse(page.isUnfinished)
         _ = try await setup.scanner.scan(file: file, provider: .cline)
         let totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.cline: 1_350 + 1_370])
+        XCTAssertEqual(totals.tokens, [.cline: 2_720])
         XCTAssertEqual(totals.activity[.tasks], 2)
     }
 

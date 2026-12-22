@@ -47,7 +47,7 @@ final class StoreScanTests: XCTestCase {
 
         try database.execute("""
             INSERT INTO messages(session_id, role, content_json, created_timestamp, metadata_json) VALUES
-              ('s1', 'user', '[{"type":"text","text":"x"}]', 1785990100, '{"userVisible":true}'),
+              ('s1', 'user', '[{"type":"text","text":"x"}]', 1785990100000, '{"userVisible":true}'),
               ('s1', 'assistant', 'not json', 1785990101, NULL);
             INSERT INTO usage_ledger(session_id, created_timestamp, model, input_tokens, output_tokens)
               VALUES ('s1', 1785990105, 'claude-sonnet-4-5', 5, 5);
@@ -158,14 +158,10 @@ final class StoreScanTests: XCTestCase {
         try database.close()
     }
 
-    func testOnlyTheDatabaseItselfIsFoundAndItsLogStandsForIt() async throws {
+    func testADatabaseBelongsToItsToolAndItsLogStandsForIt() throws {
         let folder = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let (file, database) = try StoreFixture.goose(in: folder)
-        let copy = folder.appending(path: "copy")
-        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
-        try Data("{}\n".utf8).write(to: copy.appending(path: "a.jsonl"))
-        XCTAssertEqual(try LogDiscovery().jsonlFiles(under: folder), [file])
         XCTAssertTrue(Provider.goose.isSessionLog(file))
         XCTAssertFalse(Provider.zcode.isSessionLog(file))
         XCTAssertFalse(Provider.codex.isSessionLog(file))

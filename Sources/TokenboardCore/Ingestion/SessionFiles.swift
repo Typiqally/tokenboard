@@ -3,7 +3,8 @@ import Foundation
 /// Which files below a granted folder can hold sessions, whichever tool the folder belongs to. The tool's own
 /// `isSessionLog` decides among them.
 enum SessionFiles {
-    private static let databaseNames: Set<String> = ["sessions.db", "db.sqlite", "opencode.db", "kilo.db"]
+    private static let sharedNames: Set<String> = ["sessions.db", "db.sqlite"]
+    private static let databaseNames = sharedNames.union(["opencode.db", "kilo.db"])
     private static let channelDatabasePrefixes = ["opencode-", "kilo-"]
     private static let logSuffix = "-wal"
 
@@ -33,10 +34,10 @@ enum SessionFiles {
 
     static func writeAheadLog(of database: URL) -> URL { URL(filePath: database.path + logSuffix) }
 
-    /// Whether folders below this one are searched. A tool with a database keeps nothing to count next to it, and
-    /// some keep whole working copies there.
+    /// Whether folders below this one are searched. OpenCode and Kilo keep whole working copies next to their
+    /// database and nothing to count in them. Other databases have names that also turn up beside session logs.
     static func searchesFolders(below folder: URL) -> Bool {
         let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return !entries.contains(where: isDatabase)
+        return !entries.contains { isDatabase($0) && !sharedNames.contains($0.lastPathComponent) }
     }
 }

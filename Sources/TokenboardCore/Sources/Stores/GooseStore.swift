@@ -53,6 +53,8 @@ struct GooseStore: ResponseStore {
         // One damaged value must not fail the query.
         let content = "CASE WHEN json_valid(m.content_json) THEN m.content_json END"
         let metadata = "CASE WHEN json_valid(m.metadata_json) THEN m.metadata_json END"
+        // Goose has written message times in milliseconds too, and tells them apart the same way.
+        let time = "iif(m.created_timestamp > 10000000000, m.created_timestamp / 1000, m.created_timestamp)"
         return """
         WITH call AS (
           SELECT u.*, s.session_type, s.working_dir, max(
@@ -66,7 +68,7 @@ struct GooseStore: ResponseStore {
           cache_write_tokens, cost_source, session_type,
           (SELECT count(*) FROM messages AS m
             WHERE m.session_id = call.session_id AND m.role = 'user'
-              AND m.created_timestamp > call.since AND m.created_timestamp <= call.created_timestamp
+              AND \(time) > call.since AND \(time) <= call.created_timestamp
               AND json_extract(\(metadata), '$.userVisible') = 1
               AND json_extract(\(metadata), '$.turnContext') IS NULL
               AND json_extract(\(metadata), '$.steer') IS NULL
@@ -76,7 +78,7 @@ struct GooseStore: ResponseStore {
           (SELECT count(DISTINCT json_extract(part.value, '$.id'))
             FROM messages AS m, json_each(\(content)) AS part
             WHERE m.session_id = call.session_id AND m.role = 'assistant'
-              AND m.created_timestamp > call.since AND m.created_timestamp <= call.created_timestamp
+              AND \(time) > call.since AND \(time) <= call.created_timestamp
               AND part.type = 'object' AND json_extract(part.value, '$.type') = 'toolRequest'),
           working_dir
         FROM call ORDER BY id

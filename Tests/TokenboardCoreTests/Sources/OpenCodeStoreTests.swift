@@ -29,7 +29,7 @@ final class OpenCodeStoreTests: XCTestCase {
             XCTAssertNil(outcome.attention)
         }
         totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.openCode: 1_000 + 907 + 901])
+        XCTAssertEqual(totals.tokens, [.openCode: 2_808])
         XCTAssertEqual(totals.activity[.toolCalls], 2)
         XCTAssertEqual(totals.activity[.tasks], 1, "synthetic text and a subagent's instructions are not prompts")
 
@@ -65,7 +65,7 @@ final class OpenCodeStoreTests: XCTestCase {
         try database.execute(user("f-u2", session: "fork", at: 100) + assistant("f-a2", session: "fork", at: 101, completed: 109, input: 5))
         _ = try await setup.scanner.scan(file: file, provider: .openCode)
         let totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.openCode: 1_000 + 905])
+        XCTAssertEqual(totals.tokens, [.openCode: 1_905])
         XCTAssertEqual(totals.activity[.tasks], 2)
         XCTAssertEqual(totals.activity[.toolCalls], 1)
         try database.close()
@@ -87,7 +87,7 @@ final class OpenCodeStoreTests: XCTestCase {
             try database.execute("INSERT INTO session_part VALUES ('a2', 's1', 0, 'tool'), ('a2', 's1', 1, 'text');")
             for _ in 0..<2 { _ = try await setup.scanner.scan(file: file, provider: .openCode) }
             let totals = try await setup.totals()
-            XCTAssertEqual(totals.tokens, [.openCode: 1_000 + 903], "scanned before: \(scansBefore)")
+            XCTAssertEqual(totals.tokens, [.openCode: 1_903], "scanned before: \(scansBefore)")
             XCTAssertEqual(totals.activity[.tasks], 2)
             XCTAssertEqual(totals.activity[.toolCalls], 2)
             try database.close()
