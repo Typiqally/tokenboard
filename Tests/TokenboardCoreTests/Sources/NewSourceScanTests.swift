@@ -57,7 +57,7 @@ final class NewSourceScanTests: XCTestCase {
         for file in [parent, child, fork] { _ = try await setup.scanner.scan(file: file, provider: .grokBuild) }
 
         let totals = try await setup.totals()
-        XCTAssertEqual(totals.tokens, [.grokBuild: 120 + 105 + 101])
+        XCTAssertEqual(totals.tokens, [.grokBuild: 326], "parent 120 and 105, plus 101 new in the fork")
         XCTAssertEqual(totals.activity[.tasks], 1)
     }
 

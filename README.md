@@ -32,7 +32,7 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
 ## Latest release
 
@@ -169,7 +169,7 @@ These, combined into one day, subagent sessions included:
 | OpenClaw | `~/.openclaw/agents` | Versions before 2026.8.1, which moved sessions to a database |
 | Grok Build | `~/.grok/sessions` | Usage is logged per turn; no project split |
 
-Claude Code and Codex are checked against real logs. The others are new, built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
+Claude Code and Codex are checked against real logs. The others arrive with 0.11.0, which is not released yet; until then they need a [build from source](#build-from-source). They are built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
 
 Tools that keep sessions in a database or rewrite one file per session, such as OpenCode, Goose and Cline, are not supported yet. Tokenboard cannot count tools that keep no exact count per response on your Mac: Cursor, Warp, Devin, Codebuff, Factory Droid (session totals only) and Amp (new threads are kept on its servers).
 
