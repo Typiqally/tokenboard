@@ -172,7 +172,7 @@ These, combined into one day, subagent sessions included:
 
 Claude Code and Codex are checked against real logs. The others are new, built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
 
-Tools that keep sessions in a database or rewrite one file per session, such as OpenCode, Goose and Cline, are not supported yet. Cursor, Warp and Devin keep no exact token counts on your Mac, so Tokenboard cannot count them.
+Tools that keep sessions in a database or rewrite one file per session, such as OpenCode, Goose and Cline, are not supported yet. Tokenboard cannot count tools that keep no exact count per response on your Mac: Cursor, Warp, Devin, Codebuff, Factory Droid (session totals only) and Amp (new threads are kept on its servers).
 
 ### Does it need an API key or send my data anywhere?
 
