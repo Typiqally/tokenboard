@@ -119,7 +119,7 @@ private struct QwenUsage: Decodable {
     var disjoint: ResponseTokens? {
         let prompt = promptTokenCount ?? 0
         let cached = cachedContentTokenCount ?? 0
-        let stated = [prompt, cached, candidatesTokenCount ?? 0, thoughtsTokenCount ?? 0, total ?? 0]
+        let stated: [Int64] = [prompt, cached, candidatesTokenCount ?? 0, thoughtsTokenCount ?? 0, total ?? 0]
         guard stated.allSatisfy({ $0 >= 0 }), prompt >= cached, total ?? prompt >= prompt else { return nil }
         return ResponseTokens(
             inputUncached: prompt - cached, cacheRead: cached,
