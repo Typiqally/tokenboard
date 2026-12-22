@@ -29,18 +29,31 @@ final class PiAdapterTests: XCTestCase {
         XCTAssertEqual(try usage(adapter.consume(line: side)).usage.observedModelID, "model-b")
     }
 
-    func testAForkCountsNothingItCopiedFromItsParent() throws {
-        var fork = PiAdapter(stableSourceID: "fork")
+    func testACopyKeepsItsNameAndTakesItsPromptAndCallsWithIt() throws {
+        var parent = PiAdapter(stableSourceID: "parent"), fork = PiAdapter(stableSourceID: "fork")
+        _ = parent.consume(line: PiLines.header("parent"))
         _ = fork.consume(line: PiLines.header("fork", at: "2026-08-05T11:00:00.000Z", parent: "/p.jsonl"))
-        XCTAssertEqual(fork.consume(line: PiLines.prompt("e1")), .ignored)
-        XCTAssertEqual(fork.consume(line: PiLines.assistant("e2", model: "model-a")), .ignored)
+        _ = parent.consume(line: PiLines.prompt("e1"))
+        _ = fork.consume(line: PiLines.prompt("e1"))
+        let line = PiLines.assistant("e2", model: "model-a", calls: 1)
+        let original = try usage(parent.consume(line: line)), copy = try usage(fork.consume(line: line))
+        XCTAssertEqual(original.billedResponseID, copy.billedResponseID)
+        XCTAssertEqual(copy.activity, AgentActivityDelta(tasks: 1, toolCalls: 1), "dropped with the copied response")
+        XCTAssertFalse(copy.repeatsAddActivity)
+    }
 
-        let state = fork.checkpointState
-        XCTAssertTrue(state.allSatisfy { AdapterStateKey(rawValue: $0.key)?.accepts($0.value) == true })
-        fork = PiAdapter(stableSourceID: "fork", checkpointState: state)
-        XCTAssertEqual(fork.consume(line: PiLines.assistant("e3", model: "model-a")), .ignored)
-        let parsed = try usage(fork.consume(line: PiLines.assistant("e4", model: "model-a", at: "2026-08-05T11:00:01.000Z")))
-        XCTAssertEqual(parsed.activity.tasks, 0, "the copied prompt was the parent's task")
+    func testOpenClawNamesARewrittenMessageByItsContentAndSkipsItsOwnMessages() throws {
+        var adapter = PiAdapter(provider: .openClaw, stableSourceID: "s")
+        func line(_ id: String, provider: String = "openai", output: Int = 5) -> Data {
+            Data(#"{"type":"message","id":"\#(id)","timestamp":"2026-08-05T10:00:0\#(id).000Z","message":{"role":"assistant","provider":"\#(provider)","model":"model-a","timestamp":1785924000000,"usage":{"input":10,"output":\#(output),"cacheRead":0,"cacheWrite":0,"totalTokens":\#(10 + output)}}}"#.utf8)
+        }
+        let injected = Data(#"{"type":"message","id":"0","timestamp":"2026-08-05T10:00:00.000Z","message":{"role":"user","provenance":{"kind":"inter_session"}}}"#.utf8)
+        _ = adapter.consume(line: injected)
+        let first = try usage(adapter.consume(line: line("1")))
+        XCTAssertEqual(first.activity.tasks, 0)
+        XCTAssertEqual(try usage(adapter.consume(line: line("2"))).billedResponseID, first.billedResponseID)
+        XCTAssertNotEqual(try usage(adapter.consume(line: line("3", output: 6))).billedResponseID, first.billedResponseID)
+        XCTAssertEqual(adapter.consume(line: line("4", provider: "openclaw")), .ignored)
     }
 
     func testAFailedRequestWithoutTokensCountsNothingAndKeepsThePrompt() throws {

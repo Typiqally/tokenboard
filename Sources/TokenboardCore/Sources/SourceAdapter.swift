@@ -29,28 +29,46 @@ public struct ParsedUsageRecord: Equatable, Sendable {
     /// The identifier the provider issued for this billed response, when it issues one that survives being copied
     /// into another log file. Only such an identifier can tell a copy from a new response.
     public let billedResponseID: String?
+    /// Whether a repeat of this response in the same log can carry activity the earlier line did not: Claude Code
+    /// splits a message over lines, while other tools write the whole message again.
+    public let repeatsAddActivity: Bool
 
     public init(
         usage: NormalizedUsage,
         cumulativeMetrics: [UsageMetric: Int64],
         diagnostics: [AdapterDiagnostic],
         activity: AgentActivityDelta = .zero,
-        billedResponseID: String? = nil
+        billedResponseID: String? = nil,
+        repeatsAddActivity: Bool = true
     ) {
         self.usage = usage
         self.cumulativeMetrics = cumulativeMetrics
         self.diagnostics = diagnostics
         self.activity = activity
         self.billedResponseID = billedResponseID
+        self.repeatsAddActivity = repeatsAddActivity
     }
 }
 
 public enum AdapterResult: Equatable, Sendable {
     case usage(ParsedUsageRecord)
+    /// One line with the usage of several models, one record each, all at the same time.
+    case usagePerModel([ParsedUsageRecord])
     /// Agent activity on a line that carries no billed usage, such as a tool result or an applied patch.
     case activity(AgentActivityObservation)
     case ignored
     case skipped(AdapterDiagnostic)
+}
+
+extension AdapterResult {
+    /// The usage this line carries, one record per model.
+    var usageRecords: [ParsedUsageRecord] {
+        switch self {
+        case let .usage(record): [record]
+        case let .usagePerModel(records): records
+        case .activity, .ignored, .skipped: []
+        }
+    }
 }
 
 /// The only keys an adapter may persist in its checkpoint, and the values each accepts. State is stored next to
@@ -64,8 +82,8 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
     case automatedSession = "automated_session"
     /// Tool calls already counted per recent message, for logs that write a message again when it gains calls.
     case toolCallTally = "tool_call_tally"
-    /// When a forked session began, in epoch milliseconds; entries before it are copies of its parent's.
-    case forkedAt = "forked_at"
+    /// Tool calls seen since the last response, for logs that write them apart from usage.
+    case pendingToolCalls = "pending_tool_calls"
     /// The scanner's, not an adapter's: the last response was a copy counted by another source, so the activity
     /// lines after it are copies too.
     case followsCopiedResponse = "follows_copied_response"
@@ -76,7 +94,7 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
         switch self {
         case .currentModel: ModelIdentifierPolicy.isContentSafe(value)
         case .toolCallTally: ToolCallTally.isValid(value)
-        case .forkedAt: (1...15).contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) }
+        case .pendingToolCalls: (1...9).contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) }
         case .pendingTask, .automatedSession, .followsCopiedResponse: value == Self.flagValue
         }
     }

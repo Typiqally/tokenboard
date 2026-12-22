@@ -41,12 +41,79 @@ final class NewSourceScanTests: XCTestCase {
         }
     }
 
+    func testGrokSubagentAndForkedSessionsAddNothingToTheParentsTurn() async throws {
+        let setup = try await Setup()
+        defer { setup.remove() }
+        let turn = GrokLines.turn("e1", models: ["m-a": 20, "m-b": 5])
+        let parent = try setup.write("d/one/updates.jsonl", [GrokLines.prompt, turn])
+        let child = try setup.write("d/two/updates.jsonl", [GrokLines.turn("e2", models: ["m-a": 9], session: "two")])
+        try Data(#"{"session_kind":"subagent_explore"}"#.utf8).write(
+            to: child.deletingLastPathComponent().appending(path: "summary.json")
+        )
+        let fork = try setup.write("d/three/updates.jsonl", [
+            GrokLines.turn("e1", models: ["m-a": 20, "m-b": 5], session: "three"),
+            GrokLines.turn("e3", models: ["m-a": 1], session: "three"),
+        ])
+        for file in [parent, child, fork] { _ = try await setup.scanner.scan(file: file, provider: .grokBuild) }
+
+        let totals = try await setup.totals()
+        XCTAssertEqual(totals.tokens, [.grokBuild: 120 + 105 + 101])
+        XCTAssertEqual(totals.activity[.tasks], 1)
+    }
+
+    func testKimiAndCopilotSessionsAreNamedByTheirFolders() throws {
+        let root = URL(filePath: "/synthetic")
+        let cases: [(Provider, String, SourceIdentity)] = [
+            (.kimiCLI, "h/s1/wire.jsonl", SourceIdentity(stableID: "s1")),
+            (.kimiCLI, "h/s1/subagents/a1/wire.jsonl", SourceIdentity(stableID: "s1/agent/a1", startedByAgent: true)),
+            (.kimiCode, "w/s1/agents/main/wire.jsonl", SourceIdentity(stableID: "s1/agent/main")),
+            (.kimiCode, "w/s1/agents/a1/wire.jsonl", SourceIdentity(stableID: "s1/agent/a1", startedByAgent: true)),
+            (.copilotCLI, "x/s1/events.jsonl", SourceIdentity(stableID: "s1")),
+        ]
+        let setup = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: setup) }
+        for (provider, path, expected) in cases {
+            let file = setup.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("{}\n".utf8).write(to: file)
+            XCTAssertEqual(try SourceProbe().identity(at: file, provider: provider), expected, path)
+            XCTAssertTrue(provider.isSessionLog(root.appending(path: path)), path)
+        }
+    }
+
+    /// Copilot's tokens reach a project through the directory its session starts in.
+    func testCopilotUsageIsAttributedToItsProject() async throws {
+        let setup = try await Setup()
+        defer { setup.remove() }
+        await setup.scanner.setProjectDetailCollectionEnabled(true)
+        let file = try setup.write("s1/events.jsonl", [
+            Data(#"{"type":"session.start","id":"e1","timestamp":"2026-08-05T10:00:00Z","data":{"sessionId":"s1","context":{"cwd":"/synthetic/app"}}}"#.utf8),
+            TurnLogAdapterTests.copilotReceipt,
+        ])
+        _ = try await setup.scanner.scan(file: file, provider: .copilotCLI)
+        let project = try await ForkedSessions.totals(setup.ledger).project
+        XCTAssertEqual(project, 120)
+    }
+
+    private func temporaryDirectory() throws -> URL {
+        let directory = canonicalTestTemporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
     func testOnlySessionLogsBelowAGrantedFolderAreRead() {
         let root = URL(filePath: "/synthetic/tmp/project")
         XCTAssertTrue(Provider.geminiCLI.isSessionLog(root.appending(path: "chats/session-a.jsonl")))
         XCTAssertTrue(Provider.geminiCLI.isSessionLog(root.appending(path: "chats/parent/child.jsonl")))
         XCTAssertFalse(Provider.geminiCLI.isSessionLog(root.appending(path: "logs/telemetry.jsonl")))
         XCTAssertFalse(Provider.pi.isSessionLog(root.appending(path: "a.json")))
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        XCTAssertTrue(Provider.qwenCode.isSessionLog(root.appending(path: "chats/\(id).jsonl")))
+        XCTAssertTrue(Provider.qwenCode.isSessionLog(root.appending(path: "chats/archive/\(id).jsonl")))
+        XCTAssertTrue(Provider.qwenCode.isSessionLog(root.appending(path: "subagents/\(id)/agent-a.jsonl")))
+        XCTAssertFalse(Provider.qwenCode.isSessionLog(root.appending(path: "chats/\(id).ledger.jsonl")))
+        XCTAssertFalse(Provider.openClaw.isSessionLog(root.appending(path: "sessions/a.trajectory.jsonl")))
+        XCTAssertFalse(Provider.grokBuild.isSessionLog(root.appending(path: "s/chat_history.jsonl")))
     }
 
     struct Setup {
@@ -61,7 +128,9 @@ final class NewSourceScanTests: XCTestCase {
                 databaseURL: directory.appending(path: "usage.sqlite"), backupDirectory: directory.appending(path: "backups")
             )
             try await ledger.migrate()
-            scanner = IncrementalScanner(ledger: ledger, now: { Date(timeIntervalSince1970: 1_786_000_000) })
+            scanner = IncrementalScanner(
+                ledger: ledger, now: { Date(timeIntervalSince1970: 1_786_000_000) }, projectDetail: ledger
+            )
         }
 
         func remove() { try? FileManager.default.removeItem(at: directory) }

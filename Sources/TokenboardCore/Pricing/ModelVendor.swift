@@ -36,6 +36,9 @@ struct ModelPriceKey: Hashable, Sendable {
         ("o3", .codex),
         ("o4", .codex),
         ("gemini-", .geminiCLI),
+        ("qwen", .qwenCode),
+        ("kimi-", .kimiCode),
+        ("grok-", .grokBuild),
     ]
 }
 
@@ -55,7 +58,13 @@ extension Provider {
             ])
         case .geminiCLI:
             ("Google/Gemini", ["ai.google.dev", "aistudio.google.com", "cloud.google.com"])
-        case .pi:
+        case .qwenCode:
+            ("Alibaba/Qwen", ["www.alibabacloud.com", "help.aliyun.com"])
+        case .kimiCode:
+            ("Moonshot/Kimi", ["platform.moonshot.ai", "platform.kimi.ai"])
+        case .grokBuild:
+            ("xAI/Grok", ["x.ai", "docs.x.ai"])
+        case .pi, .kimiCLI, .copilotCLI, .openClaw:
             nil
         }
     }

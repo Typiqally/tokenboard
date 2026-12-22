@@ -5,6 +5,12 @@ public enum Provider: String, Codable, CaseIterable, Sendable {
     case codex
     case geminiCLI = "gemini_cli"
     case pi
+    case qwenCode = "qwen_code"
+    case kimiCLI = "kimi_cli"
+    case kimiCode = "kimi_code"
+    case copilotCLI = "copilot_cli"
+    case openClaw = "openclaw"
+    case grokBuild = "grok_build"
 }
 
 public enum MetricAggregation: String, Codable, Sendable {
@@ -52,6 +58,8 @@ public struct NormalizedUsage: Equatable, Sendable {
     public let metrics: [UsageMetric: Int64]
     public let stableSourceID: String
     public let stableUsageID: String?
+    /// How many model calls this usage sums: more than one when a log records only a whole turn.
+    public let modelCalls: Int64
 
     public init(
         provider: Provider,
@@ -59,7 +67,8 @@ public struct NormalizedUsage: Equatable, Sendable {
         timestamp: Date,
         metrics: [UsageMetric: Int64],
         stableSourceID: String,
-        stableUsageID: String?
+        stableUsageID: String?,
+        modelCalls: Int64 = 1
     ) throws {
         guard !observedModelID.isEmpty else { throw UsageModelError.emptyModelID }
         if let pair = metrics.first(where: { $0.value < 0 }) {
@@ -71,6 +80,7 @@ public struct NormalizedUsage: Equatable, Sendable {
         self.metrics = metrics.filter { $0.value > 0 }
         self.stableSourceID = stableSourceID
         self.stableUsageID = stableUsageID
+        self.modelCalls = max(1, modelCalls)
     }
 
     public var tokenTotal: Int64 {
@@ -79,7 +89,7 @@ public struct NormalizedUsage: Equatable, Sendable {
         }
     }
 
-    /// Input-side tokens of this request: the size of the context the model read.
+    /// Input-side tokens of this usage: for a single model call, the size of the context the model read.
     public var contextTokens: Int64 {
         metrics.reduce(0) { total, pair in
             pair.key.countsTowardContext ? total + pair.value : total

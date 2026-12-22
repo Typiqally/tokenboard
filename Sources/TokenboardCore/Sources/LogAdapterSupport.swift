@@ -47,7 +47,100 @@ struct ResponseTokens: Equatable {
     }
 }
 
+/// A prompt and tool calls waiting for the response they belong to, for logs that write them on lines of their own.
+///
+/// They count with the next billed response, so a response copied into a forked session takes its prompt and calls
+/// with it when it is dropped.
+struct PendingActivity: Equatable {
+    private(set) var hasPrompt: Bool
+    private(set) var toolCalls: Int64
+    private static let maximumToolCalls: Int64 = 999_999_999
+
+    init(checkpointState state: [String: String]) {
+        hasPrompt = state[AdapterStateKey.pendingTask.rawValue] == AdapterStateKey.flagValue
+        toolCalls = state[AdapterStateKey.pendingToolCalls.rawValue].flatMap(Int64.init) ?? 0
+    }
+
+    var checkpointState: [String: String] {
+        var state: [String: String] = [:]
+        if hasPrompt { state[AdapterStateKey.pendingTask.rawValue] = AdapterStateKey.flagValue }
+        if toolCalls > 0 { state[AdapterStateKey.pendingToolCalls.rawValue] = String(toolCalls) }
+        return state
+    }
+
+    mutating func notePrompt() { hasPrompt = true }
+    mutating func discardPrompt() { hasPrompt = false }
+    mutating func noteToolCalls(_ count: Int64 = 1) {
+        toolCalls = min(Self.maximumToolCalls, toolCalls + max(0, count))
+    }
+
+    /// Hands over everything waiting. Subagent responses leave the user's prompt for the main agent's.
+    mutating func take(includingPrompt: Bool = true) -> AgentActivityDelta {
+        defer {
+            toolCalls = 0
+            if includingPrompt { hasPrompt = false }
+        }
+        return AgentActivityDelta(tasks: includingPrompt && hasPrompt ? 1 : 0, toolCalls: toolCalls)
+    }
+}
+
+/// One response as a log describes it, before it becomes a usage record.
+struct LoggedResponse {
+    let provider: Provider
+    var model: String?
+    let timestamp: Date
+    let sourceID: String
+    /// Names the response in every log that holds a copy of it.
+    let id: String
+    let tokens: ResponseTokens
+    /// The total the log states, checked against the parts.
+    var statedTotal: Int64?
+    var modelCalls: Int64 = 1
+
+    /// The usage record, or `nil` when a counter is negative or the total overflows.
+    func record(activity: AgentActivityDelta) -> ParsedUsageRecord? {
+        let name = model.map(ModelIdentifierPolicy.withoutRoute) ?? ""
+        guard let metrics = tokens.metrics, let usage = try? NormalizedUsage(
+            provider: provider,
+            observedModelID: name.isEmpty ? ModelIdentifierPolicy.unspecified : name,
+            timestamp: timestamp,
+            metrics: metrics,
+            stableSourceID: sourceID,
+            stableUsageID: id,
+            modelCalls: modelCalls
+        ) else { return nil }
+        let agrees = statedTotal.map { $0 == usage.tokenTotal } ?? true
+        return ParsedUsageRecord(
+            usage: usage,
+            cumulativeMetrics: [:],
+            diagnostics: agrees ? [] : [
+                .init(kind: .inconsistentTotal, message: "stated total differs from its parts"),
+            ],
+            activity: activity,
+            billedResponseID: id,
+            repeatsAddActivity: false
+        )
+    }
+}
+
+extension AdapterResult {
+    static let malformed = AdapterResult.skipped(.init(kind: .malformedRecord, message: "record is malformed"))
+    static let invalidCounters = AdapterResult.skipped(
+        .init(kind: .malformedRecord, message: "record has invalid counters")
+    )
+    static let invalidTimestamp = AdapterResult.skipped(
+        .init(kind: .malformedRecord, message: "record has an invalid timestamp")
+    )
+    static let missingIdentity = AdapterResult.skipped(
+        .init(kind: .missingSourceIdentity, message: "record is missing source identity")
+    )
+}
+
 extension ModelIdentifierPolicy {
+    /// Stands for the model of a log that names none. It is not content-safe, so the ledger stores it as an
+    /// unidentified model, which is counted and never priced.
+    static let unspecified = "unspecified model"
+
     /// The model's own identifier without the route a gateway puts around it: `anthropic/claude-sonnet-4.5:beta`
     /// is `claude-sonnet-4.5`.
     static func withoutRoute(_ modelID: String) -> String {

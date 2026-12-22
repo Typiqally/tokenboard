@@ -8,6 +8,7 @@ enum RetainedSourceFileError: Error, Equatable {
 }
 
 final class RetainedSourceFile: @unchecked Sendable {
+    let url: URL
     let descriptor: Int32
     let size: Int64
     let modificationTime: Date
@@ -26,6 +27,7 @@ final class RetainedSourceFile: @unchecked Sendable {
             Darwin.close(descriptor)
             throw RetainedSourceFileError.unsafeSource
         }
+        self.url = url
         self.descriptor = descriptor
         size = information.st_size
         modificationTime = Date(

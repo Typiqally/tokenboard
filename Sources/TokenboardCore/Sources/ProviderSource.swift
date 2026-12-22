@@ -9,6 +9,12 @@ public extension Provider {
         case .codex: CodexAdapter.parserVersion
         case .geminiCLI: GeminiAdapter.parserVersion
         case .pi: PiAdapter.parserVersion
+        case .qwenCode: QwenAdapter.parserVersion
+        case .kimiCLI: KimiCLIAdapter.parserVersion
+        case .kimiCode: KimiCodeAdapter.parserVersion
+        case .copilotCLI: CopilotAdapter.parserVersion
+        case .openClaw: PiAdapter.parserVersion
+        case .grokBuild: GrokAdapter.parserVersion
         }
     }
 
@@ -19,6 +25,12 @@ public extension Provider {
         case .codex: ".codex/sessions"
         case .geminiCLI: ".gemini/tmp"
         case .pi: ".pi/agent/sessions"
+        case .qwenCode: ".qwen/projects"
+        case .kimiCLI: ".kimi/sessions"
+        case .kimiCode: ".kimi-code/sessions"
+        case .copilotCLI: ".copilot/session-state"
+        case .openClaw: ".openclaw/agents"
+        case .grokBuild: ".grok/sessions"
         }
     }
 
@@ -26,10 +38,22 @@ public extension Provider {
     /// unread instead of being reported as unknown formats.
     func isSessionLog(_ url: URL) -> Bool {
         guard url.pathExtension.lowercased() == "jsonl" else { return false }
+        let name = url.lastPathComponent
+        let folders = url.pathComponents.dropLast()
         return switch self {
         case .claudeCode, .codex, .pi: true
         // The same folder holds shell history and saved tool output.
-        case .geminiCLI: url.pathComponents.contains("chats")
+        case .geminiCLI: folders.contains("chats")
+        // `<id>.ledger.jsonl` next to a chat repeats its usage.
+        case .qwenCode:
+            folders.suffix(2).contains("chats") && UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil
+                || folders.contains("subagents") && name.hasPrefix("agent-")
+        case .kimiCLI, .kimiCode: name == "wire.jsonl"
+        case .copilotCLI: name == "events.jsonl"
+        // Trajectories, checkpoints and corrupt backups repeat a transcript.
+        case .openClaw:
+            ![".trajectory.jsonl", ".checkpoint.", ".jsonl.corrupt-"].contains(where: name.contains)
+        case .grokBuild: name == "updates.jsonl"
         }
     }
 }
@@ -55,7 +79,19 @@ extension Provider {
         case .geminiCLI:
             GeminiAdapter(stableSourceID: stableSourceID, checkpointState: state)
         case .pi:
-            PiAdapter(stableSourceID: stableSourceID, checkpointState: state)
+            PiAdapter(provider: .pi, stableSourceID: stableSourceID, checkpointState: state)
+        case .qwenCode:
+            QwenAdapter(stableSourceID: stableSourceID, checkpointState: state)
+        case .kimiCLI:
+            KimiCLIAdapter(stableSourceID: stableSourceID, checkpointState: state)
+        case .kimiCode:
+            KimiCodeAdapter(stableSourceID: stableSourceID, checkpointState: state)
+        case .copilotCLI:
+            CopilotAdapter(stableSourceID: stableSourceID, checkpointState: state)
+        case .openClaw:
+            PiAdapter(provider: .openClaw, stableSourceID: stableSourceID, checkpointState: state)
+        case .grokBuild:
+            GrokAdapter(stableSourceID: stableSourceID, checkpointState: state)
         }
     }
 }

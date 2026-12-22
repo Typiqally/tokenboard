@@ -210,15 +210,12 @@ public actor IncrementalScanner {
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
                     : adapter.consume(line: line.data, now: scanNow)
-                let contribution = try await contribution(
+                contributions += try await lineContributions(
                     of: adapterResult,
                     deduplicator: &deduplicator,
                     sourceFingerprint: fingerprint,
                     identifyingResponses: recordsBilledResponses
-                )
-                if !contribution.isEmpty {
-                    contributions.append((line.startOffset, contribution))
-                }
+                ).map { (line.startOffset, $0) }
                 switch adapterResult {
                 case let .skipped(diagnostic):
                     skippedBatch.append(SkippedRecord(
@@ -228,7 +225,7 @@ public actor IncrementalScanner {
                         parserVersion: adapter.parserVersion,
                         reason: diagnostic.kind.rawValue
                     ))
-                case .usage, .activity, .ignored:
+                case .usage, .usagePerModel, .activity, .ignored:
                     break
                 }
 
@@ -310,6 +307,7 @@ public actor IncrementalScanner {
                     }
                 case .ownRepeat:
                     countsUsage = false
+                    countsActivity = contribution.repeatAddsActivity
                 case .ownLine, .copy:
                     countsUsage = false
                     countsActivity = false
@@ -387,15 +385,12 @@ public actor IncrementalScanner {
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
                     : adapter.consume(line: line.data, now: scanNow)
-                let contribution = try await contribution(
+                contributions += try await lineContributions(
                     of: adapterResult,
                     deduplicator: &deduplicator,
                     sourceFingerprint: fingerprint,
                     identifyingResponses: true
-                )
-                if !contribution.isEmpty {
-                    contributions.append((line.startOffset, contribution))
-                }
+                ).map { (line.startOffset, $0) }
                 offset = line.endOffset
             }
             guard offset < prefixEnd else { break }
@@ -506,24 +501,16 @@ public actor IncrementalScanner {
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
                     : adapter.consume(line: line.data, now: scanNow)
-                switch adapterResult {
-                case let .usage(parsed):
-                    if deduplicator.admit(
-                        identity: parsed.usage.stableUsageID,
-                        cumulativeMetrics: parsed.cumulativeMetrics
-                    ), parsed.usage.metrics.contains(where: { metric, quantity in
-                        metric.aggregation == .additive && quantity > 0
-                    }) {
-                        observations.append(ActivityObservation(
-                            timestamp: parsed.usage.timestamp,
-                            provider: parsed.usage.provider
-                        ))
-                    }
-                case .skipped:
-                    skippedCount += 1
-                case .activity, .ignored:
-                    break
+                for parsed in adapterResult.usageRecords where deduplicator.admit(
+                    identity: parsed.usage.stableUsageID,
+                    cumulativeMetrics: parsed.cumulativeMetrics
+                ) && parsed.usage.tokenTotal > 0 {
+                    observations.append(ActivityObservation(
+                        timestamp: parsed.usage.timestamp,
+                        provider: parsed.usage.provider
+                    ))
                 }
+                if case .skipped = adapterResult { skippedCount += 1 }
                 offset = line.endOffset
             }
 
@@ -611,18 +598,19 @@ public actor IncrementalScanner {
                 let adapterResult: AdapterResult = line.data.isEmpty
                     ? .ignored
                     : adapter.consume(line: line.data, now: scanNow)
-                let contribution = try await contribution(
+                for contribution in try await lineContributions(
                     of: adapterResult,
                     deduplicator: &deduplicator,
                     sourceFingerprint: fingerprint,
                     identifyingResponses: false
-                )
-                if let usage = contribution.usage, line.endOffset <= prefix.usageEnd {
-                    try aggregator.add(usage)
-                    requestCount += 1
-                }
-                if let observation = contribution.agentActivity, line.endOffset <= prefix.adapterEnd {
-                    try aggregator.add(observation)
+                ) {
+                    if let usage = contribution.usage, line.endOffset <= prefix.usageEnd {
+                        try aggregator.add(usage)
+                        requestCount += 1
+                    }
+                    if let observation = contribution.agentActivity, line.endOffset <= prefix.adapterEnd {
+                        try aggregator.add(observation)
+                    }
                 }
                 offset = line.endOffset
             }
@@ -654,7 +642,8 @@ public actor IncrementalScanner {
         func isCurrent() -> Bool { projectDetailEnabled && projectDetailGeneration == generation }
 
         let source = try RetainedSourceFile(url: file)
-        let stableSourceID = try sourceProbe.identity(in: source, provider: provider).stableID
+        let identity = try sourceProbe.identity(in: source, provider: provider)
+        let stableSourceID = identity.stableID
         let fingerprint = try await ledger.sourceFingerprint(provider: provider, stableID: stableSourceID)
         guard let base = try await ledger.checkpoint(for: fingerprint),
               try await preflightAttention(for: base, in: source, size: source.size) == nil else { return }
@@ -672,7 +661,8 @@ public actor IncrementalScanner {
             provider: provider,
             stableSourceID: stableSourceID,
             state: checkpoint.currentModel.map { [AdapterStateKey.currentModel.rawValue: $0] } ?? [:],
-            cumulativeMetrics: checkpoint.cumulative
+            cumulativeMetrics: checkpoint.cumulative,
+            startedByAgent: identity.startedByAgent
         )
         var deduplicator = UsageDeduplicator(
             lastUsageIdentity: checkpoint.usageHash,
@@ -700,13 +690,13 @@ public actor IncrementalScanner {
                 }
                 let parsed: AdapterResult = line.data.isEmpty ? .ignored : adapter.consume(line: line.data, now: scanNow)
                 let isRecorded = line.endOffset > recordedFrom
-                let contribution = try await contribution(
+                for contribution in try await lineContributions(
                     of: parsed,
                     deduplicator: &deduplicator,
                     sourceFingerprint: fingerprint,
                     identifyingResponses: isRecorded
-                )
-                if let usage = contribution.usage, let project = checkpoint.project {
+                ) {
+                    guard let usage = contribution.usage, let project = checkpoint.project else { continue }
                     let id: BilledResponseID? = isRecorded ? contribution.responseID : nil
                     attributed.append((usage: usage, project: project, lineOffset: line.startOffset, id: id))
                 }
@@ -873,58 +863,72 @@ public actor IncrementalScanner {
             timestamp: usage.timestamp,
             metrics: usage.metrics,
             stableSourceID: sourceFingerprint,
-            stableUsageID: usageIdentityHash
+            stableUsageID: usageIdentityHash,
+            modelCalls: usage.modelCalls
         )
     }
 
     /// What one adapter result adds to storage once repeated usage is dropped and identifiers are made safe.
     /// `identifyingResponses` derives the billed-response identity, which costs one more salted hash.
-    private func contribution(
+    private func lineContributions(
         of result: AdapterResult,
         deduplicator: inout UsageDeduplicator,
         sourceFingerprint: String,
         identifyingResponses: Bool
-    ) async throws -> LineContribution {
-        switch result {
-        case let .usage(parsed):
-            let usageIdentityHash: String?
-            if let stableUsageID = parsed.usage.stableUsageID {
-                usageIdentityHash = try await ledger.recordIdentityHash(stableUsageID)
-            } else {
-                usageIdentityHash = nil
-            }
-            var contribution = LineContribution(isResponse: true)
-            if identifyingResponses, let responseID = parsed.billedResponseID {
-                let digest = try await ledger.recordIdentityHash(
-                    BilledResponseID.hashInput(provider: parsed.usage.provider, responseID: responseID)
-                )
-                guard let id = BilledResponseID(digest: digest) else {
-                    throw LedgerError.corruptData("record identity hash is invalid")
-                }
-                contribution.responseID = id
-            }
-            if deduplicator.admit(identity: usageIdentityHash, cumulativeMetrics: parsed.cumulativeMetrics) {
-                contribution.usage = try await storageSafeUsage(
-                    parsed.usage,
-                    sourceFingerprint: sourceFingerprint,
-                    usageIdentityHash: usageIdentityHash
-                )
-            }
-            if !parsed.activity.isZero {
-                contribution.agentActivity = try await storageSafeAgentActivity(AgentActivityObservation(
-                    provider: parsed.usage.provider,
-                    observedModelID: parsed.usage.observedModelID,
-                    timestamp: parsed.usage.timestamp,
-                    delta: parsed.activity
-                ))
-            }
-            return contribution
-        case let .activity(observation):
-            guard !observation.delta.isZero else { return LineContribution() }
-            return LineContribution(agentActivity: try await storageSafeAgentActivity(observation))
-        case .ignored, .skipped:
-            return LineContribution()
+    ) async throws -> [LineContribution] {
+        var contributions: [LineContribution] = []
+        for parsed in result.usageRecords {
+            contributions.append(try await contribution(
+                of: parsed,
+                deduplicator: &deduplicator,
+                sourceFingerprint: sourceFingerprint,
+                identifyingResponses: identifyingResponses
+            ))
         }
+        if case let .activity(observation) = result, !observation.delta.isZero {
+            contributions.append(LineContribution(agentActivity: try await storageSafeAgentActivity(observation)))
+        }
+        return contributions.filter { !$0.isEmpty }
+    }
+
+    private func contribution(
+        of parsed: ParsedUsageRecord,
+        deduplicator: inout UsageDeduplicator,
+        sourceFingerprint: String,
+        identifyingResponses: Bool
+    ) async throws -> LineContribution {
+        let usageIdentityHash: String?
+        if let stableUsageID = parsed.usage.stableUsageID {
+            usageIdentityHash = try await ledger.recordIdentityHash(stableUsageID)
+        } else {
+            usageIdentityHash = nil
+        }
+        var contribution = LineContribution(isResponse: true, repeatAddsActivity: parsed.repeatsAddActivity)
+        if identifyingResponses, let responseID = parsed.billedResponseID {
+            let digest = try await ledger.recordIdentityHash(
+                BilledResponseID.hashInput(provider: parsed.usage.provider, responseID: responseID)
+            )
+            guard let id = BilledResponseID(digest: digest) else {
+                throw LedgerError.corruptData("record identity hash is invalid")
+            }
+            contribution.responseID = id
+        }
+        if deduplicator.admit(identity: usageIdentityHash, cumulativeMetrics: parsed.cumulativeMetrics) {
+            contribution.usage = try await storageSafeUsage(
+                parsed.usage,
+                sourceFingerprint: sourceFingerprint,
+                usageIdentityHash: usageIdentityHash
+            )
+        }
+        if !parsed.activity.isZero {
+            contribution.agentActivity = try await storageSafeAgentActivity(AgentActivityObservation(
+                provider: parsed.usage.provider,
+                observedModelID: parsed.usage.observedModelID,
+                timestamp: parsed.usage.timestamp,
+                delta: parsed.activity
+            ))
+        }
+        return contribution
     }
 
     private func storageSafeAgentActivity(
@@ -985,8 +989,8 @@ private struct ProjectResolver {
     }
 }
 
-/// Finds the working directory a log line names, for repository discovery. Claude Code repeats `cwd` on every
-/// record, so a line is decoded only when the raw bytes of its `cwd` value differ from the previous line's.
+/// Finds the working directory a log line names, for repository discovery. Claude Code and Qwen Code repeat `cwd` on
+/// every record, so a line is decoded only when the raw bytes of its `cwd` value differ from the previous line's.
 struct WorkingDirectoryTracker {
     private static let marker = Data("\"cwd\"".utf8)
     private var lastRawValue: Data?
@@ -994,7 +998,7 @@ struct WorkingDirectoryTracker {
 
     mutating func candidate(onLine line: Data, provider: Provider) -> RepositoryCandidate? {
         guard let marker = line.range(of: Self.marker) else { return nil }
-        let raw: Data? = provider == .claudeCode ? Self.rawStringValue(in: line, after: marker.upperBound) : nil
+        let raw: Data? = provider == .claudeCode || provider == .qwenCode ? Self.rawStringValue(in: line, after: marker.upperBound) : nil
         if let raw, raw == lastRawValue { return lastCandidate }
         let candidate = ProjectSourceMetadata.workingDirectory(onLine: line, provider: provider)
             .map(RepositoryCandidate.init)
@@ -1030,9 +1034,16 @@ struct WorkingDirectoryTracker {
 private struct ProjectSourceMetadata: Decodable {
     let type: String?
     let cwd: String?
-    let payload: Payload?
+    let payload: Nested?
+    let data: Nested?
+    let environmentDisclosure: Nested?
 
-    struct Payload: Decodable {
+    struct Nested: Decodable {
+        let cwd: String?
+        let context: Context?
+    }
+
+    struct Context: Decodable {
         let cwd: String?
     }
 
@@ -1046,9 +1057,17 @@ private struct ProjectSourceMetadata: Decodable {
         switch provider {
         case .claudeCode: cwd
         case .codex: type == "session_meta" || type == "turn_context" ? payload?.cwd : nil
-        case .pi: type == "session" ? cwd : nil
-        // Gemini CLI records only a hash of the project path.
-        case .geminiCLI: nil
+        case .pi, .openClaw: type == "session" ? cwd : nil
+        case .qwenCode: cwd
+        case .kimiCode: environmentDisclosure?.cwd ?? (type == "config.update" ? cwd : nil)
+        case .copilotCLI:
+            switch type {
+            case "session.start", "session.resume": data?.context?.cwd
+            case "session.context_changed": data?.cwd
+            default: nil
+            }
+        // Gemini CLI and Kimi CLI record only a hash of the project path, Grok Build only its folder's name.
+        case .geminiCLI, .kimiCLI, .grokBuild: nil
         }
     }
 }
@@ -1121,6 +1140,8 @@ private struct LineContribution {
     var agentActivity: AgentActivityObservation?
     /// Whether the line carried billed usage, admitted or not, as opposed to activity alone.
     var isResponse = false
+    /// Whether this line's activity counts even though its response was counted on an earlier line.
+    var repeatAddsActivity = true
     var responseID: BilledResponseID?
 
     var isEmpty: Bool { usage == nil && agentActivity == nil && responseID == nil }
@@ -1180,6 +1201,7 @@ private struct ScannerAdapter {
         let result = adapter.consume(line: line)
         let timestamp: Date? = switch result {
         case let .usage(parsed): parsed.usage.timestamp
+        case let .usagePerModel(parsed): parsed.first?.usage.timestamp
         case let .activity(observation): observation.timestamp
         case .ignored, .skipped: nil
         }
