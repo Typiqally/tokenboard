@@ -34,10 +34,9 @@
 
 **Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
-## Release status
+## Latest release
 
-> [!NOTE]
-> The latest download is **[0.9.5](https://github.com/Typiqally/tokenboard/releases/tag/v0.9.5)** (September 2026). This README describes **0.10.0**, which is on `main` and not released yet. 0.10.0 replaces 0.9.5's history window and companions with the single-day popover shown above, and adds work density, Insights, workload reminders, notifications, project split and line counts from git. [Build from source](#build-from-source) to use it today.
+**Tokenboard 0.10.0** (December 2026) replaces the history window and companions with the single-day popover shown above, and adds work density, Insights, workload reminders, notifications, a per-project split and line counts from git. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.10.0).
 
 ## Install
 
