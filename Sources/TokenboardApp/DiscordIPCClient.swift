@@ -4,7 +4,6 @@ import Foundation
 actor DiscordIPCClient: DiscordPresenceClient {
     private let environment: [String: String]?
     private var connection: DiscordSocketConnection?
-    private var readTask: Task<Void, Never>?
 
     init(environment: [String: String]? = nil) {
         self.environment = environment
@@ -35,9 +34,11 @@ actor DiscordIPCClient: DiscordPresenceClient {
             throw error
         }
         connection = opened
-        readTask = Task.detached(priority: .utility) { [weak self, opened] in
+        // Discord may stay silent for hours, so the blocking read gets its own thread instead of holding one of the
+        // few that all async work shares. Closing the connection ends it.
+        Thread.detachNewThread { [weak self] in
             do {
-                while !Task.isCancelled {
+                while true {
                     let frame = try opened.readFrame()
                     switch frame.opcode {
                     case .ping:
@@ -54,7 +55,7 @@ actor DiscordIPCClient: DiscordPresenceClient {
             } catch {
                 // The coordinator reconciles status on app lifecycle events or the next update.
             }
-            await self?.connectionEnded(opened)
+            Task { await self?.connectionEnded(opened) }
         }
     }
 
@@ -72,8 +73,6 @@ actor DiscordIPCClient: DiscordPresenceClient {
     }
 
     func disconnect() async {
-        readTask?.cancel()
-        readTask = nil
         connection?.close()
         connection = nil
     }
@@ -81,7 +80,6 @@ actor DiscordIPCClient: DiscordPresenceClient {
     private func connectionEnded(_ ended: DiscordSocketConnection) {
         guard connection === ended else { return }
         connection = nil
-        readTask = nil
     }
 }
 
