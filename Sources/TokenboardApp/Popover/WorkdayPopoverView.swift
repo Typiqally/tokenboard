@@ -47,19 +47,23 @@ struct WorkdayPopoverView: View {
     @State private var dayOffset = 0
     /// The week area's tab; kept while the popover closes and reopens.
     @State private var weekTab: WeekTab
+    /// The day split's tab once the user has chosen one; kept like `weekTab`.
+    @State private var daySplitChoice: DaySplitTab?
 
     init(
         model: AppModel,
         visibility: PopoverVisibility,
         showSettingsMenu: @escaping (NSView) -> Void,
         fixedNow: Date? = nil,
-        initialWeekTab: WeekTab = .week
+        initialWeekTab: WeekTab = .week,
+        initialDaySplit: DaySplitTab? = nil
     ) {
         self.model = model
         self.visibility = visibility
         self.showSettingsMenu = showSettingsMenu
         self.fixedNow = fixedNow
         _weekTab = State(initialValue: initialWeekTab)
+        _daySplitChoice = State(initialValue: initialDaySplit)
     }
     @State private var isRefreshPending = false
 
@@ -103,21 +107,24 @@ struct WorkdayPopoverView: View {
 
     private func header(_ presentation: WorkdayPopoverPresentation, refresh: RefreshPresentation) -> some View {
         HStack(spacing: 2) {
-            Button { dayOffset += 1 } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(HeaderIconButtonStyle())
-                .disabled(!presentation.canSelectPreviousDay)
-                .help("Previous day")
-                .accessibilityLabel("Previous day")
-            Text(presentation.dayTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(minWidth: 96)
-                .accessibilityAddTraits(.isHeader)
-            Button { dayOffset -= 1 } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(HeaderIconButtonStyle())
-                .disabled(!presentation.canSelectNextDay)
-                .help("Next day")
-                .accessibilityLabel("Next day")
+            // The arrows hug the title, so the three read as one control.
+            HStack(spacing: 0) {
+                Button { dayOffset += 1 } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(HeaderIconButtonStyle())
+                    .disabled(!presentation.canSelectPreviousDay)
+                    .help("Previous day")
+                    .accessibilityLabel("Previous day")
+                Text(presentation.dayTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+                Button { dayOffset -= 1 } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(HeaderIconButtonStyle())
+                    .disabled(!presentation.canSelectNextDay)
+                    .help("Next day")
+                    .accessibilityLabel("Next day")
+            }
             Spacer(minLength: 8)
             Button {
                 guard !refresh.isInProgress else { return }
@@ -215,7 +222,7 @@ struct WorkdayPopoverView: View {
             Divider()
             stats(day)
             Divider()
-            projectsSection(day.projects)
+            daySplitSection(day)
             weekSection(week, insights: insights)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
                 .padding(.top, 12)
@@ -315,11 +322,48 @@ struct WorkdayPopoverView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// What made up the day: its projects or its models. Without model detail, the projects stand alone.
     @ViewBuilder
-    private func projectsSection(_ projects: WorkdayProjectsPresentation) -> some View {
+    private func daySplitSection(_ day: WorkdayDayPresentation) -> some View {
+        if let models = day.models {
+            let tab = DaySplitTab.shown(choice: daySplitChoice, projects: day.projects)
+            VStack(alignment: .leading, spacing: 8) {
+                tabHeader(caption: tab == .models ? models.caption : projectsCaption(day.projects)) {
+                    Picker("Day split", selection: Binding(get: { tab }, set: { daySplitChoice = $0 })) {
+                        Text("Projects").tag(DaySplitTab.projects)
+                        Text("Models").tag(DaySplitTab.models)
+                    }
+                }
+                switch tab {
+                case .models: modelList(models.rows)
+                case .projects: projectsContent(day.projects)
+                }
+            }
+            .padding(.horizontal, WorkdayPopoverMetrics.inset)
+            .padding(.top, 12)
+        } else if day.projects != .hidden {
+            VStack(alignment: .leading, spacing: 6) {
+                if case .offer = day.projects {} else {
+                    sectionTitle("PROJECTS", trailing: projectsCaption(day.projects))
+                }
+                projectsContent(day.projects)
+            }
+            .padding(.horizontal, WorkdayPopoverMetrics.inset)
+            .padding(.top, 12)
+        }
+    }
+
+    private func projectsCaption(_ projects: WorkdayProjectsPresentation) -> String {
+        if case let .rows(trailingTitle, _) = projects { return trailingTitle }
+        return ""
+    }
+
+    @ViewBuilder
+    private func projectsContent(_ projects: WorkdayProjectsPresentation) -> some View {
         switch projects {
         case .hidden:
-            EmptyView()
+            // A day with tokens hides its projects only until their detail has been read.
+            message("Loading project detail…")
         case let .offer(title):
             HStack(spacing: 8) {
                 Text(title)
@@ -330,27 +374,60 @@ struct WorkdayPopoverView: View {
                     .controlSize(.small)
                     .help("Collect project names and per-project tokens from your granted logs on this Mac")
             }
-            .padding(.horizontal, WorkdayPopoverMetrics.inset)
-            .padding(.top, 12)
-        case let .empty(message):
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("PROJECTS", trailing: "")
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, WorkdayPopoverMetrics.inset)
-            .padding(.top, 12)
-        case let .rows(trailingTitle, rows):
-            projectList(rows, trailingTitle: trailingTitle)
-                .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                .padding(.top, 12)
+        case let .empty(text):
+            message(text)
+        case let .rows(_, rows):
+            projectList(rows)
         }
     }
 
-    private func projectList(_ projects: [WorkdayProjectRow], trailingTitle: String) -> some View {
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+    }
+
+    private func modelList(_ rows: [WorkdayModelRow]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("PROJECTS", trailing: trailingTitle)
+            ForEach(rows) { row in
+                HStack(spacing: 8) {
+                    if let maker = row.maker {
+                        ModelLogoView(maker: maker)
+                    } else {
+                        Color.clear.frame(width: ModelLogoView.size, height: ModelLogoView.size)
+                    }
+                    Text(row.name)
+                        .truncationMode(.middle)
+                        .foregroundStyle(row.maker == nil ? .secondary : .primary)
+                    Spacer(minLength: 0)
+                    Text(row.shareTitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text(row.tokenTitle)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 42, alignment: .trailing)
+                    HStack(spacing: 4) {
+                        if row.warning != nil {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10))
+                        }
+                        Text(row.costTitle)
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 70, alignment: .trailing)
+                }
+                .font(.system(size: 13))
+                .monospacedDigit()
+                .lineLimit(1)
+                .contentShape(Rectangle())
+                .help(row.help)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.accessibilityTitle)
+            }
+        }
+    }
+
+    private func projectList(_ projects: [WorkdayProjectRow]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(projects) { project in
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 2)
@@ -381,22 +458,11 @@ struct WorkdayPopoverView: View {
             if insights == nil {
                 sectionTitle("THIS WEEK", trailing: "graded focus per day")
             } else {
-                HStack(spacing: 8) {
+                tabHeader(caption: tab == .week ? "graded focus per day" : "\(insights?.rangeTitle ?? "") vs typical") {
                     Picker("Week view", selection: $weekTab) {
                         Text("This week").tag(WeekTab.week)
                         Text("Insights").tag(WeekTab.insights)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .fixedSize()
-                    Spacer(minLength: 4)
-                    Text(tab == .week ? "graded focus per day" : "\(insights?.rangeTitle ?? "") vs typical")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .accessibilityHidden(true)
                 }
             }
             if tab == .insights, let insights {
@@ -447,6 +513,24 @@ struct WorkdayPopoverView: View {
                 .overlay {
                     if day.isSelected { shape.strokeBorder(Color(nsColor: .labelColor), lineWidth: 1.5) }
                 }
+        }
+    }
+
+    /// A small segmented switch leading a section, with a quiet caption on the right.
+    private func tabHeader(caption: String, @ViewBuilder picker: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            picker()
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+            Spacer(minLength: 4)
+            Text(caption)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .accessibilityHidden(true)
         }
     }
 

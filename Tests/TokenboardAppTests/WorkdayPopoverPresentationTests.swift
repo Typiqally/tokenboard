@@ -603,6 +603,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
 
     static func readyState(
         todayUnpricedTokens: Int64 = 0,
+        todayModels: [ModelUsageBreakdown] = [],
         density: WorkDensityProfile = .ungraded
     ) throws -> AppPublishedState {
         let calendar = Self.calendar
@@ -661,7 +662,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
                     unpricedTokens: isToday ? todayUnpricedTokens : 0,
                     exchangeRates: nil,
                     providers: [],
-                    models: [],
+                    models: isToday ? todayModels : [],
                     tokenTypes: []
                 ),
                 agentActivity: AgentActivitySummary(

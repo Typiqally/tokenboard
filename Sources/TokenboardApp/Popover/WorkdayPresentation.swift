@@ -247,6 +247,8 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let blockCountTitle: String
     let longestBlockTitle: String
     let projects: WorkdayProjectsPresentation
+    /// `nil` when no model has tokens that day in the selected scope.
+    let models: WorkdayModelsPresentation?
     let emptyMessage: String?
 }
 
@@ -497,6 +499,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 dayTokens: tokens,
                 scopeLabel: scopeLabel,
                 isEmptyDay: isEmptyDay
+            ),
+            models: WorkdayModelsPresentation.make(
+                models: breakdown?.models ?? [],
+                scopeLabel: scopeLabel,
+                currency: currency,
+                rates: breakdown?.exchangeRates?.rates
             ),
             emptyMessage: isEmptyDay
                 ? (dayOffset == 0 ? "No AI work recorded yet today." : "No AI work recorded on this day.")
