@@ -51,7 +51,7 @@ public struct ContinuousIngestionClock: IngestionClock {
 }
 
 public enum IngestionCoordinatorError: Error, Equatable {
-    case missingRoot(Provider)
+    case noRoots
     case overlappingRoots
     case replacementRootMismatch(Provider)
     case revokedRootStillPresent(Provider)
@@ -118,20 +118,14 @@ public enum IngestionRootValidator {
         }
     }
 
-    public static func validate(_ suppliedRoots: [Provider: URL]) throws -> [Provider: URL] {
-        for provider in Provider.allCases where suppliedRoots[provider] == nil {
-            throw IngestionCoordinatorError.missingRoot(provider)
-        }
-        return try validateMonitoringRoots(suppliedRoots)
-    }
-
+    /// Sources never share files, so no granted folder may contain another: a log below both would be read by two
+    /// parsers.
     public static func validateMonitoringRoots(
         _ suppliedRoots: [Provider: URL]
     ) throws -> [Provider: URL] {
         let roots = canonicalize(suppliedRoots)
-        if let claudeRoot = roots[.claudeCode], let codexRoot = roots[.codex] {
-            guard !contains(claudeRoot, codexRoot),
-                  !contains(codexRoot, claudeRoot) else {
+        for (provider, root) in roots {
+            guard !roots.contains(where: { $0.key != provider && contains(root, $0.value) }) else {
                 throw IngestionCoordinatorError.overlappingRoots
             }
         }
@@ -305,17 +299,12 @@ public actor IngestionCoordinator {
         )
     }
 
-    public func start(roots suppliedRoots: [Provider: URL]) async throws -> IngestionBatchResult {
-        let canonicalRoots = try IngestionRootValidator.validate(suppliedRoots)
-        return try await startMonitoring(canonicalRoots: canonicalRoots)
-    }
-
     public func startMonitoring(
         roots suppliedRoots: [Provider: URL]
     ) async throws -> IngestionBatchResult {
         let canonicalRoots = try IngestionRootValidator.validateMonitoringRoots(suppliedRoots)
         guard !canonicalRoots.isEmpty else {
-            throw IngestionCoordinatorError.missingRoot(.claudeCode)
+            throw IngestionCoordinatorError.noRoots
         }
         return try await startMonitoring(canonicalRoots: canonicalRoots)
     }
@@ -927,7 +916,7 @@ public actor IngestionCoordinator {
                         under: input.url,
                         maximumChunkSize: maximumDiscoveryChunkSize
                     ) { files in
-                        let uniqueFiles = Array(Set(files.map(\.standardizedFileURL)))
+                        let uniqueFiles = Array(Set(files.filter(input.provider.isSessionLog).map(\.standardizedFileURL)))
                             .sorted { $0.path < $1.path }
                         accumulator.addDiscovered(
                             uniqueFiles.count,
@@ -994,7 +983,7 @@ public actor IngestionCoordinator {
             ])
             guard values?.isSymbolicLink != true else { continue }
             if values?.isRegularFile == true,
-               input.url.pathExtension.lowercased() == "jsonl" {
+               input.provider.isSessionLog(input.url) {
                 direct.append(input)
             } else if values?.isDirectory == true {
                 recursive.append(input)

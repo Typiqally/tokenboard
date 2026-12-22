@@ -544,7 +544,7 @@ extension AppModel {
             next.presentation = makePresentation(summary: lastSummary, state: next)
         }
         if case let .failure(error) = summaryResult, queryID == queryGeneration {
-            for provider in Provider.allCases {
+            for provider in activeGrants.keys {
                 next.sourceHealth[provider] = .warning(
                     issue: .applicationFailure,
                     message: "Summary unavailable: \(Self.errorDescription(error))"
@@ -614,19 +614,16 @@ extension AppModel {
         let hadActiveOldRuntime = coordinatorStatus.isActive
         var proposedRoots = oldRoots
         proposedRoots[provider] = prepared.root
-        proposedRoots = IngestionRootValidator.canonicalize(proposedRoots)
-        if proposedRoots.count == Provider.allCases.count {
-            do {
-                proposedRoots = try IngestionRootValidator.validate(proposedRoots)
-            } catch {
-                prepared.close()
-                return
-            }
+        do {
+            proposedRoots = try IngestionRootValidator.validateMonitoringRoots(proposedRoots)
+        } catch {
+            prepared.close()
+            return
         }
 
         let fileCount: Int
         do {
-            fileCount = try await discoveredFileCount(under: prepared.root)
+            fileCount = try await discoveredFileCount(under: prepared.root, provider: provider)
         } catch {
             prepared.close()
             return
@@ -675,7 +672,7 @@ extension AppModel {
                 oldGrant?.close()
                 var accepted = state
                 accepted.grantedProviders = Set(activeGrants.keys)
-                accepted.onboardingRequired = !hasEveryGrant
+                accepted.onboardingRequired = !hasAnyGrant
                 commitState(accepted)
                 await submitAndWaitForIngestionResult(
                     result,
@@ -729,7 +726,7 @@ extension AppModel {
         next.grantedProviders.insert(provider)
         next.sourceFileCounts[provider] = fileCount
         next.sourceHealth[provider] = .indexing(fileCount: fileCount)
-        next.onboardingRequired = !preferences.historicalImportApproved || !hasEveryGrant
+        next.onboardingRequired = !preferences.historicalImportApproved || !hasAnyGrant
         commitState(next)
     }
 
@@ -1003,10 +1000,10 @@ extension AppModel {
         )
     }
 
-    func discoveredFileCount(under root: URL) async throws -> Int {
+    func discoveredFileCount(under root: URL, provider: Provider) async throws -> Int {
         let discovery = self.discovery
         return try await Task.detached(priority: .utility) {
-            try discovery.jsonlFiles(under: root).count
+            try discovery.jsonlFiles(under: root).filter(provider.isSessionLog).count
         }.value
     }
 
@@ -1036,7 +1033,7 @@ extension AppModel {
         issue: TokenboardHealth.Issue,
         message: String
     ) -> [Provider: SourceHealth] {
-        Dictionary(uniqueKeysWithValues: Provider.allCases.map {
+        Dictionary(uniqueKeysWithValues: activeGrants.keys.map {
             ($0, SourceHealth.warning(issue: issue, message: message))
         })
     }

@@ -401,7 +401,7 @@ final class AppModelTests: XCTestCase {
 
         await setup.model.start()
 
-        XCTAssertTrue(setup.model.onboardingRequired)
+        XCTAssertFalse(setup.model.onboardingRequired)
         let counts = await setup.coordinator.counts()
         XCTAssertEqual(counts, [1, 0])
         XCTAssertEqual(setup.model.presentation?.tokenTitle, "321 tokens")

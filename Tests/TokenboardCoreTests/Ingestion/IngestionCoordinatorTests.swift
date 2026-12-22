@@ -21,7 +21,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         )
 
         do {
-            _ = try await coordinator.start(roots: setup.roots)
+            _ = try await coordinator.startMonitoring(roots: setup.roots)
             XCTFail("expected watcher startup to fail")
         } catch {
             XCTAssertEqual(error as? FakeSourceEventWatcher.StartError, .injected)
@@ -60,7 +60,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         let changedA = setup.claudeRoot.appending(path: "a.jsonl")
         let changedB = setup.codexRoot.appending(path: "nested/b.jsonl")
         try FileManager.default.createDirectory(
@@ -111,7 +111,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: ManualIngestionClock()
         )
 
-        let initial = try await coordinator.start(roots: setup.roots)
+        let initial = try await coordinator.startMonitoring(roots: setup.roots)
 
         var scannedURLs = await scanner.scannedURLs
         XCTAssertEqual(scannedURLs, [claudeFile, codexFile])
@@ -151,7 +151,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
 
         let result = await coordinator.backfillActivityHistory()
@@ -183,7 +183,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
 
         let result = await coordinator.backfillAgentActivity()
@@ -252,7 +252,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
 
         let replacementRoot = setup.directory.appending(path: "claude-replacement")
@@ -331,7 +331,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
 
         try await coordinator.revokeSource(
@@ -361,7 +361,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
         watcher.emit([retainedEventFile])
         await clock.waitForSleepStartCount(1)
@@ -397,7 +397,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         await scanner.reset()
         watcher.emitOnNextStop([retainedEventFile])
 
@@ -426,7 +426,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         let changed = setup.codexRoot.appending(path: "replayed.jsonl")
         let source = #"""
         {"type":"session_meta","payload":{"id":"session-replay"}}
@@ -478,7 +478,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: watcher,
             clock: clock
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         let changed = setup.codexRoot.appending(path: "wrapped-recovery.jsonl")
         let source = #"""
         {"type":"session_meta","payload":{"id":"session-wrap"}}
@@ -536,7 +536,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: clock,
             discovery: discovery
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         discovery.resetMetrics()
         let active = Set((0..<64).map {
             setup.codexRoot.appending(path: "active-\($0).jsonl")
@@ -603,7 +603,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: ManualIngestionClock()
         )
 
-        let result = try await coordinator.start(roots: setup.roots)
+        let result = try await coordinator.startMonitoring(roots: setup.roots)
 
         XCTAssertEqual(result.providers[.claudeCode], .attention(discoveredFiles: 1, scannedFiles: 1))
         XCTAssertEqual(result.providers[.codex], .failure(discoveredFiles: 1, scannedFiles: 1))
@@ -628,7 +628,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: ManualIngestionClock()
         )
 
-        let result = try await coordinator.start(roots: setup.roots)
+        let result = try await coordinator.startMonitoring(roots: setup.roots)
 
         XCTAssertEqual(
             result.providers[.claudeCode],
@@ -651,7 +651,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             discovery: ProviderFailingDiscovery(failingRoot: setup.claudeRoot)
         )
 
-        let result = try await coordinator.start(roots: setup.roots)
+        let result = try await coordinator.startMonitoring(roots: setup.roots)
 
         XCTAssertEqual(result.providers[.claudeCode], .failure(discoveredFiles: 0, scannedFiles: 0))
         XCTAssertEqual(result.providers[.codex], .success(discoveredFiles: 0, scannedFiles: 0))
@@ -673,7 +673,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             for await result in results { return result }
             return nil
         }
-        let initial = try await coordinator.start(roots: setup.roots)
+        let initial = try await coordinator.startMonitoring(roots: setup.roots)
         let changed = setup.claudeRoot.appending(path: "changed.jsonl")
         try Data().write(to: changed)
 
@@ -709,7 +709,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             return nil
         }
 
-        let start = Task { try await coordinator.start(roots: setup.roots) }
+        let start = Task { try await coordinator.startMonitoring(roots: setup.roots) }
         await waitUntil { await scanner.activeScans == 1 }
         try Data().write(to: eventFile)
         watcher.emit([eventFile])
@@ -735,7 +735,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock()
         )
-        let initial = try await coordinator.start(roots: setup.roots)
+        let initial = try await coordinator.startMonitoring(roots: setup.roots)
         try Data().write(to: firstFile)
 
         var refreshes = [Task { await coordinator.refreshAll() }]
@@ -754,7 +754,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         for refresh in refreshes { stoppedResults.append(await refresh.value) }
 
         await scanner.reset()
-        let restarted = try await coordinator.start(roots: setup.roots)
+        let restarted = try await coordinator.startMonitoring(roots: setup.roots)
         XCTAssertEqual(Set(stoppedResults.map(\.runID)), [initial.runID])
         XCTAssertEqual(Set(stoppedResults.map(\.sequence)), [2])
         XCTAssertNotEqual(restarted.runID, initial.runID)
@@ -777,7 +777,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: clock
         )
         let stream = await coordinator.results()
-        let initial = try await coordinator.start(roots: setup.roots)
+        let initial = try await coordinator.startMonitoring(roots: setup.roots)
 
         for index in 1...2 {
             let changed = setup.claudeRoot.appending(path: "event-\(index).jsonl")
@@ -809,7 +809,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         try Data().write(to: changed)
         let refresh = Task { await coordinator.refreshAll() }
         await scanner.waitForScanCount(1)
@@ -846,7 +846,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             for await result in stream { return result }
             return nil
         }
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
 
         for index in 0..<80 {
             let root = index.isMultiple(of: 2) ? setup.claudeRoot : setup.codexRoot
@@ -901,7 +901,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             }
             return values
         }
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         let initial = setup.claudeRoot.appending(path: "initial.jsonl")
         try Data().write(to: initial)
         watcher.emit([initial])
@@ -959,7 +959,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             watcher: FakeSourceEventWatcher(),
             clock: ManualIngestionClock()
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         let changed = setup.claudeRoot.appending(path: "manual.jsonl")
         try Data().write(to: changed)
 
@@ -1003,7 +1003,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             discovery: discovery
         )
 
-        let result = try await coordinator.start(roots: setup.roots)
+        let result = try await coordinator.startMonitoring(roots: setup.roots)
 
         let discoverySnapshot = discovery.snapshot()
         let scannerSnapshot = await scanner.snapshot()
@@ -1039,7 +1039,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: clock,
             discovery: discovery
         )
-        let initial = try await coordinator.start(roots: setup.roots)
+        let initial = try await coordinator.startMonitoring(roots: setup.roots)
         discovery.configure(
             counts: ["claude": 10_000, "codex": 10_000],
             gate: gate
@@ -1168,7 +1168,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let start = Task {
             do {
                 await startRecorder.succeed(
-                    try await coordinator.start(roots: setup.roots)
+                    try await coordinator.startMonitoring(roots: setup.roots)
                 )
             } catch is CancellationError {
                 await startRecorder.cancel()
@@ -1275,7 +1275,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: clock,
             discovery: discovery
         )
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
         discovery.configure(
             counts: ["claude": 130, "codex": 129],
             gate: gate
@@ -1395,7 +1395,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let start = Task {
             do {
                 await startRecorder.succeed(
-                    try await coordinator.start(roots: setup.roots)
+                    try await coordinator.startMonitoring(roots: setup.roots)
                 )
             } catch is CancellationError {
                 await startRecorder.cancel()
@@ -1537,7 +1537,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let start = Task {
             do {
                 await startRecorder.succeed(
-                    try await coordinator.start(roots: setup.roots)
+                    try await coordinator.startMonitoring(roots: setup.roots)
                 )
             } catch is CancellationError {
                 await startRecorder.cancel()
@@ -1686,7 +1686,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: clock
         )
 
-        let startTask = Task { try await coordinator.start(roots: setup.roots) }
+        let startTask = Task { try await coordinator.startMonitoring(roots: setup.roots) }
         await waitUntil { await scanner.activeScans == 1 }
         try Data().write(to: followUp)
         watcher.emit([followUp])
@@ -1746,7 +1746,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: ManualIngestionClock()
         )
 
-        _ = try await coordinator.start(roots: setup.roots)
+        _ = try await coordinator.startMonitoring(roots: setup.roots)
 
         let scannedURLs = await scanner.scannedURLs
         let scannedProviders = await scanner.scannedProviders
@@ -1790,7 +1790,7 @@ final class IngestionCoordinatorTests: XCTestCase {
             clock: ManualIngestionClock()
         )
         do {
-            _ = try await coordinator.start(roots: roots)
+            _ = try await coordinator.startMonitoring(roots: roots)
             XCTFail("expected ambiguous source roots to be rejected")
         } catch let error as IngestionCoordinatorError {
             XCTAssertEqual(error, .overlappingRoots)
@@ -1835,7 +1835,7 @@ final class IngestionCoordinatorTests: XCTestCase {
         let recorder = IngestionStartRecorder()
         let task = Task {
             do {
-                await recorder.succeed(try await coordinator.start(roots: roots))
+                await recorder.succeed(try await coordinator.startMonitoring(roots: roots))
             } catch is CancellationError {
                 await recorder.cancel()
             } catch {

@@ -194,8 +194,7 @@ final class WorkPatternAnalyticsTests: XCTestCase {
             totalFocusMinutes: 110
         ))
         XCTAssertEqual(snapshot.toolMix, WorkPatternToolMix(
-            claudeOnlyBlockCount: 1,
-            codexOnlyBlockCount: 2,
+            singleToolBlockCounts: [.claudeCode: 1, .codex: 2],
             mixedBlockCount: 1
         ))
         XCTAssertEqual(snapshot.medianInteractionGapMinutes, 15)

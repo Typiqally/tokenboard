@@ -43,8 +43,8 @@ final class AppModelLifecycleTests: XCTestCase {
                 setup.model.health.database,
                 .recoveryRequired(message: issue.message)
             )
-            XCTAssertEqual(setup.model.health.claude, .notGranted)
-            XCTAssertEqual(setup.model.health.codex, .notGranted)
+            XCTAssertEqual(setup.model.health.source(.claudeCode), .notGranted)
+            XCTAssertEqual(setup.model.health.source(.codex), .notGranted)
             let inboxCounts = await setup.inbox.counts()
             let coordinatorCounts = await setup.coordinator.counts()
             XCTAssertEqual(inboxCounts, [0, 0])
@@ -811,7 +811,7 @@ final class AppModelLifecycleTests: XCTestCase {
         let roots = await setup.coordinator.activeRoots()
         XCTAssertEqual(counts, [1, 0, 0])
         XCTAssertEqual(Set(roots.keys), [.codex])
-        XCTAssertTrue(setup.model.state.onboardingRequired)
+        XCTAssertFalse(setup.model.state.onboardingRequired)
 
         await setup.model.refresh()
 
@@ -948,7 +948,7 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(relaunchedCounts, [1, 0, 0])
         XCTAssertEqual(Set(relaunchedRoots.keys), [.codex])
         XCTAssertEqual(relaunched.state.grantedProviders, [.codex])
-        XCTAssertTrue(relaunched.state.onboardingRequired)
+        XCTAssertFalse(relaunched.state.onboardingRequired)
         await relaunched.shutdown()
     }
 
@@ -971,10 +971,10 @@ final class AppModelLifecycleTests: XCTestCase {
         let roots = await setup.coordinator.activeRoots()
         XCTAssertEqual(counts, [1, 0, 0])
         XCTAssertEqual(roots[.claudeCode]?.path, source.standardizedFileURL.path)
-        XCTAssertTrue(setup.model.state.onboardingRequired)
+        XCTAssertFalse(setup.model.state.onboardingRequired)
     }
 
-    func testApprovedIncompletePairCompletionPublishesBothGrantsAndClearsOnboarding() async throws {
+    func testApprovedSecondGrantReplacesTheRuntimeWithBothRoots() async throws {
         let source = URL(
             fileURLWithPath: "/tmp/replacement-complete-codex",
             isDirectory: true
@@ -989,7 +989,7 @@ final class AppModelLifecycleTests: XCTestCase {
 
         await setup.model.chooseSource(.codex)
 
-        XCTAssertEqual(setup.model.state.grantedProviders, Set(Provider.allCases))
+        XCTAssertEqual(setup.model.state.grantedProviders, [.claudeCode, .codex])
         XCTAssertFalse(setup.model.state.onboardingRequired)
         XCTAssertEqual(setup.defaults.data(forKey: "sourceBookmark.codex"), Data([9]))
         let counts = await setup.coordinator.counts()

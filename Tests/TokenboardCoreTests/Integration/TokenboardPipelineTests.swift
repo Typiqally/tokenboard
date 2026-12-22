@@ -95,9 +95,9 @@ final class TokenboardPipelineTests: XCTestCase {
             now: pipelineNow(),
             calendar: calendar
         )
-        XCTAssertEqual(beforeRevoke.claude, .healthy(fileCount: 1, lastUpdated: scanDate))
-        XCTAssertEqual(afterRevoke.claude, .notGranted)
-        XCTAssertEqual(afterRevoke.codex, beforeRevoke.codex)
+        XCTAssertEqual(beforeRevoke.source(.claudeCode), .healthy(fileCount: 1, lastUpdated: scanDate))
+        XCTAssertEqual(afterRevoke.source(.claudeCode), .notGranted)
+        XCTAssertEqual(afterRevoke.source(.codex), beforeRevoke.source(.codex))
         XCTAssertEqual(totalsAfterRevoke, afterAppend)
         try await ledger.shutdown()
     }
@@ -255,8 +255,7 @@ private struct PipelineGrantStore {
                 : .notGranted
         }
         return TokenboardHealth(
-            claude: source(.claudeCode),
-            codex: source(.codex),
+            sources: [.claudeCode: source(.claudeCode), .codex: source(.codex)],
             database: .healthy,
             lastSuccessfulScan: lastSuccessfulScan,
             skippedRecordCount: 0,

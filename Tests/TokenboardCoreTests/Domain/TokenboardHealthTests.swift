@@ -10,8 +10,14 @@ final class TokenboardHealthTests: XCTestCase {
 
         XCTAssertEqual(replaced.skippedRecordCount, 0)
         XCTAssertEqual(replaced.unpricedTokens, 0)
-        XCTAssertEqual(replaced.claude, health.claude)
-        XCTAssertEqual(replaced.codex, health.codex)
+        XCTAssertEqual(replaced.sources, health.sources)
+    }
+
+    func testASourceNeverGrantedReadsAsNotGrantedAndTakesNoEntry() {
+        let health = makeHealth().replacing(sources: [.codex: .notGranted, .claudeCode: .indexing(fileCount: 1)])
+
+        XCTAssertEqual(health.source(.codex), .notGranted)
+        XCTAssertEqual(health.sources, [.claudeCode: .indexing(fileCount: 1)])
     }
 
     private func makeHealth(
@@ -23,8 +29,7 @@ final class TokenboardHealthTests: XCTestCase {
         pricing: TokenboardHealth.PricingState = .healthy
     ) -> TokenboardHealth {
         TokenboardHealth(
-            claude: claude,
-            codex: codex,
+            sources: [.claudeCode: claude, .codex: codex],
             database: database,
             lastSuccessfulScan: .distantPast,
             skippedRecordCount: skippedRecordCount,

@@ -153,22 +153,20 @@ public struct WorkPatternBlockProfile: Equatable, Sendable {
 }
 
 public struct WorkPatternToolMix: Equatable, Sendable {
-    public let claudeOnlyBlockCount: Int
-    public let codexOnlyBlockCount: Int
+    /// Focus blocks in which only one tool was active, per tool.
+    public let singleToolBlockCounts: [Provider: Int]
     public let mixedBlockCount: Int
 
     public init(
-        claudeOnlyBlockCount: Int,
-        codexOnlyBlockCount: Int,
+        singleToolBlockCounts: [Provider: Int],
         mixedBlockCount: Int
     ) {
-        self.claudeOnlyBlockCount = claudeOnlyBlockCount
-        self.codexOnlyBlockCount = codexOnlyBlockCount
+        self.singleToolBlockCounts = singleToolBlockCounts
         self.mixedBlockCount = mixedBlockCount
     }
 
     public var totalBlockCount: Int {
-        claudeOnlyBlockCount + codexOnlyBlockCount + mixedBlockCount
+        singleToolBlockCounts.values.reduce(mixedBlockCount, +)
     }
 }
 
@@ -807,21 +805,17 @@ public struct WorkPatternCalculator: Sendable {
     }
 
     private func toolMix(sessions: [FocusSession]) -> WorkPatternToolMix {
-        var claudeOnly = 0
-        var codexOnly = 0
+        var single: [Provider: Int] = [:]
         var mixed = 0
         for session in sessions {
-            if session.providers == [.claudeCode] {
-                claudeOnly += 1
-            } else if session.providers == [.codex] {
-                codexOnly += 1
+            if session.providers.count == 1, let provider = session.providers.first {
+                single[provider, default: 0] += 1
             } else {
                 mixed += 1
             }
         }
         return WorkPatternToolMix(
-            claudeOnlyBlockCount: claudeOnly,
-            codexOnlyBlockCount: codexOnly,
+            singleToolBlockCounts: single,
             mixedBlockCount: mixed
         )
     }

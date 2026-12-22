@@ -824,7 +824,7 @@ public actor IncrementalScanner {
         SourceCheckpoint(
             fingerprint: fingerprint,
             provider: provider,
-            parserVersion: ScannerAdapter.parserVersion(for: provider),
+            parserVersion: provider.parserVersion,
             byteOffset: 0,
             fileSize: metadata.size,
             modificationTime: metadata.modificationTime,
@@ -1213,12 +1213,5 @@ private enum ScannerAdapter {
             kind: .timestampOutOfRange,
             message: "record timestamp is outside the accepted range"
         ))
-    }
-
-    static func parserVersion(for provider: Provider) -> Int {
-        switch provider {
-        case .claudeCode: ClaudeCodeAdapter.parserVersion
-        case .codex: CodexAdapter.parserVersion
-        }
     }
 }
