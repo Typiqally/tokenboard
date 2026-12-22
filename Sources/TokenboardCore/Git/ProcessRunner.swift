@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// One run of a fixed executable, without a shell. Standard input and error are `/dev/null`; only standard output
@@ -193,24 +192,25 @@ private final class ProcessExecution: @unchecked Sendable {
     /// Starts the child in a new process group with stdin and stderr on `/dev/null` and stdout on the pipe; every
     /// other descriptor of this process is closed in the child.
     private func spawn(writeEnd: Int32) -> pid_t? {
-        var actions: posix_spawn_file_actions_t?
+        var actions = SpawnSupport.makeFileActions()
         guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&actions) }
-        var attributes: posix_spawnattr_t?
+        var attributes = SpawnSupport.makeAttributes()
         guard posix_spawnattr_init(&attributes) == 0 else { return nil }
         defer { posix_spawnattr_destroy(&attributes) }
 
         guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
               posix_spawn_file_actions_adddup2(&actions, writeEnd, STDOUT_FILENO) == 0,
-              posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0 else {
+              posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+              SpawnSupport.addCloseOtherDescriptors(&actions) == 0 else {
             return nil
         }
         var defaultSignals = sigset_t()
         sigfillset(&defaultSignals)
         var noSignals = sigset_t()
         sigemptyset(&noSignals)
-        let flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
-            | POSIX_SPAWN_SETSIGMASK
+        let flags = Int32(POSIX_SPAWN_SETPGROUP) | Int32(POSIX_SPAWN_SETSIGDEF) | Int32(POSIX_SPAWN_SETSIGMASK)
+            | SpawnSupport.closeOtherDescriptorsFlag
         guard posix_spawnattr_setflags(&attributes, Int16(flags)) == 0,
               posix_spawnattr_setpgroup(&attributes, 0) == 0,
               posix_spawnattr_setsigdefault(&attributes, &defaultSignals) == 0,

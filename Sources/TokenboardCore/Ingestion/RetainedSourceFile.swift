@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 enum RetainedSourceFileError: Error, Equatable {
@@ -13,9 +12,9 @@ final class RetainedSourceFile: @unchecked Sendable {
     let modificationTime: Date
 
     init(url: URL) throws {
-        let descriptor = Darwin.open(
+        let descriptor = SystemCall.openWithoutSymbolicLinks(
             url.path,
-            O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK
+            O_RDONLY | O_CLOEXEC | O_NONBLOCK
         )
         guard descriptor >= 0 else { throw RetainedSourceFileError.unsafeSource }
         var information = stat()
@@ -23,19 +22,19 @@ final class RetainedSourceFile: @unchecked Sendable {
               information.st_mode & S_IFMT == S_IFREG,
               information.st_nlink == 1,
               information.st_size >= 0 else {
-            Darwin.close(descriptor)
+            SystemCall.close(descriptor)
             throw RetainedSourceFileError.unsafeSource
         }
         self.descriptor = descriptor
-        size = information.st_size
+        size = Int64(information.st_size)
         modificationTime = Date(
-            timeIntervalSince1970: TimeInterval(information.st_mtimespec.tv_sec)
-                + TimeInterval(information.st_mtimespec.tv_nsec) / 1_000_000_000
+            timeIntervalSince1970: TimeInterval(information.modificationTime.tv_sec)
+                + TimeInterval(information.modificationTime.tv_nsec) / 1_000_000_000
         )
     }
 
     deinit {
-        Darwin.close(descriptor)
+        SystemCall.close(descriptor)
     }
 
     func read(at offset: Int64, count: Int) throws -> Data {

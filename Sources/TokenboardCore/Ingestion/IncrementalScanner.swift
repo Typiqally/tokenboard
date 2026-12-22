@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 enum SourceScanFileOperation: Equatable {
     case didOpenSource
@@ -8,7 +7,7 @@ enum SourceScanFileOperation: Equatable {
 public actor IncrementalScanner {
     private static let maximumBatchLines = 500
 
-    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "project-detail")
+    private static let logger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "project-detail")
 
     private let ledger: any LedgerStore
     private let reader: JSONLReader

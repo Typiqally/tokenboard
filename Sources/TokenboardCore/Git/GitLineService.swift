@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// A directory a coding agent worked in: the directory itself and the project it belongs to (an agent worktree
 /// folded into its repository). The worktree may be gone by the time it is resolved; the project usually is not.
@@ -54,7 +53,7 @@ public actor GitLineService: RepositoryDiscovering {
     static let maximumPendingCandidates = 1_024
     static let maximumCachedCandidates = 4_096
 
-    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "git-lines")
+    private static let logger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "git-lines")
 
     private let counter: any GitLineCounting
     private let store: any RepositoryRootStore

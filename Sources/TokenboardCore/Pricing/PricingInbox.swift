@@ -1,4 +1,3 @@
-import Darwin
 import Dispatch
 import Foundation
 
@@ -37,7 +36,7 @@ public actor PricingInbox {
     private let applicationSupportDirectory: URL
     private let bundledCatalogData: Data
     private let fileSystem: any PricingCatalogFileSystem
-    private var directorySource: DispatchSourceFileSystemObject?
+    private var directoryMonitor: DirectoryChangeMonitor?
     private var activeCatalog: ValidatedPricingCatalog?
     private var catalogStatus: PricingCatalogStatus?
     private var updateContinuations: [UUID: AsyncStream<PricingCatalogStatus>.Continuation] = [:]
@@ -73,7 +72,7 @@ public actor PricingInbox {
     }
 
     deinit {
-        directorySource?.cancel()
+        directoryMonitor?.cancel()
         fileSystem.close()
     }
 
@@ -152,22 +151,24 @@ public actor PricingInbox {
             }
 
             let descriptor = try fileSystem.duplicatePricingDescriptor()
-            let source = DispatchSource.makeFileSystemObjectSource(
-                fileDescriptor: descriptor,
-                eventMask: [.write, .rename],
-                queue: DispatchQueue(label: "com.tokenboard.pricing-catalog")
-            )
-            source.setCancelHandler { Darwin.close(descriptor) }
-            source.setEventHandler { [weak self] in
-                guard let inbox = self else { return }
-                Task { await inbox.requestDetection() }
+            let monitor: DirectoryChangeMonitor
+            do {
+                monitor = try DirectoryChangeMonitor(
+                    descriptor: descriptor,
+                    queue: DispatchQueue(label: "com.tokenboard.pricing-catalog")
+                ) { [weak self] in
+                    guard let inbox = self else { return }
+                    Task { await inbox.requestDetection() }
+                }
+            } catch {
+                throw PricingCatalogError.couldNotMonitor(error.code)
             }
-            directorySource = source
+            directoryMonitor = monitor
             started = true
-            source.resume()
+            monitor.start()
         } catch {
-            directorySource?.cancel()
-            directorySource = nil
+            directoryMonitor?.cancel()
+            directoryMonitor = nil
             fileSystem.close()
             activeCatalog = nil
             catalogStatus = nil
@@ -177,8 +178,8 @@ public actor PricingInbox {
 
     public func stop() throws {
         guard started || isStarting else { return }
-        directorySource?.cancel()
-        directorySource = nil
+        directoryMonitor?.cancel()
+        directoryMonitor = nil
         fileSystem.close()
         started = false
         activeCatalog = nil

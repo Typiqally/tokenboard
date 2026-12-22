@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 struct PricingCatalogOpenedFile: Sendable {
@@ -19,7 +18,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
     private let directorySync: @Sendable (Int32) -> Int32
     private var pricingDescriptor: Int32?
 
-    init(directorySync: @escaping @Sendable (Int32) -> Int32 = { Darwin.fsync($0) }) {
+    init(directorySync: @escaping @Sendable (Int32) -> Int32 = { SystemCall.sync($0) }) {
         self.directorySync = directorySync
     }
 
@@ -45,11 +44,11 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
             }
         }
 
-        let root = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let root = SystemCall.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard root >= 0 else {
             throw PricingCatalogError.insecureManagedDirectory("Application Support")
         }
-        defer { Darwin.close(root) }
+        defer { SystemCall.close(root) }
         var rootStatus = stat()
         guard fstat(root, &rootStatus) == 0,
               rootStatus.st_mode & S_IFMT == S_IFDIR,
@@ -63,7 +62,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
             pricingDescriptor = pricing
             return true
         }
-        if !installed { Darwin.close(pricing) }
+        if !installed { SystemCall.close(pricing) }
     }
 
     func close() {
@@ -71,7 +70,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
             defer { pricingDescriptor = nil }
             return pricingDescriptor
         }
-        if let closing { Darwin.close(closing) }
+        if let closing { SystemCall.close(closing) }
     }
 
     func duplicatePricingDescriptor() throws -> Int32 {
@@ -89,7 +88,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
         let file = openat(directory, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         if file < 0, errno == ENOENT { return nil }
         guard file >= 0 else { throw PricingCatalogError.catalogUnavailable }
-        defer { Darwin.close(file) }
+        defer { SystemCall.close(file) }
 
         var initialStatus = stat()
         guard fstat(file, &initialStatus) == 0 else {
@@ -139,8 +138,8 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
             && lhs.st_uid == rhs.st_uid
             && lhs.st_nlink == rhs.st_nlink
             && lhs.st_size == rhs.st_size
-            && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
-            && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
+            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
+            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 
     func replaceCanonical(_ data: Data, name: String) throws {
@@ -163,7 +162,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
         let temporary = try writeTemporaryCanonical(data, directory: directory)
         var installed = false
         defer { if !installed { _ = unlinkat(directory, temporary, 0) } }
-        if renameatx_np(directory, temporary, directory, name, UInt32(RENAME_EXCL)) != 0 {
+        if SystemCall.renameExclusively(in: directory, from: temporary, to: name) != 0 {
             if errno == EEXIST { return false }
             throw PricingCatalogError.fileOperationFailed("could not install pricing catalog")
         }
@@ -190,7 +189,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
               status.st_mode & S_IFMT == S_IFDIR,
               status.st_uid == geteuid(),
               status.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == S_IRWXU else {
-            Darwin.close(descriptor)
+            SystemCall.close(descriptor)
             throw PricingCatalogError.insecureManagedDirectory(name)
         }
         return descriptor
@@ -240,13 +239,13 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
         }
         var shouldRemove = true
         defer {
-            Darwin.close(file)
+            SystemCall.close(file)
             if shouldRemove { _ = unlinkat(directory, name, 0) }
         }
         try data.withUnsafeBytes { rawBuffer in
             var offset = 0
             while offset < rawBuffer.count {
-                let result = Darwin.write(
+                let result = SystemCall.write(
                     file,
                     rawBuffer.baseAddress!.advanced(by: offset),
                     rawBuffer.count - offset

@@ -1,6 +1,5 @@
 import CSQLite
 import Foundation
-import os
 
 /// What one source's history, imported before responses were recorded, counted more than once: the copies to
 /// subtract, and the responses it counted first, to record.
@@ -20,7 +19,7 @@ public struct BilledResponseCorrection: Equatable, Sendable {
 /// The one-time correction of history imported before billed responses were recorded: copies the old import
 /// counted are subtracted from where they provably sit, and the responses counted first are recorded.
 extension SQLiteLedger {
-    private static let billedResponseLogger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "billed-responses")
+    private static let billedResponseLogger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "billed-responses")
 
     /// Number of sources per provider whose history from before billed responses were recorded is not corrected.
     public func billedResponseCorrectionPendingCountsByProvider() async throws -> [Provider: Int] {

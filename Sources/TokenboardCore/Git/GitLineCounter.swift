@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One non-merge commit the user authored, as `git log --numstat` reports it after the noise filters.
@@ -281,7 +280,7 @@ enum GitLogParser {
                 files.append(String(line))
             }
             let signatureInput = "\(authorTime)\n" + files.sorted().joined(separator: "\n")
-            let signature = SHA256.hash(data: Data(signatureInput.utf8)).map { String(format: "%02x", $0) }.joined()
+            let signature = ContentDigest.hex(of: Data(signatureInput.utf8))
             commits.append(GitCommit(
                 hash: String(fields[0]),
                 authorTime: authorTime,

@@ -1,6 +1,4 @@
 import CSQLite
-import CryptoKit
-import Darwin
 import Foundation
 
 public struct SQLiteFailure: Error, CustomStringConvertible {
@@ -98,7 +96,7 @@ public final class SQLiteConnection {
         }
         let bytes = allocation.assumingMemoryBound(to: UInt8.self)
         var readCount = 0
-        var hasher = SHA256()
+        var hasher = ContentDigest()
         while readCount < byteCount {
             let result = pread(descriptor, bytes.advanced(by: readCount), byteCount - readCount, off_t(readCount))
             guard result > 0 else {
@@ -107,10 +105,10 @@ public final class SQLiteConnection {
                 try? connection.close()
                 throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to read recovery image")
             }
-            hasher.update(data: Data(bytes: bytes.advanced(by: readCount), count: result))
+            hasher.update(Data(bytes: bytes.advanced(by: readCount), count: result))
             readCount += result
         }
-        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let digest = hasher.hexDigest()
         // sqlite3_deserialize cannot accept a WAL-mode image. A completed checkpoint
         // makes the main file self-contained, so select rollback-journal mode in the
         // private image before SQLite sees it.

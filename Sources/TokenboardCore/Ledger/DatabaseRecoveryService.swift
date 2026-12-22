@@ -1,5 +1,3 @@
-import CryptoKit
-import Darwin
 import Foundation
 
 public struct DatabaseBackup: Equatable, Identifiable, Sendable {
@@ -176,7 +174,7 @@ public actor DatabaseRecoveryService {
             } catch DatabaseRecoveryError.unsafeBackup {
                 continue
             }
-            defer { Darwin.close(descriptor) }
+            defer { SystemCall.close(descriptor) }
             do {
                 _ = try boundedByteCount(of: descriptor, unsafe: .unsafeBackup)
                 let artifactIdentity = try DatabaseBackupArtifact.validate(
@@ -230,14 +228,14 @@ public actor DatabaseRecoveryService {
         let descriptors = try openDirectories(allowMissingBackups: false)
         defer { descriptors.close() }
         let backupDescriptor = try openConfirmedBackup(confirmedBackup, in: descriptors.backups)
-        defer { Darwin.close(backupDescriptor) }
+        defer { SystemCall.close(backupDescriptor) }
         let databaseDescriptor = try openRegular(
             in: descriptors.parent,
             name: Self.databaseFilename,
             missing: .databaseMissing,
             unsafe: .unsafeDatabase
         )
-        defer { Darwin.close(databaseDescriptor) }
+        defer { SystemCall.close(databaseDescriptor) }
         try validateSidecars(in: descriptors.parent)
 
         let identifier = UUID().uuidString
@@ -249,8 +247,8 @@ public actor DatabaseRecoveryService {
         var rollbackDescriptor: Int32 = -1
         var retainedRollbackIdentity: RecoveryFileIdentity?
         defer {
-            if restoreDescriptor >= 0 { Darwin.close(restoreDescriptor) }
-            if rollbackDescriptor >= 0 { Darwin.close(rollbackDescriptor) }
+            if restoreDescriptor >= 0 { SystemCall.close(restoreDescriptor) }
+            if rollbackDescriptor >= 0 { SystemCall.close(rollbackDescriptor) }
         }
 
         do {
@@ -528,13 +526,9 @@ public actor DatabaseRecoveryService {
                 name: stageName
             )
             try fileOperationHandler(.beforePreservationPublish)
-            guard renameatx_np(
-                pending.parent,
-                stageName,
-                pending.parent,
-                artifactName,
-                UInt32(RENAME_EXCL)
-            ) == 0 else { throw posixFailure() }
+            guard SystemCall.renameExclusively(in: pending.parent, from: stageName, to: artifactName) == 0 else {
+                throw posixFailure()
+            }
             published = true
             try syncDirectory(pending.parent, operation: .syncPreservationArtifact)
             try verifyRecoveryArtifact(
@@ -552,7 +546,7 @@ public actor DatabaseRecoveryService {
                 name: cleanupName
             )) == true
             if removed { _ = fsync(pending.parent) }
-            Darwin.close(artifact)
+            SystemCall.close(artifact)
             if !sourceIsStillValid {
                 pending.close()
                 pendingPreservation = nil
@@ -560,7 +554,7 @@ public actor DatabaseRecoveryService {
             }
             throw DatabaseRecoveryError.preservationRetryRequired
         }
-        Darwin.close(artifact)
+        SystemCall.close(artifact)
         do {
             try pruneRecoverySnapshots(
                 in: pending.parent,
@@ -592,7 +586,7 @@ public actor DatabaseRecoveryService {
             unsafe: .rollbackFailed
         )
         let install = try createRegular(in: parent, name: installName)
-        defer { Darwin.close(install) }
+        defer { SystemCall.close(install) }
         do {
             let copiedDigest = try copy(
                 from: snapshot,
@@ -741,7 +735,7 @@ public actor DatabaseRecoveryService {
             }
             return descriptor
         } catch {
-            Darwin.close(descriptor)
+            SystemCall.close(descriptor)
             throw error
         }
     }
@@ -762,7 +756,7 @@ public actor DatabaseRecoveryService {
             if allowMissingBackups, errno == ENOENT {
                 return RecoveryDirectories(parent: parent, backups: -1)
             }
-            Darwin.close(parent)
+            SystemCall.close(parent)
             if errno == ENOENT { throw DatabaseRecoveryError.noBackupAvailable }
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
@@ -780,17 +774,8 @@ public actor DatabaseRecoveryService {
         guard descriptor >= 0 else {
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
-        var resolvedPath = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        let resolutionResult = resolvedPath.withUnsafeMutableBufferPointer { buffer in
-            fcntl(descriptor, F_GETPATH, buffer.baseAddress!)
-        }
-        let pathEnd = resolvedPath.firstIndex(of: 0) ?? resolvedPath.endIndex
-        let resolved = resolvedPath[..<pathEnd].withUnsafeBytes {
-            String(decoding: $0, as: UTF8.self)
-        }
-        guard resolutionResult == 0,
-              resolved == path else {
-            Darwin.close(descriptor)
+        guard SystemCall.currentPath(of: descriptor) == path else {
+            SystemCall.close(descriptor)
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
         return descriptor
@@ -813,7 +798,7 @@ public actor DatabaseRecoveryService {
         let current = try openDirectoryPathNoFollow(
             databaseURL.deletingLastPathComponent().path
         )
-        defer { Darwin.close(current) }
+        defer { SystemCall.close(current) }
         var expected = stat()
         var actual = stat()
         guard fstat(expectedDescriptor, &expected) == 0,
@@ -862,7 +847,7 @@ public actor DatabaseRecoveryService {
         guard fstat(descriptor, &information) == 0,
               Self.isRegular(information),
               information.st_nlink == 1 else {
-            Darwin.close(descriptor)
+            SystemCall.close(descriptor)
             throw unsafe
         }
         return descriptor
@@ -982,7 +967,7 @@ public actor DatabaseRecoveryService {
                 throw DatabaseRecoveryError.preservationFailed
             }
         } catch {
-            Darwin.close(retainedSnapshot)
+            SystemCall.close(retainedSnapshot)
             throw DatabaseRecoveryError.preservationFailed
         }
         pendingPreservation?.close()
@@ -1035,7 +1020,7 @@ public actor DatabaseRecoveryService {
               (after.st_nlink == 1 || (allowUnlinked && after.st_nlink == 0)) else {
             throw unsafe
         }
-        return before.st_size
+        return Int64(before.st_size)
     }
 
     private func unlinkRegularIfPresent(
@@ -1096,7 +1081,7 @@ public actor DatabaseRecoveryService {
                 missing: .cleanupPending,
                 unsafe: .cleanupPending
             ) else { continue }
-            defer { Darwin.close(descriptor) }
+            defer { SystemCall.close(descriptor) }
             removedAny = try unlinkIfNameBindsToDescriptor(
                 descriptor,
                 in: parent,
@@ -1138,7 +1123,7 @@ public actor DatabaseRecoveryService {
                 missing: .cleanupPending,
                 unsafe: .cleanupPending
             )
-            defer { Darwin.close(descriptor) }
+            defer { SystemCall.close(descriptor) }
             do {
                 try verifyRetainedRecoveryArtifact(
                     descriptor,
@@ -1173,7 +1158,7 @@ public actor DatabaseRecoveryService {
             missing: .cleanupPending,
             unsafe: .cleanupPending
         )
-        defer { Darwin.close(descriptor) }
+        defer { SystemCall.close(descriptor) }
         var before = stat()
         guard fstat(descriptor, &before) == 0,
               before.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == S_IRUSR else {
@@ -1201,17 +1186,13 @@ public actor DatabaseRecoveryService {
     private func listNames(in directory: Int32) throws -> [String] {
         let duplicate = dup(directory)
         guard duplicate >= 0, let stream = fdopendir(duplicate) else {
-            if duplicate >= 0 { Darwin.close(duplicate) }
+            if duplicate >= 0 { SystemCall.close(duplicate) }
             throw posixFailure()
         }
         defer { closedir(stream) }
         var names: [String] = []
         while let entry = readdir(stream) {
-            let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-                pointer.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) {
-                    String(cString: $0)
-                }
-            }
+            let name = DirectoryEntry.name(of: entry)
             if name != ".", name != ".." {
                 guard names.count < Self.maximumBackupDirectoryEntries else {
                     throw RecoveryDirectoryInventoryError.tooManyEntries
@@ -1252,18 +1233,18 @@ public actor DatabaseRecoveryService {
         expectedByteCount: Int64,
         sourceChanged: DatabaseRecoveryError
     ) throws -> String {
-        var hasher = SHA256()
+        var hasher = ContentDigest()
         do {
             try BoundedDescriptorRead.consume(
                 descriptor: source,
                 exactByteCount: expectedByteCount
             ) { data in
-                hasher.update(data: data)
+                hasher.update(data)
                 let count = data.count
                 var written = 0
                 while written < count {
                     let result = data.withUnsafeBytes { bytes in
-                        Darwin.write(
+                        SystemCall.write(
                             destination,
                             bytes.baseAddress!.advanced(by: written),
                             count - written
@@ -1282,7 +1263,7 @@ public actor DatabaseRecoveryService {
         }
         if let syncOperation { try fileOperationHandler(syncOperation) }
         guard fsync(destination) == 0 else { throw posixFailure() }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hasher.hexDigest()
     }
 
     private func validateDatabase(
@@ -1369,8 +1350,8 @@ private struct RecoveryDirectories {
     let backups: Int32
 
     func close() {
-        if backups >= 0 { Darwin.close(backups) }
-        Darwin.close(parent)
+        if backups >= 0 { SystemCall.close(backups) }
+        SystemCall.close(parent)
     }
 }
 
@@ -1380,8 +1361,8 @@ private struct PendingRecoveryPreservation {
     let parent: Int32
 
     func close() {
-        Darwin.close(snapshot)
-        Darwin.close(parent)
+        SystemCall.close(snapshot)
+        SystemCall.close(parent)
     }
 }
 
@@ -1401,9 +1382,9 @@ private struct RecoveryFileIdentity: Equatable, Sendable {
     init(information: stat, digest: String) {
         device = UInt64(information.st_dev)
         inode = UInt64(information.st_ino)
-        size = information.st_size
-        modificationSeconds = Int64(information.st_mtimespec.tv_sec)
-        modificationNanoseconds = Int64(information.st_mtimespec.tv_nsec)
+        size = Int64(information.st_size)
+        modificationSeconds = Int64(information.modificationTime.tv_sec)
+        modificationNanoseconds = Int64(information.modificationTime.tv_nsec)
         self.digest = digest
     }
 
@@ -1425,16 +1406,14 @@ private struct RecoveryFileIdentity: Equatable, Sendable {
 
     func token(filename: String) -> String {
         let value = "\(filename)|\(device)|\(inode)|\(size)|\(modificationSeconds)|\(modificationNanoseconds)|\(digest)"
-        return SHA256.hash(data: Data(value.utf8)).map {
-            String(format: "%02x", $0)
-        }.joined()
+        return ContentDigest.hex(of: Data(value.utf8))
     }
 
     static func sameMetadata(_ lhs: stat, _ rhs: stat) -> Bool {
         lhs.st_dev == rhs.st_dev
             && lhs.st_ino == rhs.st_ino
             && lhs.st_size == rhs.st_size
-            && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
-            && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
+            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
+            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 }

@@ -1,6 +1,5 @@
 import Foundation
 import CSQLite
-import Darwin
 import XCTest
 @testable import TokenboardCore
 
@@ -13,9 +12,9 @@ final class SQLiteLedgerTests: XCTestCase {
         try source.execute("PRAGMA journal_mode = DELETE;")
         try source.execute("CREATE TABLE growth(value BLOB NOT NULL);")
         try source.close()
-        let descriptor = Darwin.open(database.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        let descriptor = open(database.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
         guard descriptor >= 0 else { throw SQLiteGrowthInvariantError.openFailed }
-        defer { Darwin.close(descriptor) }
+        defer { close(descriptor) }
         var information = stat()
         guard fstat(descriptor, &information) == 0,
               let byteCount = Int(exactly: information.st_size) else {

@@ -1,6 +1,5 @@
 import CSQLite
 import Foundation
-import Security
 
 public enum LedgerError: Error, Equatable {
     case notMigrated
@@ -1085,8 +1084,8 @@ public actor SQLiteLedger: LedgerStore {
 
     private func randomSalt() throws -> Data {
         var bytes = [UInt8](repeating: 0, count: 32)
-        let result = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        guard result == errSecSuccess else { throw LedgerError.randomSaltGenerationFailed(result) }
+        let result = SecureRandom.fill(&bytes)
+        guard result == 0 else { throw LedgerError.randomSaltGenerationFailed(result) }
         return Data(bytes)
     }
 

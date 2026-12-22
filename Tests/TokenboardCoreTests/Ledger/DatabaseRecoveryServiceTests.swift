@@ -1,6 +1,5 @@
 import Foundation
 import CSQLite
-import Darwin
 import XCTest
 @testable import TokenboardCore
 
@@ -904,7 +903,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let backups = setup.directory.appending(path: "Backups", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
         let fifoBackup = backups.appending(path: "ledger-v1-100.sqlite")
-        XCTAssertEqual(Darwin.mkfifo(fifoBackup.path, S_IRUSR | S_IWUSR), 0)
+        XCTAssertEqual(mkfifo(fifoBackup.path, S_IRUSR | S_IWUSR), 0)
         let service = DatabaseRecoveryService(databaseURL: setup.database, backupDirectory: backups)
         let started = Date()
         let fifoBackups = try await service.availableBackups()
@@ -917,7 +916,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let available = try await service.availableBackups()
         let confirmed = try XCTUnwrap(available.first)
         try FileManager.default.removeItem(at: setup.database)
-        XCTAssertEqual(Darwin.mkfifo(setup.database.path, S_IRUSR | S_IWUSR), 0)
+        XCTAssertEqual(mkfifo(setup.database.path, S_IRUSR | S_IWUSR), 0)
         let databaseStarted = Date()
         await assertRecoveryError(.unsafeDatabase) {
             _ = try await service.restore(confirmed) {}
@@ -928,7 +927,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         try original.write(to: setup.database)
         let fifoSidecar = setup.directory.appending(path: "ledger.sqlite-wal")
         try? FileManager.default.removeItem(at: fifoSidecar)
-        XCTAssertEqual(Darwin.mkfifo(fifoSidecar.path, S_IRUSR | S_IWUSR), 0)
+        XCTAssertEqual(mkfifo(fifoSidecar.path, S_IRUSR | S_IWUSR), 0)
         let sidecarStarted = Date()
         await assertRecoveryError(.unsafeSidecar) {
             _ = try await service.restore(confirmed) {}
@@ -1172,13 +1171,13 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let backups = setup.directory.appending(path: "Backups", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
         let sparse = backups.appending(path: "ledger-v2-100.sqlite")
-        let descriptor = Darwin.open(sparse.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+        let descriptor = open(sparse.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
         guard descriptor >= 0 else { throw RecoveryTestError.rollbackFailed }
         guard ftruncate(descriptor, 128 * 1_024) == 0 else {
-            Darwin.close(descriptor)
+            close(descriptor)
             throw RecoveryTestError.rollbackFailed
         }
-        Darwin.close(descriptor)
+        close(descriptor)
         let service = DatabaseRecoveryService(
             databaseURL: setup.database,
             backupDirectory: backups,
@@ -1678,9 +1677,9 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
     }
 
     private static func mutateLastBytePreservingStat(at url: URL) throws {
-        let descriptor = Darwin.open(url.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+        let descriptor = open(url.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
         guard descriptor >= 0 else { throw RecoveryTestError.rollbackFailed }
-        defer { Darwin.close(descriptor) }
+        defer { close(descriptor) }
         var information = stat()
         guard fstat(descriptor, &information) == 0, information.st_size > 0 else {
             throw RecoveryTestError.rollbackFailed
@@ -1693,7 +1692,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         guard pwrite(descriptor, &byte, 1, information.st_size - 1) == 1 else {
             throw RecoveryTestError.rollbackFailed
         }
-        var times = [information.st_atimespec, information.st_mtimespec]
+        var times = [information.accessTime, information.modificationTime]
         guard futimens(descriptor, &times) == 0 else { throw RecoveryTestError.rollbackFailed }
     }
 

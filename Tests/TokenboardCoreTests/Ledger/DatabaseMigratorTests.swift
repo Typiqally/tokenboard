@@ -1,5 +1,4 @@
 import CSQLite
-import Darwin
 import Foundation
 import XCTest
 @testable import TokenboardCore
@@ -674,7 +673,7 @@ final class DatabaseMigratorTests: XCTestCase {
         try validV1BackupBytes().write(to: backup)
         let descriptor = open(backup.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
         XCTAssertTrue(descriptor >= 0)
-        defer { if descriptor >= 0 { Darwin.close(descriptor) } }
+        defer { if descriptor >= 0 { close(descriptor) } }
         var original = stat()
         XCTAssertEqual(fstat(descriptor, &original), 0)
 
@@ -688,7 +687,7 @@ final class DatabaseMigratorTests: XCTestCase {
                 byte ^= 0xff
                 XCTAssertEqual(pwrite(descriptor, &byte, 1, 100), 1)
                 XCTAssertEqual(fsync(descriptor), 0)
-                var timestamps = [original.st_atimespec, original.st_mtimespec]
+                var timestamps = [original.accessTime, original.modificationTime]
                 XCTAssertEqual(futimens(descriptor, &timestamps), 0)
             }
         ))
@@ -703,7 +702,7 @@ final class DatabaseMigratorTests: XCTestCase {
         try invalidBytes.write(to: backup)
         let descriptor = open(backup.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
         XCTAssertTrue(descriptor >= 0)
-        defer { if descriptor >= 0 { Darwin.close(descriptor) } }
+        defer { if descriptor >= 0 { close(descriptor) } }
         var original = stat()
         XCTAssertEqual(fstat(descriptor, &original), 0)
 
@@ -716,7 +715,7 @@ final class DatabaseMigratorTests: XCTestCase {
             },
             afterDatabaseValidation: {
                 try self.overwrite(descriptor: descriptor, with: invalidBytes)
-                var timestamps = [original.st_atimespec, original.st_mtimespec]
+                var timestamps = [original.accessTime, original.modificationTime]
                 XCTAssertEqual(futimens(descriptor, &timestamps), 0)
             }
         ))

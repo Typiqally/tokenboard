@@ -1,5 +1,4 @@
 import CSQLite
-import Darwin
 import Foundation
 
 public struct Migration: Sendable {
@@ -126,7 +125,7 @@ public struct DatabaseMigrator {
                         restoreQuarantinedBackups(quarantined, in: handles.directory)
                         unlinkCreatedFile(created.descriptor, in: handles.directory, name: created.name)
                     }
-                    Darwin.close(created.descriptor)
+                    SystemCall.close(created.descriptor)
                 }
                 quarantined = try retainNewestTwoBackups(
                     in: handles.directory,
@@ -241,10 +240,10 @@ public struct DatabaseMigrator {
               isSinglePathComponent(standardized.lastPathComponent) else {
             throw failure(SQLITE_CANTOPEN, "invalid migration backup directory")
         }
-        let canonical = canonicalSystemURL(standardized)
+        let canonical = SystemCall.resolvingSystemLinks(standardized)
         let parentURL = canonical.deletingLastPathComponent()
         let parent = try openDirectoryPathNoFollow(parentURL.path)
-        defer { Darwin.close(parent) }
+        defer { SystemCall.close(parent) }
 
         let name = canonical.lastPathComponent
         let createResult = mkdirat(parent, name, S_IRWXU)
@@ -259,7 +258,7 @@ public struct DatabaseMigrator {
             O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
         )
         guard directory >= 0 else { throw posixFailure("unable to open migration backup directory") }
-        defer { Darwin.close(directory) }
+        defer { SystemCall.close(directory) }
         guard directoriesMatch(parent, parent), directoryIsLinked(directory),
               directoryName(name, in: parent, binds: directory) else {
             throw failure(SQLITE_CANTOPEN, "unsafe migration backup directory")
@@ -313,7 +312,7 @@ public struct DatabaseMigrator {
         defer {
             if !returned {
                 unlinkCreatedFile(descriptor, in: directory, name: name)
-                Darwin.close(descriptor)
+                SystemCall.close(descriptor)
             }
         }
 
@@ -453,7 +452,7 @@ public struct DatabaseMigrator {
                     isCreated: name == created.name && identity == created.identity
                 )
             } catch {
-                Darwin.close(descriptor)
+                SystemCall.close(descriptor)
                 return nil
             }
         }.sorted { lhs, rhs in
@@ -466,7 +465,7 @@ public struct DatabaseMigrator {
             }
             return lhs.name > rhs.name
         }
-        defer { candidates.forEach { Darwin.close($0.descriptor) } }
+        defer { candidates.forEach { SystemCall.close($0.descriptor) } }
 
         var quarantined: [QuarantinedBackup] = []
         do {
@@ -500,17 +499,13 @@ public struct DatabaseMigrator {
         guard duplicate >= 0,
               lseek(duplicate, 0, SEEK_SET) >= 0,
               let stream = fdopendir(duplicate) else {
-            if duplicate >= 0 { Darwin.close(duplicate) }
+            if duplicate >= 0 { SystemCall.close(duplicate) }
             throw posixFailure("unable to enumerate migration backups")
         }
         defer { closedir(stream) }
         var names: [String] = []
         while let entry = readdir(stream) {
-            let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-                pointer.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) {
-                    String(cString: $0)
-                }
-            }
+            let name = DirectoryEntry.name(of: entry)
             if name != ".", name != ".." { names.append(name) }
         }
         return names
@@ -526,13 +521,7 @@ public struct DatabaseMigrator {
                   descriptorInfo.st_dev == namedInfo.st_dev,
                   descriptorInfo.st_ino == namedInfo.st_ino else { continue }
             let quarantine = ".tokenboard-cleanup-\(UUID().uuidString.lowercased())"
-            guard renameatx_np(
-                directory,
-                candidate,
-                directory,
-                quarantine,
-                UInt32(RENAME_EXCL)
-            ) == 0 else { continue }
+            guard SystemCall.renameExclusively(in: directory, from: candidate, to: quarantine) == 0 else { continue }
             var quarantinedInfo = stat()
             var currentDescriptorInfo = stat()
             guard fstat(descriptor, &currentDescriptorInfo) == 0,
@@ -551,13 +540,7 @@ public struct DatabaseMigrator {
         in directory: Int32
     ) throws -> QuarantinedBackup? {
         let quarantine = ".tokenboard-prune-\(UUID().uuidString.lowercased())"
-        guard renameatx_np(
-            directory,
-            candidate.name,
-            directory,
-            quarantine,
-            UInt32(RENAME_EXCL)
-        ) == 0 else {
+        guard SystemCall.renameExclusively(in: directory, from: candidate.name, to: quarantine) == 0 else {
             if errno == ENOENT || errno == EEXIST { return nil }
             throw posixFailure("unable to quarantine migration backup")
         }
@@ -604,13 +587,7 @@ public struct DatabaseMigrator {
     }
 
     private func restoreQuarantine(_ quarantine: String, to name: String, in directory: Int32) {
-        _ = renameatx_np(
-            directory,
-            quarantine,
-            directory,
-            name,
-            UInt32(RENAME_EXCL)
-        )
+        _ = SystemCall.renameExclusively(in: directory, from: quarantine, to: name)
         _ = fsync(directory)
     }
 
@@ -636,7 +613,7 @@ public struct DatabaseMigrator {
 
     private func ensureCanonicalDirectoryBindings(_ handles: BackupDirectoryHandles) throws {
         let currentParent = try openDirectoryPathNoFollow(handles.parentURL.path)
-        defer { Darwin.close(currentParent) }
+        defer { SystemCall.close(currentParent) }
         guard directoriesMatch(handles.parent, currentParent),
               directoryName(handles.name, in: currentParent, binds: handles.directory) else {
             throw failure(SQLITE_CANTOPEN, "migration backup namespace changed")
@@ -647,24 +624,15 @@ public struct DatabaseMigrator {
         guard path.hasPrefix("/") else {
             throw failure(SQLITE_CANTOPEN, "invalid migration backup parent")
         }
-        let descriptor = Darwin.open(
+        let descriptor = SystemCall.open(
             path,
             O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
         )
         guard descriptor >= 0 else {
             throw posixFailure("unable to open migration backup parent")
         }
-        var resolvedPath = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        let resolutionResult = resolvedPath.withUnsafeMutableBufferPointer { buffer in
-            fcntl(descriptor, F_GETPATH, buffer.baseAddress!)
-        }
-        let pathEnd = resolvedPath.firstIndex(of: 0) ?? resolvedPath.endIndex
-        let resolved = resolvedPath[..<pathEnd].withUnsafeBytes {
-            String(decoding: $0, as: UTF8.self)
-        }
-        guard resolutionResult == 0,
-              resolved == path else {
-            Darwin.close(descriptor)
+        guard SystemCall.currentPath(of: descriptor) == path else {
+            SystemCall.close(descriptor)
             throw failure(SQLITE_CANTOPEN, "unsafe migration backup parent")
         }
         return descriptor
@@ -713,15 +681,6 @@ public struct DatabaseMigrator {
         var information = stat()
         return fstatat(directory, name, &information, AT_SYMLINK_NOFOLLOW) == 0
             && identity.binds(information)
-    }
-
-    private func canonicalSystemURL(_ url: URL) -> URL {
-        let path = url.path
-        if path == "/var" || path.hasPrefix("/var/")
-            || path == "/tmp" || path.hasPrefix("/tmp/") {
-            return URL(fileURLWithPath: "/private" + path)
-        }
-        return url
     }
 
     private func corrupt(_ message: String) -> SQLiteFailure {

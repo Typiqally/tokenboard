@@ -1,5 +1,3 @@
-import CryptoKit
-import Darwin
 import Foundation
 
 enum BoundedDescriptorReadError: Error, Equatable {
@@ -13,11 +11,11 @@ enum BoundedDescriptorRead {
     private static let chunkSize = 64 * 1_024
 
     static func digest(descriptor: Int32, exactByteCount: Int64) throws -> String {
-        var hasher = SHA256()
+        var hasher = ContentDigest()
         try consume(descriptor: descriptor, exactByteCount: exactByteCount) { bytes in
-            hasher.update(data: bytes)
+            hasher.update(bytes)
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hasher.hexDigest()
     }
 
     static func consume(

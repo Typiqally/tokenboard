@@ -1,6 +1,4 @@
 import CSQLite
-import CryptoKit
-import Darwin
 import Foundation
 
 enum DatabaseBackupArtifactError: Error, Equatable {
@@ -20,8 +18,8 @@ struct DatabaseBackupArtifactIdentity: Equatable {
         device = UInt64(information.st_dev)
         inode = UInt64(information.st_ino)
         size = Int64(information.st_size)
-        modificationSeconds = Int64(information.st_mtimespec.tv_sec)
-        modificationNanoseconds = Int64(information.st_mtimespec.tv_nsec)
+        modificationSeconds = Int64(information.modificationTime.tv_sec)
+        modificationNanoseconds = Int64(information.modificationTime.tv_nsec)
         self.digest = digest
     }
 
@@ -31,8 +29,8 @@ struct DatabaseBackupArtifactIdentity: Equatable {
             && UInt64(information.st_dev) == device
             && UInt64(information.st_ino) == inode
             && Int64(information.st_size) == size
-            && Int64(information.st_mtimespec.tv_sec) == modificationSeconds
-            && Int64(information.st_mtimespec.tv_nsec) == modificationNanoseconds
+            && Int64(information.modificationTime.tv_sec) == modificationSeconds
+            && Int64(information.modificationTime.tv_nsec) == modificationNanoseconds
     }
 }
 
@@ -191,11 +189,11 @@ enum DatabaseBackupArtifact {
             && lhs.st_mode == rhs.st_mode
             && lhs.st_nlink == rhs.st_nlink
             && lhs.st_size == rhs.st_size
-            && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
-            && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
+            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
+            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 }
 
 func databaseMigrationChecksum(_ sql: String) -> String {
-    SHA256.hash(data: Data(sql.utf8)).map { String(format: "%02x", $0) }.joined()
+    ContentDigest.hex(of: Data(sql.utf8))
 }

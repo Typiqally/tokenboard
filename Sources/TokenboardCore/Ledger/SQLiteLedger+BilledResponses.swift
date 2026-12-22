@@ -1,6 +1,5 @@
 import CSQLite
 import Foundation
-import os
 
 /// Billed responses the ledger has counted, so a response Claude Code copied into another log counts once, and
 /// the one-time correction of history imported before they were recorded.
@@ -111,7 +110,7 @@ extension SQLiteLedger {
         do {
             try pruneExpiredBilledResponses()
         } catch {
-            Logger(subsystem: "com.tokenboard.Tokenboard", category: "billed-responses")
+            CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "billed-responses")
                 .error("Pruning expired billed responses failed: \(String(describing: type(of: error)), privacy: .public)")
         }
     }

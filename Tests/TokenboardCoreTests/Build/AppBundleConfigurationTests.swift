@@ -1,3 +1,5 @@
+// The macOS app bundle; it exists only there.
+#if os(macOS)
 import Foundation
 import ImageIO
 import XCTest
@@ -122,3 +124,4 @@ final class AppBundleConfigurationTests: XCTestCase {
         XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 1_024)
     }
 }
+#endif

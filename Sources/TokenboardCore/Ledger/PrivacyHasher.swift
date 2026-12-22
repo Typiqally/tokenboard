@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public struct PrivacyHasher: Sendable {
@@ -13,12 +12,12 @@ public struct PrivacyHasher: Sendable {
         data.append(contentsOf: provider.rawValue.utf8)
         data.append(0)
         data.append(contentsOf: stableID.utf8)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return ContentDigest.hex(of: data)
     }
 
     public func recordHash(_ value: String) -> String {
         var data = salt
         data.append(contentsOf: value.utf8)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return ContentDigest.hex(of: data)
     }
 }

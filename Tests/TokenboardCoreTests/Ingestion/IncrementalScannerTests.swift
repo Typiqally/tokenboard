@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 import XCTest
 @testable import TokenboardCore
 

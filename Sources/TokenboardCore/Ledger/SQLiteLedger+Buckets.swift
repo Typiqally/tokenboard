@@ -1,6 +1,5 @@
 import CSQLite
 import Foundation
-import os
 
 /// Usage and agent activity are stored as UTC quarter-hour buckets and cut into the days and hours of the
 /// calendar a read passes in, so the zone the user is in when viewing decides every day boundary.
@@ -22,7 +21,7 @@ extension SQLiteLedger {
     private static let bucketBackfillMetadataKey = "instant_buckets_backfilled"
     /// The end of the bucket range holding day-only history placed at noon, which has no real time of day.
     static let dayOnlyHistoryEndMetadataKey = "day_only_history_end"
-    private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "ledger")
+    private static let logger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "ledger")
 
     // MARK: - Reads
 
