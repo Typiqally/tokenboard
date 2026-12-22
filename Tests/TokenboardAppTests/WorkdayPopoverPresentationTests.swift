@@ -143,7 +143,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(today.timeline.blocks[0].startFraction, 0, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[0].endFraction, 20.0 / 1440, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[1].startFraction, (8 * 60 + 40) / 1440.0, accuracy: 0.0001)
-        XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00 · 2h 20m")
+        XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00, 2h 20m")
         XCTAssertEqual(try XCTUnwrap(today.timeline.nowFraction), (14 * 60 + 32) / 1440.0, accuracy: 0.0001)
 
         let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
@@ -316,7 +316,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         guard case let .rows(trailing, rows) = today.projects else {
             return XCTFail("expected project rows, got \(today.projects)")
         }
-        XCTAssertEqual(trailing, "focus · tokens")
+        XCTAssertEqual(trailing, "focus, tokens")
         XCTAssertEqual(rows.map(\.name), ["alpha", "beta", "Unattributed"])
         XCTAssertEqual(rows.map(\.id), [Self.alpha, Self.beta, WorkdayProjectRow.unattributedID])
         XCTAssertEqual(rows.map(\.focusTitle), ["1h 20m", "1h", "20m"], "rows add up to the 2h 40m hero")
@@ -330,7 +330,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
 
         // The midnight tail has no project detail; the morning block is mostly alpha.
         XCTAssertEqual(today.timeline.blocks.map(\.projectIndex), [nil, rows[0].projectIndex])
-        XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00 · 2h 20m · alpha")
+        XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00, 2h 20m, alpha")
         XCTAssertNotEqual(rows[0].projectIndex, rows[1].projectIndex)
     }
 
@@ -500,7 +500,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             state: state, dayOffset: 0, now: now, calendar: Self.calendar
         )))
         guard case let .rows(trailing, rows) = today.projects else { return XCTFail("expected rows") }
-        XCTAssertEqual(trailing, "focus · output tokens")
+        XCTAssertEqual(trailing, "focus, output tokens")
         XCTAssertEqual(rows.prefix(2).map(\.focusTitle), ["1h 20m", "1h"])
         XCTAssertEqual(rows.prefix(2).map(\.tokenTitle), ["600", "400"].map { ValueFormatter.compactTokens(Int64($0)!) })
 
@@ -603,6 +603,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
 
     static func readyState(
         todayUnpricedTokens: Int64 = 0,
+        todayModels: [ModelUsageBreakdown] = [],
         density: WorkDensityProfile = .ungraded
     ) throws -> AppPublishedState {
         let calendar = Self.calendar
@@ -661,7 +662,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
                     unpricedTokens: isToday ? todayUnpricedTokens : 0,
                     exchangeRates: nil,
                     providers: [],
-                    models: [],
+                    models: isToday ? todayModels : [],
                     tokenTypes: []
                 ),
                 agentActivity: AgentActivitySummary(

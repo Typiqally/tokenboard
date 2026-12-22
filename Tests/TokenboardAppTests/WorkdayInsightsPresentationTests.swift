@@ -76,8 +76,8 @@ final class WorkdayInsightsPresentationTests: XCTestCase {
         let insights = try XCTUnwrap(
             WorkdayPopoverPresentation.make(state: state, dayOffset: 0, now: now, calendar: calendar).insights
         )
-        XCTAssertEqual(insights.learningMessage, "Comparisons start after three weeks · 1 of 3")
-        XCTAssertEqual(insights.pairs[0][0].detailTitle, "learning · 1 of 3 weeks")
+        XCTAssertEqual(insights.learningMessage, "Comparisons start after three weeks (1 of 3)")
+        XCTAssertEqual(insights.pairs[0][0].detailTitle, "learning, 1 of 3 weeks")
         XCTAssertNil(insights.pairs[0][0].changeTitle)
         XCTAssertNil(insights.note)
     }

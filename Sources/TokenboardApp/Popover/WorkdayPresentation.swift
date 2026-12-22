@@ -134,7 +134,7 @@ enum TokenScopePresentation {
         case .gbp: "British Pound"
         case .cny: "Chinese Yuan"
         }
-        return "\(currency.rawValue) · \(name)"
+        return "\(name) (\(currency.rawValue))"
     }
 }
 
@@ -247,6 +247,8 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let blockCountTitle: String
     let longestBlockTitle: String
     let projects: WorkdayProjectsPresentation
+    /// `nil` when no model has tokens that day in the selected scope.
+    let models: WorkdayModelsPresentation?
     let emptyMessage: String?
 }
 
@@ -498,6 +500,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 scopeLabel: scopeLabel,
                 isEmptyDay: isEmptyDay
             ),
+            models: WorkdayModelsPresentation.make(
+                models: breakdown?.models ?? [],
+                scopeLabel: scopeLabel,
+                currency: currency,
+                rates: breakdown?.exchangeRates?.rates
+            ),
             emptyMessage: isEmptyDay
                 ? (dayOffset == 0 ? "No AI work recorded yet today." : "No AI work recorded on this day.")
                 : nil
@@ -689,7 +697,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 index: nil
             ))
         }
-        return .rows(trailingTitle: "focus · \(scopeLabel)", rows: rows)
+        return .rows(trailingTitle: "focus, \(scopeLabel)", rows: rows)
     }
 
     private static func row(
@@ -784,12 +792,12 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             let project = projects.flatMap { offset < $0.count ? $0[offset] : nil }
             let density = densitySummary(block)
             let span = "\(clock.string(from: block.start))–\(clock.string(from: block.end))"
-                + " · \(ValueFormatter.duration(minutes: block.minuteCount))"
+                + ", \(ValueFormatter.duration(minutes: block.minuteCount))"
                 + (density.isEmpty ? "" : " (\(density))")
             return WorkdayTimelineBlock(
                 startFraction: fraction(block.start),
                 endFraction: fraction(block.end),
-                title: project.map { "\(span) · \($0.label)" } ?? span,
+                title: project.map { "\(span), \($0.label)" } ?? span,
                 projectIndex: project?.index,
                 density: blockDensity(block)
             )

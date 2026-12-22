@@ -34,7 +34,26 @@ enum ReadmeScreenshotFixture {
         (14, 1_536_000_000, 198, 7_520, 8_640),
     ]
 
-    static func state() throws -> AppPublishedState {
+    /// Today's models; they add up to today's tokens and estimate.
+    static let todayModels: [ModelUsageBreakdown] = [
+        model(.claudeCode, "claude-opus-5-5", 218_306_118, usd: "61.40"),
+        model(.codex, "gpt-6.3-astra", 71_920_455, usd: "12.90"),
+        model(.claudeCode, "claude-haiku-5-5", 22_221_330, usd: "2.50"),
+    ]
+
+    static func model(
+        _ provider: Provider, _ id: String, _ tokens: Int64, usd: String, unpriced: Int64 = 0
+    ) -> ModelUsageBreakdown {
+        ModelUsageBreakdown(
+            provider: provider,
+            observedModelID: id,
+            tokenTotal: tokens,
+            knownAPIEquivalentUSD: Decimal(string: usd)!,
+            unpricedTokens: unpriced
+        )
+    }
+
+    static func state(todayModels: [ModelUsageBreakdown] = todayModels) throws -> AppPublishedState {
         let todayStart = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: todayStart)!
         let end = calendar.date(byAdding: .day, value: 1, to: todayStart)!
@@ -108,7 +127,9 @@ enum ReadmeScreenshotFixture {
             return UsageHistoryPoint(
                 localDay: localDay,
                 tokenTotal: dailyTokens[index],
-                breakdown: breakdown(tokens: dailyTokens[index], usd: dailyUSD[index]),
+                breakdown: index == 6
+                    ? breakdown(models: todayModels)
+                    : breakdown(tokens: dailyTokens[index], usd: dailyUSD[index]),
                 agentActivity: AgentActivitySummary(
                     totals: try AgentActivityTotals(rows: rows),
                     models: [],
@@ -254,6 +275,18 @@ enum ReadmeScreenshotFixture {
                 "/synthetic/api": [commit("b1", "11:31", 538, 207)],
                 "/synthetic/site": [commit("s1", "14:20", 126, 64)],
             ]
+        )
+    }
+
+    private static func breakdown(models: [ModelUsageBreakdown]) -> UsageBreakdown {
+        UsageBreakdown(
+            tokenTotal: models.reduce(0) { $0 + $1.tokenTotal },
+            knownAPIEquivalentUSD: models.reduce(0) { $0 + $1.knownAPIEquivalentUSD },
+            unpricedTokens: models.reduce(0) { $0 + $1.unpricedTokens },
+            exchangeRates: nil,
+            providers: [],
+            models: models,
+            tokenTypes: []
         )
     }
 

@@ -104,7 +104,7 @@ struct WorkloadPresentation: Equatable, Sendable {
 
         guard let band, !baseline.isLearning else {
             let days = min(baseline.sampleDayCount, WorkloadPolicy.learningDayCount)
-            let label = "Learning your rhythm · \(days) of \(WorkloadPolicy.learningDayCount) days"
+            let label = "Learning your rhythm, \(days) of \(WorkloadPolicy.learningDayCount) days"
             return WorkloadPacePresentation(
                 standing: .learning(days: days, of: WorkloadPolicy.learningDayCount),
                 fillFraction: fraction(focus),
@@ -139,7 +139,7 @@ struct WorkloadPresentation: Equatable, Sendable {
             isAboveTypical: emphasis != nil,
             label: label,
             emphasis: emphasis,
-            detail: "\(bandTitle) · \(limitTitle)",
+            detail: "\(bandTitle), \(limitTitle)",
             accessibilityLabel: "\(spokenFocus). \(label); \(spokenBand). \(spokenLimit)."
         )
     }
@@ -233,7 +233,7 @@ struct WorkloadPresentation: Equatable, Sendable {
         let threshold = today.breakThresholdMinutes
         let source = baseline.isBreakRhythmPersonal ? " (your rhythm)" : ""
         return WorkloadBlockLinePresentation(
-            text: "\(block) · break suggested at \(ValueFormatter.duration(minutes: threshold))\(source)",
+            text: "\(block), break suggested at \(ValueFormatter.duration(minutes: threshold))\(source)",
             accessibilityLabel: "\(spokenBlock). Break suggested at \(WorkdayPopoverPresentation.spokenDuration(threshold))\(source)."
         )
     }
@@ -250,7 +250,7 @@ struct WorkloadPresentation: Equatable, Sendable {
         let scale = Double(max(max(limit, WorkloadResearch.weeklyHardWarningMinutes), load) * 103 / 100)
         func fraction(_ minutes: Int) -> Double { min(Double(minutes) / scale, 1) }
         let usual = baseline.usualWeekMinutes
-        let detail = [usual.map { "usual \(hours($0))" }, "limit \(hours(limit))"].compactMap { $0 }.joined(separator: " · ")
+        let detail = [usual.map { "usual \(hours($0))" }, "limit \(hours(limit))"].compactMap { $0 }.joined(separator: ", ")
         var spoken = ["This week, \(WorkdayPopoverPresentation.spokenDuration(load)) of work"]
         if let usual { spoken.append("Your usual week is \(WorkdayPopoverPresentation.spokenDuration(Int((Double(usual) / 60).rounded()) * 60))") }
         spoken.append("Weekly limit \(WorkdayPopoverPresentation.spokenDuration(limit))")

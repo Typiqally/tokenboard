@@ -202,6 +202,42 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertFalse(rendered.canSelectSources)
     }
 
+    /// Ten tools would fill the menu, so only the tracked ones are listed and the rest wait in a submenu.
+    func testLogFoldersListsTrackedToolsAndOffersTheOthers() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let state = SettingsMenuState.make(model: setup.model, launchAtLogin: true)
+        let folders = try XCTUnwrap(builder.makeMenu(state).items.first { $0.title == "Log Folders" }?.submenu)
+        let tracked = state.sources.filter(\.canRevoke)
+        for source in tracked { XCTAssertNotNil(folders.items.first { $0.title == "Revoke \(source.title) Access" }) }
+        let offered = try XCTUnwrap(folders.items.first { $0.title == "Add Log Folder" }?.submenu)
+        XCTAssertEqual(offered.items.map(\.title), state.sources.filter { !$0.canRevoke }.map { "\($0.title)…" })
+        XCTAssertEqual(offered.items.count + tracked.count, Provider.allCases.count)
+    }
+
+    func testOnboardingOffersEveryToolOnce() {
+        let offered = OnboardingView.commonSources + OnboardingView.otherSources
+        XCTAssertEqual(offered.count, Provider.allCases.count)
+        XCTAssertEqual(Set(offered), Set(Provider.allCases))
+    }
+
+    func testRenderOnboardingForReview() throws {
+        guard let path = ProcessInfo.processInfo.environment["TOKENBOARD_ONBOARDING_RENDER"] else { throw XCTSkip("review only") }
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        let controller = OnboardingWindowController(model: setup.model)
+        let view = try XCTUnwrap(controller.window?.contentView)
+        controller.present()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        view.layoutSubtreeIfNeeded()
+        let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: representation)
+        try XCTUnwrap(representation.representation(using: .png, properties: [:])).write(to: URL(filePath: path))
+        controller.update(isRequired: false)
+    }
+
     func testSettingsMenuOffersEveryDurablePreferenceAsNativeItems() throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
@@ -220,8 +256,8 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(menuBar.items.map(\.state), [.on, .off, .off])
 
         let currencies = try XCTUnwrap(menu.item(withTitle: "Currency")?.submenu)
-        XCTAssertEqual(currencies.item(withTitle: "USD · US Dollar")?.isEnabled, true)
-        XCTAssertEqual(currencies.item(withTitle: "EUR · Euro")?.isEnabled, false,
+        XCTAssertEqual(currencies.item(withTitle: "US Dollar (USD)")?.isEnabled, true)
+        XCTAssertEqual(currencies.item(withTitle: "Euro (EUR)")?.isEnabled, false,
                        "a currency without installed exchange rates stays visible but disabled")
 
         XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .on)
@@ -397,6 +433,62 @@ final class NativePresentationTests: XCTestCase {
                 let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
                 let name = "popover-\(tab == .week ? "today" : "insights")-\(appearance == .darkAqua ? "dark" : "light").png"
                 try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
+            }
+        }
+    }
+
+    /// Renders the Models list over the README fixture's day: priced, unpriced, partly priced, free and folded
+    /// models, and the Projects tab beside it. Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
+    func testRenderModelSplitForDesignReview() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
+        }
+        let model = ReadmeScreenshotFixture.model
+        let usual = [
+            model(.claudeCode, "claude-opus-5-5", 214_306_118, "61.40", 0),
+            model(.codex, "gpt-6.3-astra", 71_920_455, "12.90", 0),
+            model(.claudeCode, "claude-opus-5-6", 18_404_212, "0", 18_404_212),
+            model(.claudeCode, "claude-haiku-5-5", 7_817_118, "2.50", 0),
+        ]
+        let many = [
+            model(.claudeCode, "claude-opus-5-5", 168_220_400, "48.20", 0),
+            model(.codex, "gpt-6.3-astra", 61_904_118, "11.10", 0),
+            model(.claudeCode, "claude-haiku-4-5-20251001", 34_118_052, "4.30", 0),
+            model(.codex, "gpt-5.1-codex-max", 21_770_900, "1.95", 6_300_000),
+            model(.claudeCode, "claude-sonnet-5-5", 12_210_000, "3.05", 0),
+            model(.codex, "mystery-model", 8_400_000, "0", 8_400_000),
+            model(.codex, "gpt-oss-20b", 4_120_000, "0", 0),
+            model(.claudeCode, "claude-opus-5-6", 1_704_433, "0", 1_704_433),
+        ]
+        let setup = try makeModel(calendar: ReadmeScreenshotFixture.calendar)
+        defer { setup.cleanup() }
+        for (name, models, split) in [
+            ("usual", usual, DaySplitTab.models), ("many", many, .models), ("projects-off", usual, .projects),
+            ("unknown", [model(.codex, "mystery-model", 312_447_903, "0", 312_447_903)], .models),
+        ] {
+            setup.model.commitState(try ReadmeScreenshotFixture.state(todayModels: models))
+            for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+                let view = NSHostingView(rootView: WorkdayPopoverView(
+                    model: setup.model,
+                    visibility: PopoverVisibility(),
+                    showSettingsMenu: { _ in },
+                    fixedNow: ReadmeScreenshotFixture.now,
+                    initialDaySplit: split
+                ))
+                view.appearance = NSAppearance(named: appearance)
+                view.frame = NSRect(origin: .zero, size: view.fittingSize)
+                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: appearance)
+                window.backgroundColor = appearance == .darkAqua
+                    ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+                window.contentView = view
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: representation)
+                let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+                let suffix = appearance == .darkAqua ? "dark" : "light"
+                try data.write(to: URL(fileURLWithPath: directory).appending(path: "models-\(name)-\(suffix).png"))
             }
         }
     }

@@ -78,11 +78,23 @@ public struct ModelUsageBreakdown: Equatable, Sendable {
     public let provider: Provider
     public let observedModelID: String
     public let tokenTotal: Int64
+    /// The priced part only. Zero means free when `unpricedTokens` is zero, unknown when it equals `tokenTotal`.
+    public let knownAPIEquivalentUSD: Decimal
+    /// Tokens of this model without an applicable rate; a model can be priced for some metrics only.
+    public let unpricedTokens: Int64
 
-    public init(provider: Provider, observedModelID: String, tokenTotal: Int64) {
+    public init(
+        provider: Provider,
+        observedModelID: String,
+        tokenTotal: Int64,
+        knownAPIEquivalentUSD: Decimal,
+        unpricedTokens: Int64
+    ) {
         self.provider = provider
         self.observedModelID = observedModelID
         self.tokenTotal = tokenTotal
+        self.knownAPIEquivalentUSD = knownAPIEquivalentUSD
+        self.unpricedTokens = unpricedTokens
     }
 }
 

@@ -86,7 +86,7 @@ struct WorkdayInsightsPresentation: Equatable, Sendable {
             peak: report.peak.map(peak),
             note: report.note.map(note),
             learningMessage: allLearning
-                ? "Comparisons start after three weeks · \(min(learningWindows, WorkInsightPolicy.minimumTypicalWindowCount)) of 3"
+                ? "Comparisons start after three weeks (\(min(learningWindows, WorkInsightPolicy.minimumTypicalWindowCount)) of 3)"
                 : nil
         )
     }
@@ -171,7 +171,7 @@ struct WorkdayInsightsPresentation: Equatable, Sendable {
         let value = format(current, stat)
         let spokenValue = unit == nil ? value : "\(value) of 90 minutes or more"
         guard let typical = insight.typical, let change = insight.change else {
-            let learning = "learning · \(min(insight.earlierWindowCount, 3)) of 3 weeks"
+            let learning = "learning, \(min(insight.earlierWindowCount, 3)) of 3 weeks"
             return WorkdayInsightCell(stat: stat, title: title, valueTitle: value, unitTitle: unit, bars: bars,
                                       changeTitle: nil, detailTitle: learning, isUnusual: false,
                                       help: "\(explanation(stat)) Your typical appears after three weeks.",

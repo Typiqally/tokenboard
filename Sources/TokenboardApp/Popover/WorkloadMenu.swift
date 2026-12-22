@@ -12,7 +12,7 @@ struct WorkloadMenuState: Equatable {
 }
 
 extension SettingsMenuBuilder {
-    /// Workload ▸ Break Reminders · Evening Wind-Down · Daily Limit ▸ · Weekly Limit ▸ · Working Days ▸.
+    /// Workload ▸ Break Reminders, Evening Wind-Down, Daily Limit ▸, Weekly Limit ▸, Working Days ▸.
     func workloadSubmenu(_ state: WorkloadMenuState) -> NSMenuItem {
         let settings = state.settings
         let daily = [item(

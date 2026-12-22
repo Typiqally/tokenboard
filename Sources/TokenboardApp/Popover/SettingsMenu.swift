@@ -95,12 +95,12 @@ struct SettingsMenuState: Equatable {
     static func pricingStatus(_ status: PricingCatalogStatus?, activeCatalogID: String?) -> String {
         switch status {
         case let .current(catalogID):
-            "Active catalog · \(catalogID)"
+            "Active catalog: \(catalogID)"
         case .invalid:
-            activeCatalogID.map { "Last update failed · keeping \($0)" }
-                ?? "Last update failed · no valid catalog"
+            activeCatalogID.map { "Last update failed, keeping \($0)" }
+                ?? "Last update failed, no valid catalog"
         case nil:
-            activeCatalogID.map { "Active catalog · \($0)" } ?? "Pricing catalog is starting"
+            activeCatalogID.map { "Active catalog: \($0)" } ?? "Pricing catalog is starting"
         }
     }
 }
@@ -186,12 +186,17 @@ final class SettingsMenuBuilder: NSObject {
         menu.addItem(submenu("Pricing", items: pricingItems))
 
         var sourceItems: [NSMenuItem] = []
-        for source in state.sources {
-            sourceItems.append(info("\(source.title) · \(source.detail)"))
+        for source in state.sources where source.canRevoke {
+            sourceItems.append(info("\(source.title): \(source.detail)"))
             sourceItems.append(item("Choose \(source.title) Folder…", .changeSource(source.provider), enabled: state.canChangeSources))
-            if source.canRevoke {
-                sourceItems.append(item("Revoke \(source.title) Access", .revokeSource(source.provider), enabled: state.canChangeSources))
-            }
+            sourceItems.append(item("Revoke \(source.title) Access", .revokeSource(source.provider), enabled: state.canChangeSources))
+            sourceItems.append(.separator())
+        }
+        let available = state.sources.filter { !$0.canRevoke }
+        if !available.isEmpty {
+            sourceItems.append(submenu("Add Log Folder", items: available.map {
+                item("\($0.title)…", .changeSource($0.provider), enabled: state.canChangeSources)
+            }))
             sourceItems.append(.separator())
         }
         sourceItems.append(item("Show Local Data in Finder", .revealLocalData))

@@ -37,7 +37,7 @@ enum DiscordPresencePresentation {
             state = "No usage yet today"
         } else if taskCount > 0 {
             let tasks = taskCount == 1 ? "1 task" : "\(ValueFormatter.exactTokens(taskCount)) tasks"
-            state = "\(tasks) · \(ValueFormatter.compactTokens(tokenTotal)) tokens"
+            state = "\(tasks), \(ValueFormatter.compactTokens(tokenTotal)) tokens"
         } else {
             state = "\(ValueFormatter.compactTokens(tokenTotal)) tokens today"
         }
@@ -56,9 +56,8 @@ enum DiscordPresencePresentation {
     }
 
     static func accessibilityPreview(_ activity: DiscordPresenceActivity) -> String {
-        let spokenState = activity.state.replacingOccurrences(of: " · ", with: ", ")
         let action = activity.buttons.first.map { " Action: \($0.label)." } ?? ""
-        return "Playing Tokenboard. \(activity.details). \(spokenState).\(action)"
+        return "Playing Tokenboard. \(activity.details). \(activity.state).\(action)"
     }
 }
 

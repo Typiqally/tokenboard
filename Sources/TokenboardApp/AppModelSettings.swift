@@ -39,7 +39,7 @@ extension AppModel {
             guard pasteboard.replace(with: prompt) else {
                 throw AppSettingsError.pasteboardWriteFailed
             }
-            setSettingsStatus("Prompt copied · Tokenboard made no network request")
+            setSettingsStatus("Prompt copied. Tokenboard made no network request")
         } catch {
             setSettingsStatus("Prompt copy failed: \(Self.errorDescription(error))")
         }
@@ -95,7 +95,7 @@ extension AppModel {
             next.onboardingRequired = !hasAnyGrant
             commitState(next)
             await queryUsagePresentations()
-            await performRefreshSettings(statusMessage: "Source access revoked · Committed totals retained")
+            await performRefreshSettings(statusMessage: "Source access revoked. Committed totals retained")
         } catch {
             coordinatorStatus = .inactive
             guard acceptsSourceMutation(generation: generation, id: mutationID) else {
@@ -238,24 +238,24 @@ extension AppModel {
             try await databaseRecovery.retryPreservation()
             finishRecoveryOperation(
                 disposition: .requiresRelaunch,
-                status: "Recovery artifact preserved and verified · Tokenboard retains at most the newest two local pre-restore snapshots · Quit and reopen Tokenboard"
+                status: "Recovery artifact preserved and verified. Tokenboard retains at most the newest two local pre-restore snapshots. Quit and reopen Tokenboard"
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .cleanupPending {
             finishRecoveryOperation(
                 disposition: .requiresRelaunch,
-                status: "Recovery artifact preserved and verified · After cleanup, Tokenboard retains at most the newest two local pre-restore snapshots · Reopen Tokenboard"
+                status: "Recovery artifact preserved and verified. After cleanup, Tokenboard retains at most the newest two local pre-restore snapshots. Reopen Tokenboard"
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .preservationFailed {
             finishRecoveryOperation(
                 disposition: .preservationFailed,
-                status: "The recovery artifact could not be retained · Reveal Data or quit Tokenboard"
+                status: "The recovery artifact could not be retained. Reveal Data or quit Tokenboard"
             )
         } catch {
             finishRecoveryOperation(
                 disposition: .preservationRetryRequired,
-                status: "Recovery artifact preservation failed · Reveal Data and retry"
+                status: "Recovery artifact preservation failed. Reveal Data and retry"
             )
         }
     }
@@ -272,7 +272,7 @@ extension AppModel {
             }
             finishRecoveryOperation(
                 disposition: .requiresRelaunch,
-                status: "Backup from \(backup.modificationDate.formatted(date: .abbreviated, time: .shortened)) restored and verified · Tokenboard retains at most the newest two local pre-restore snapshots · Quit and reopen Tokenboard",
+                status: "Backup from \(backup.modificationDate.formatted(date: .abbreviated, time: .shortened)) restored and verified. Tokenboard retains at most the newest two local pre-restore snapshots. Quit and reopen Tokenboard",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError
@@ -282,29 +282,29 @@ extension AppModel {
             finishRecoveryOperation(
                 disposition: .requiresRelaunch,
                 status: recoveryError == .cleanupPending
-                    ? "Restore completed and verified · A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots · Quit and reopen Tokenboard"
-                    : "Original database rollback completed · A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots · Quit or Reveal Data",
+                    ? "Restore completed and verified. A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots. Quit and reopen Tokenboard"
+                    : "Original database rollback completed. A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots. Quit or Reveal Data",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .preservationRetryRequired {
             finishRecoveryOperation(
                 disposition: .preservationRetryRequired,
-                status: "Recovery changed the database; a verified recovery snapshot is held open by Tokenboard until preservation succeeds · Reveal Data and retry",
+                status: "Recovery changed the database; a verified recovery snapshot is held open by Tokenboard until preservation succeeds. Reveal Data and retry",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .preservationFailed {
             finishRecoveryOperation(
                 disposition: .preservationFailed,
-                status: "Restore changed the database, but the recovery artifact could not be retained · Reveal Data or quit Tokenboard",
+                status: "Restore changed the database, but the recovery artifact could not be retained. Reveal Data or quit Tokenboard",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError {
             if recoveryBarrierTask != nil {
                 finishRecoveryOperation(
                     disposition: .requiresRelaunch,
-                    status: "Restore could not complete after local writers stopped · Quit and reopen Tokenboard",
+                    status: "Restore could not complete after local writers stopped. Quit and reopen Tokenboard",
                     publishStopped: true
                 )
             } else if case let .backupTooLarge(maximumBytes) = recoveryError {
@@ -313,19 +313,19 @@ extension AppModel {
                 )
             } else {
                 finishRecoveryOperation(
-                    status: "Restore failed safely · Existing database and backup were preserved"
+                    status: "Restore failed safely. Existing database and backup were preserved"
                 )
             }
         } catch {
             if recoveryBarrierTask != nil {
                 finishRecoveryOperation(
                     disposition: .requiresRelaunch,
-                    status: "Restore could not complete after local writers stopped · Quit and reopen Tokenboard",
+                    status: "Restore could not complete after local writers stopped. Quit and reopen Tokenboard",
                     publishStopped: true
                 )
             } else {
                 finishRecoveryOperation(
-                    status: "Restore failed safely · Existing database and backup were preserved"
+                    status: "Restore failed safely. Existing database and backup were preserved"
                 )
             }
         }

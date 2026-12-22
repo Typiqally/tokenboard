@@ -14,7 +14,7 @@ final class DiscordPresenceTests: XCTestCase {
         )
 
         XCTAssertEqual(activity.details, "Focused 5h 40m today")
-        XCTAssertEqual(activity.state, "46 tasks · 413M tokens")
+        XCTAssertEqual(activity.state, "46 tasks, 413M tokens")
         XCTAssertEqual(activity.largeImageKey, "tokenboard")
         XCTAssertEqual(activity.largeImageText, "Tokenboard")
         XCTAssertEqual(
@@ -30,7 +30,7 @@ final class DiscordPresenceTests: XCTestCase {
     func testDailySummaryHandlesSingularMissingFocusMissingTasksAndZeroUsage() {
         let single = DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: 5, taskCount: 1)
         XCTAssertEqual(single.details, "Focused 5m today")
-        XCTAssertEqual(single.state, "1 task · 42 tokens")
+        XCTAssertEqual(single.state, "1 task, 42 tokens")
 
         let noFocus = DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: nil)
         XCTAssertEqual(noFocus.details, "Today's AI coding usage")

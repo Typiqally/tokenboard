@@ -224,7 +224,7 @@ struct WorkloadWeekLine: View {
             Text("This week ")
             Text(week.value).fontWeight(.semibold)
             if week.lacksRestDay {
-                Text(" · ").foregroundStyle(.secondary)
+                Text(", ").foregroundStyle(.secondary)
                 Text("no rest day").foregroundStyle(WorkloadPalette.warning)
             }
         }

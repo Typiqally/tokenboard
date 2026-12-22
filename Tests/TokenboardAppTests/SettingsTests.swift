@@ -590,7 +590,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(prompt.contains("Pricing/Inbox"))
         XCTAssertFalse(prompt.contains("review the candidate"))
         XCTAssertTrue(prompt.contains("codex / gpt-preview"))
-        XCTAssertEqual(setup.model.settingsState.statusMessage, "Prompt copied · Tokenboard made no network request")
+        XCTAssertEqual(setup.model.settingsState.statusMessage, "Prompt copied. Tokenboard made no network request")
     }
 
     func testChangeReconfiguresOnlyTheSelectedProvider() async throws {

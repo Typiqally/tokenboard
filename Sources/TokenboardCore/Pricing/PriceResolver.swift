@@ -126,11 +126,16 @@ public struct PriceResolver: Sendable {
 
     func analyze(
         rows: [DailyUsageRow]
-    ) throws -> (resolution: PriceResolution, unpricedUsage: [UnpricedUsageGroup]) {
+    ) throws -> (
+        resolution: PriceResolution,
+        unpricedUsage: [UnpricedUsageGroup],
+        models: [ModelUsageBreakdown]
+    ) {
         var tokenTotal: Int64 = 0
         var knownUSD = Decimal.zero
         var unpricedTokens: Int64 = 0
         var groups: [UnpricedGroupKey: UnpricedAccumulator] = [:]
+        var models: [AliasKey: ModelAccumulator] = [:]
 
         for row in rows where row.aggregation == .additive {
             guard row.quantity >= 0 else { throw PriceResolverError.negativeQuantity }
@@ -140,12 +145,17 @@ public struct PriceResolver: Sendable {
                 overflow: .tokenTotalOverflow
             )
 
+            let modelKey = AliasKey(provider: row.provider, observedModelID: row.observedModelID)
+            // A model's parts never exceed the checked totals above and below, so they cannot overflow.
+            models[modelKey, default: ModelAccumulator()].tokenTotal += row.quantity
+
             guard !ModelIdentifierPolicy.isOpaqueUnknown(row.observedModelID) else {
                 unpricedTokens = try checkedAdd(
                     unpricedTokens,
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: nil,
@@ -156,9 +166,8 @@ public struct PriceResolver: Sendable {
             }
 
             let price = ModelPriceKey(tool: row.provider, observedModelID: row.observedModelID)
-            let aliasKey = AliasKey(provider: price.provider, observedModelID: price.modelID)
             guard let alias = effectiveRecord(
-                in: aliases[aliasKey] ?? [],
+                in: aliases[AliasKey(provider: price.provider, observedModelID: price.modelID)] ?? [],
                 on: row.localDay.value
             ) else {
                 unpricedTokens = try checkedAdd(
@@ -166,6 +175,7 @@ public struct PriceResolver: Sendable {
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: nil,
@@ -187,6 +197,7 @@ public struct PriceResolver: Sendable {
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: alias.canonicalModelID,
@@ -198,6 +209,10 @@ public struct PriceResolver: Sendable {
 
             let cost = try exactCost(quantity: row.quantity, usdPerMillion: rate.usdPerMillion)
             knownUSD = try exactAdd(knownUSD, cost)
+            models[modelKey, default: ModelAccumulator()].knownUSD = try exactAdd(
+                models[modelKey, default: ModelAccumulator()].knownUSD,
+                cost
+            )
         }
 
         let unpricedUsage = groups.map { key, value in
@@ -221,7 +236,19 @@ public struct PriceResolver: Sendable {
                 knownUSD: knownUSD,
                 unpricedTokens: unpricedTokens
             ),
-            unpricedUsage
+            unpricedUsage,
+            models.map { key, value in
+                ModelUsageBreakdown(
+                    provider: key.provider,
+                    observedModelID: key.observedModelID,
+                    tokenTotal: value.tokenTotal,
+                    knownAPIEquivalentUSD: value.knownUSD,
+                    unpricedTokens: value.unpricedTokens
+                )
+            }.sorted {
+                if $0.tokenTotal != $1.tokenTotal { return $0.tokenTotal > $1.tokenTotal }
+                return ($0.provider.rawValue, $0.observedModelID) < ($1.provider.rawValue, $1.observedModelID)
+            }
         )
     }
 
@@ -410,6 +437,12 @@ public struct PriceResolver: Sendable {
 private struct AliasKey: Hashable, Sendable {
     let provider: Provider
     let observedModelID: String
+}
+
+private struct ModelAccumulator {
+    var tokenTotal: Int64 = 0
+    var knownUSD = Decimal.zero
+    var unpricedTokens: Int64 = 0
 }
 
 private struct RateKey: Hashable, Sendable {
