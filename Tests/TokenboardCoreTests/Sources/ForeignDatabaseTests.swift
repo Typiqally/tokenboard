@@ -98,7 +98,7 @@ final class ForeignDatabaseTests: XCTestCase {
         XCTAssertThrowsError(try ForeignDatabase.read(database) { try $0.rows("DELETE FROM message") { _ in } })
         XCTAssertThrowsError(try ForeignDatabase.read(database, timeLimit: 0.05) {
             try $0.rows("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) FROM n") { _ in }
-        }) { XCTAssertEqual($0 as? ForeignDatabaseError, .notReady) }
+        }) { XCTAssertEqual($0 as? ForeignDatabaseError, .unreadable(code: SQLITE_INTERRUPT)) }
         XCTAssertEqual(try ids(), ["a"])
         try writer.close()
     }

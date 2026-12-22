@@ -1,0 +1,71 @@
+import Foundation
+
+/// One finished response in a file its tool rewrites or updates in place, such as a database.
+struct StoredResponse: Equatable {
+    let response: LoggedResponse
+    /// The prompt and tool calls that belong to it.
+    let activity: AgentActivityDelta
+    /// The folder its session worked in.
+    let directory: String?
+}
+
+/// Which part of a store to read.
+enum StoreSelection: Equatable {
+    /// The latest rows, for a file that just changed.
+    case newest(Int)
+    /// The rows after a position in ascending order; the first page starts after 0.
+    case page(after: Int64, limit: Int)
+}
+
+struct StorePage: Equatable {
+    var responses: [StoredResponse] = []
+    /// Where the next page starts; `nil` when no rows were left.
+    var lastPosition: Int64?
+}
+
+/// Reads the finished responses of a tool that keeps them as records instead of appended lines.
+///
+/// A record can appear, change or be copied anywhere in the file, so there is no offset to resume from. The ledger's
+/// billed responses are the checkpoint: a response counts the first time its `id` is seen finished, and a reader
+/// never returns one whose counts can still change, because what was counted cannot be corrected.
+protocol ResponseStore: Sendable {
+    /// Names the store in the user's folder. Two files of the same name in one folder tree are one source.
+    func sourceID(of file: URL) -> String
+    func responses(in file: URL, _ selection: StoreSelection) throws -> StorePage
+}
+
+extension ResponseStore {
+    func sourceID(of file: URL) -> String { file.lastPathComponent }
+}
+
+/// A store that lacks the tables its tool writes today: too old, too new, or another program's.
+struct UnknownStoreFormat: Error {}
+
+extension ForeignDatabaseReader {
+    func require(_ columns: Set<String>, of table: String) throws {
+        guard try self.columns(of: table).isSuperset(of: columns) else { throw UnknownStoreFormat() }
+    }
+}
+
+extension StoreSelection {
+    /// Restricts `position`, an integer key of `table`, to the selected rows. All values are integers of ours.
+    func condition(on position: String, newestFrom table: String) -> String {
+        switch self {
+        case let .newest(count):
+            "\(position) IN (SELECT rowid FROM \(table) ORDER BY rowid DESC LIMIT \(count))"
+        case let .page(after, limit):
+            "\(position) IN (SELECT rowid FROM \(table) WHERE rowid > \(after) ORDER BY rowid LIMIT \(limit))"
+        }
+    }
+}
+
+extension Provider {
+    /// How to read this tool's records, or `nil` for a tool that appends lines to a log.
+    var responseStore: (any ResponseStore)? {
+        switch self {
+        case .goose: GooseStore()
+        case .zcode: ZCodeStore()
+        case .claudeCode, .codex, .geminiCLI, .pi, .qwenCode, .kimiCLI, .kimiCode, .copilotCLI, .openClaw, .grokBuild: nil
+        }
+    }
+}

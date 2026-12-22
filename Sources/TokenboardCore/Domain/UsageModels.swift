@@ -11,6 +11,8 @@ public enum Provider: String, Codable, CaseIterable, Sendable {
     case copilotCLI = "copilot_cli"
     case openClaw = "openclaw"
     case grokBuild = "grok_build"
+    case goose
+    case zcode
 }
 
 public enum MetricAggregation: String, Codable, Sendable {

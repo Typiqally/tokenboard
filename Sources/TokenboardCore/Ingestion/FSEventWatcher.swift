@@ -748,7 +748,7 @@ public final class FSEventWatcher: SourceEventWatching, @unchecked Sendable {
         for urls: Set<URL>
     ) -> [(URL, ReconciledFileState?)] {
         urls.compactMap { url in
-            guard url.pathExtension.lowercased() == "jsonl" else { return nil }
+            guard SessionFiles.isCandidate(url) else { return nil }
             return (url.standardizedFileURL, reconciledFileState(at: url))
         }
     }
@@ -759,9 +759,18 @@ public final class FSEventWatcher: SourceEventWatching, @unchecked Sendable {
               values.isRegularFile == true else {
             return nil
         }
-        return ReconciledFileState(
+        let state = ReconciledFileState(
             size: values.fileSize ?? 0,
             modificationDate: values.contentModificationDate
+        )
+        guard SessionFiles.isDatabase(url),
+              let log = try? SessionFiles.writeAheadLog(of: url).resourceValues(forKeys: reconciledFileResourceKeys) else {
+            return state
+        }
+        // Rows an open database gained are only in its log until the next checkpoint.
+        return ReconciledFileState(
+            size: state.size + (log.fileSize ?? 0),
+            modificationDate: [state.modificationDate, log.contentModificationDate].compactMap { $0 }.max()
         )
     }
 
@@ -773,13 +782,13 @@ public final class FSEventWatcher: SourceEventWatching, @unchecked Sendable {
             guard let enumerator = FileManager.default.enumerator(
                 at: root,
                 includingPropertiesForKeys: Array(reconciledFileResourceKeys),
-                options: [],
+                options: SessionFiles.searchesFolders(below: root) ? [] : [.skipsSubdirectoryDescendants],
                 errorHandler: { _, _ in true }
             ) else {
                 continue
             }
             while let url = enumerator.nextObject() as? URL {
-                guard url.pathExtension.lowercased() == "jsonl",
+                guard SessionFiles.isCandidate(url),
                       let state = reconciledFileState(at: url) else {
                     continue
                 }
@@ -892,7 +901,7 @@ public final class FSEventWatcher: SourceEventWatching, @unchecked Sendable {
                 kFSEventStreamEventFlagHistoryDone | kFSEventStreamEventFlagEventIdsWrapped
             )
             guard ignored == 0 else { continue }
-            let eventURL = URL(fileURLWithPath: event.path).standardizedFileURL
+            let eventURL = SessionFiles.scanned(forChangeAt: URL(fileURLWithPath: event.path).standardizedFileURL)
             if event.flags & UInt32(kFSEventStreamEventFlagRootChanged) != 0 {
                 let matchingRoots = roots.filter {
                     eventURL == $0 || eventURL.pathComponents.starts(with: $0.pathComponents)

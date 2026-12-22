@@ -186,7 +186,7 @@ final class ForeignDatabaseReader {
 
     private static func failure(_ code: Int32) -> ForeignDatabaseError {
         switch code & 0xFF {
-        case SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_INTERRUPT: .notReady
+        case SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN: .notReady
         default: .unreadable(code: code)
         }
     }

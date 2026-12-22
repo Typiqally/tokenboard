@@ -64,7 +64,7 @@ extension Provider {
             ("Moonshot/Kimi", ["platform.moonshot.ai", "platform.kimi.ai"])
         case .grokBuild:
             ("xAI/Grok", ["docs.x.ai", "docs.grok.com"])
-        case .pi, .kimiCLI, .copilotCLI, .openClaw:
+        case .pi, .kimiCLI, .copilotCLI, .openClaw, .goose, .zcode:
             nil
         }
     }

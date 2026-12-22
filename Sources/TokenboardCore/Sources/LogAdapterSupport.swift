@@ -85,7 +85,7 @@ struct PendingActivity: Equatable {
 }
 
 /// One response as a log describes it, before it becomes a usage record.
-struct LoggedResponse {
+struct LoggedResponse: Equatable {
     let provider: Provider
     var model: String?
     let timestamp: Date

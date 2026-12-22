@@ -13,6 +13,8 @@ extension Provider {
         case .copilotCLI: "Copilot CLI"
         case .openClaw: "OpenClaw"
         case .grokBuild: "Grok Build"
+        case .goose: "Goose"
+        case .zcode: "ZCode"
         }
     }
 }

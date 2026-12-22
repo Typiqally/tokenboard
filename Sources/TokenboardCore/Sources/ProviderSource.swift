@@ -15,6 +15,8 @@ public extension Provider {
         case .copilotCLI: CopilotAdapter.parserVersion
         case .openClaw: PiAdapter.parserVersion
         case .grokBuild: GrokAdapter.parserVersion
+        case .goose: GooseStore.parserVersion
+        case .zcode: ZCodeStore.parserVersion
         }
     }
 
@@ -31,14 +33,17 @@ public extension Provider {
         case .copilotCLI: ".copilot/session-state"
         case .openClaw: ".openclaw/agents"
         case .grokBuild: ".grok/sessions"
+        case .goose: ".local/share/goose/sessions"
+        case .zcode: ".zcode/cli/db"
         }
     }
 
     /// Whether a file below the granted folder is one of this source's session logs. Other files there are left
     /// unread instead of being reported as unknown formats.
     func isSessionLog(_ url: URL) -> Bool {
-        guard url.pathExtension.lowercased() == "jsonl" else { return false }
+        guard SessionFiles.isCandidate(url) else { return false }
         let name = url.lastPathComponent
+        guard responseStore != nil || !SessionFiles.isDatabase(url) else { return false }
         let folders = url.pathComponents.dropLast()
         return switch self {
         case .claudeCode, .codex, .pi: true
@@ -54,6 +59,8 @@ public extension Provider {
         case .openClaw:
             ![".trajectory.jsonl", ".checkpoint.", ".jsonl.corrupt-"].contains(where: name.contains)
         case .grokBuild: name == "updates.jsonl"
+        case .goose: name == "sessions.db"
+        case .zcode: name == "db.sqlite"
         }
     }
 }
@@ -92,6 +99,8 @@ extension Provider {
             PiAdapter(provider: .openClaw, stableSourceID: stableSourceID, checkpointState: state)
         case .grokBuild:
             GrokAdapter(stableSourceID: stableSourceID, checkpointState: state)
+        case .goose, .zcode:
+            preconditionFailure("\(rawValue) is read through its response store")
         }
     }
 }

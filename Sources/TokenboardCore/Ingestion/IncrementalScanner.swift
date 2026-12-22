@@ -10,25 +10,27 @@ public actor IncrementalScanner {
 
     private static let logger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "project-detail")
 
-    private let ledger: any LedgerStore
+    let ledger: any LedgerStore
     private let reader: JSONLReader
     private let sourceProbe: SourceProbe
     private let sourceOperation: @Sendable (SourceScanFileOperation) throws -> Void
     /// Bounds accepted record timestamps; see `UsageTimestampPolicy`.
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     /// Where opt-in project detail goes; `nil` means it can never be collected.
-    private let projectDetail: (any ProjectDetailStore)?
-    private var projectDetailEnabled = false
+    /// When each response store was last read in full by this process.
+    var lastFullReads: [URL: Date] = [:]
+    let projectDetail: (any ProjectDetailStore)?
+    var projectDetailEnabled = false
     /// Bumped on every toggle so a replay started under an earlier setting stops at its next step.
-    private var projectDetailGeneration: UInt64 = 0
+    var projectDetailGeneration: UInt64 = 0
     private var projectDetailReplaysInFlight = 0
     private var projectDetailDrainWaiters: [CheckedContinuation<Void, Never>] = []
     /// Whether billed responses are recorded so a copy in another log counts once. Only tests turn it off, to
     /// import the way releases before it did.
-    private let recordsBilledResponses: Bool
+    let recordsBilledResponses: Bool
     /// Where the working directories of newly imported lines go, to find the git repositories agents worked in;
     /// `nil` means repositories are never discovered.
-    private let repositoryDiscovery: (any RepositoryDiscovering)?
+    let repositoryDiscovery: (any RepositoryDiscovering)?
 
     public init(
         ledger: any LedgerStore,
@@ -119,6 +121,7 @@ public actor IncrementalScanner {
     }
 
     private func scanUsage(file: URL, provider: Provider) async throws -> ScanOutcome {
+        if let store = provider.responseStore { return try await scan(store, file: file, provider: provider) }
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -341,7 +344,8 @@ public actor IncrementalScanner {
         provider: Provider
     ) async throws -> ScanOutcome {
         let nothing = ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
-        guard recordsBilledResponses else { return nothing }
+        // A store's responses were recorded from the start.
+        guard recordsBilledResponses, provider.responseStore == nil else { return nothing }
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -451,6 +455,9 @@ public actor IncrementalScanner {
         file: URL,
         provider: Provider
     ) async throws -> ScanOutcome {
+        guard provider.responseStore == nil else {
+            return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+        }
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -546,6 +553,9 @@ public actor IncrementalScanner {
         file: URL,
         provider: Provider
     ) async throws -> ScanOutcome {
+        guard provider.responseStore == nil else {
+            return ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
+        }
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -640,6 +650,9 @@ public actor IncrementalScanner {
     private func replayProjectDetail(file: URL, provider: Provider, store: any ProjectDetailStore) async throws {
         let generation = projectDetailGeneration
         func isCurrent() -> Bool { projectDetailEnabled && projectDetailGeneration == generation }
+        if let responses = provider.responseStore {
+            return try await replayProjectDetail(of: responses, file: file, provider: provider, store: store, isCurrent: isCurrent)
+        }
 
         let source = try RetainedSourceFile(url: file)
         let identity = try sourceProbe.identity(in: source, provider: provider)
@@ -734,6 +747,9 @@ public actor IncrementalScanner {
     public func discoverRepositories(file: URL, provider: Provider) async throws -> ScanOutcome {
         let nothing = ScanOutcome(committedUsageRecords: 0, skippedRecords: 0, finalOffset: 0)
         guard let repositoryDiscovery else { return nothing }
+        if let store = provider.responseStore {
+            return try await discoverRepositories(in: store, file: file, provider: provider, discovery: repositoryDiscovery)
+        }
         let source: RetainedSourceFile
         do {
             source = try RetainedSourceFile(url: file)
@@ -806,7 +822,7 @@ public actor IncrementalScanner {
         return try await ledger.checkpoint(for: fingerprint)
     }
 
-    private func emptyCheckpoint(
+    func emptyCheckpoint(
         fingerprint: String,
         provider: Provider,
         metadata: FileMetadata
@@ -838,7 +854,7 @@ public actor IncrementalScanner {
         return try await hash(previousLine) == expectedHash ? nil : .replaced
     }
 
-    private func attention(_ reason: ScanOutcome.Attention, offset: Int64) -> ScanOutcome {
+    func attention(_ reason: ScanOutcome.Attention, offset: Int64) -> ScanOutcome {
         ScanOutcome(
             committedUsageRecords: 0,
             skippedRecords: 0,
@@ -891,7 +907,7 @@ public actor IncrementalScanner {
         return contributions.filter { !$0.isEmpty }
     }
 
-    private func contribution(
+    func contribution(
         of parsed: ParsedUsageRecord,
         deduplicator: inout UsageDeduplicator,
         sourceFingerprint: String,
@@ -1067,13 +1083,14 @@ private struct ProjectSourceMetadata: Decodable {
             default: nil
             }
         // Gemini CLI and Kimi CLI record only a hash of the project path, Grok Build only its folder's name.
-        case .geminiCLI, .kimiCLI, .grokBuild: nil
+        // A response store names each response's folder itself.
+        case .geminiCLI, .kimiCLI, .grokBuild, .goose, .zcode: nil
         }
     }
 }
 
 /// Sums replayed usage per UTC quarter hour, project, model, and metric for one source.
-private struct ProjectUsageAggregator {
+struct ProjectUsageAggregator {
     private struct Key: Hashable {
         let bucketStart: Int64
         let provider: Provider
@@ -1130,12 +1147,12 @@ private struct ProjectUsageAggregator {
     }
 }
 
-private struct FileMetadata {
+struct FileMetadata {
     let size: Int64
     let modificationTime: Date?
 }
 
-private struct LineContribution {
+struct LineContribution {
     var usage: NormalizedUsage?
     var agentActivity: AgentActivityObservation?
     /// Whether the line carried billed usage, admitted or not, as opposed to activity alone.
