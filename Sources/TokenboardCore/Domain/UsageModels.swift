@@ -3,6 +3,8 @@ import Foundation
 public enum Provider: String, Codable, CaseIterable, Sendable {
     case claudeCode = "claude_code"
     case codex
+    case geminiCLI = "gemini_cli"
+    case pi
 }
 
 public enum MetricAggregation: String, Codable, Sendable {

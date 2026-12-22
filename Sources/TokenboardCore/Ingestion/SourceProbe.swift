@@ -98,6 +98,13 @@ public struct SourceProbe: Sendable {
                 stableID: session,
                 startedByAgent: sourceKeys.contains(where: CodexAdapter.automatedSessionSources.contains)
             )
+        case .geminiCLI:
+            return nonEmpty(object["sessionId"]).map {
+                SourceIdentity(stableID: $0, startedByAgent: object["kind"] as? String == GeminiAdapter.subagentKind)
+            }
+        case .pi:
+            guard object["type"] as? String == "session" else { return nil }
+            return nonEmpty(object["id"]).map { SourceIdentity(stableID: $0) }
         }
     }
 

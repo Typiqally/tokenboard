@@ -351,21 +351,6 @@ private struct ClaudePatchHunk: Decodable {
     let lines: [String]
 }
 
-/// Decodes a value when it has the expected shape and yields `nil` otherwise, instead of failing the record.
-private struct Lenient<Value: Decodable>: Decodable {
-    let value: Value?
-
-    init(from decoder: Decoder) throws {
-        value = try? Value(from: decoder)
-    }
-}
-
-private extension KeyedDecodingContainer {
-    func lenient<Value: Decodable>(_ type: Value.Type, forKey key: Key) -> Value? {
-        (try? decodeIfPresent(Lenient<Value>.self, forKey: key))?.value
-    }
-}
-
 private struct ClaudeUsage: Decodable {
     let inputTokens: Int64
     let cacheCreationInputTokens: Int64

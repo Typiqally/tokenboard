@@ -957,7 +957,7 @@ public actor IncrementalScanner {
 }
 
 /// Tracks the working directory a log line names and turns it into a stored project identity. Claude Code
-/// writes `cwd` on every record; Codex writes it on `session_meta` and `turn_context`. The hash input is the
+/// writes `cwd` on every record, Codex on `session_meta` and `turn_context`, Pi on `session`. The hash input is the
 /// project path and is kept only in memory, for one replay, so unchanged lines are not rehashed.
 private struct ProjectResolver {
     private static let marker = Data("\"cwd\"".utf8)
@@ -1046,6 +1046,9 @@ private struct ProjectSourceMetadata: Decodable {
         switch provider {
         case .claudeCode: cwd
         case .codex: type == "session_meta" || type == "turn_context" ? payload?.cwd : nil
+        case .pi: type == "session" ? cwd : nil
+        // Gemini CLI records only a hash of the project path.
+        case .geminiCLI: nil
         }
     }
 }
@@ -1148,12 +1151,10 @@ struct UsageDeduplicator {
     }
 }
 
-private enum ScannerAdapter {
-    case claude(ClaudeCodeAdapter)
-    case codex(CodexAdapter)
+/// One source's adapter behind the timestamp policy every source shares.
+private struct ScannerAdapter {
+    private var adapter: any StatefulLogAdapter
 
-    /// `startedByAgent` comes from the source's identifying line, so a checkpoint written before the adapter
-    /// tracked it still resumes knowing a Codex session is automated. Claude Code marks sidechains per line.
     init(
         provider: Provider,
         stableSourceID: String,
@@ -1161,48 +1162,22 @@ private enum ScannerAdapter {
         cumulativeMetrics: [UsageMetric: Int64] = [:],
         startedByAgent: Bool = false
     ) {
-        switch provider {
-        case .claudeCode:
-            self = .claude(ClaudeCodeAdapter(checkpointState: state))
-        case .codex:
-            var state = state
-            if startedByAgent {
-                state[AdapterStateKey.automatedSession.rawValue] = AdapterStateKey.flagValue
-            }
-            self = .codex(CodexAdapter(
-                stableSourceID: stableSourceID,
-                checkpointState: state,
-                lastCumulativeMetrics: cumulativeMetrics
-            ))
-        }
+        adapter = provider.makeAdapter(
+            stableSourceID: stableSourceID,
+            state: state,
+            cumulativeMetrics: cumulativeMetrics,
+            startedByAgent: startedByAgent
+        )
     }
 
-    var parserVersion: Int {
-        switch self {
-        case .claude: ClaudeCodeAdapter.parserVersion
-        case .codex: CodexAdapter.parserVersion
-        }
-    }
+    var parserVersion: Int { type(of: adapter).parserVersion }
 
-    var checkpointState: [String: String] {
-        switch self {
-        case let .claude(adapter): adapter.checkpointState
-        case let .codex(adapter): adapter.checkpointState
-        }
-    }
+    var checkpointState: [String: String] { adapter.checkpointState }
 
     /// Parses one line, skipping records whose timestamp falls outside `UsageTimestampPolicy` at `now`. The
     /// adapter still consumes the line, so cumulative and model state stay in step with the log.
     mutating func consume(line: Data, now: Date) -> AdapterResult {
-        let result: AdapterResult
-        switch self {
-        case var .claude(adapter):
-            result = adapter.consume(line: line)
-            self = .claude(adapter)
-        case var .codex(adapter):
-            result = adapter.consume(line: line)
-            self = .codex(adapter)
-        }
+        let result = adapter.consume(line: line)
         let timestamp: Date? = switch result {
         case let .usage(parsed): parsed.usage.timestamp
         case let .activity(observation): observation.timestamp

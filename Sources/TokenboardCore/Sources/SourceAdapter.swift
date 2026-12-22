@@ -62,6 +62,10 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
     case pendingTask = "pending_task"
     /// A Codex session started by another agent or by Codex itself, whose prompts are not human tasks.
     case automatedSession = "automated_session"
+    /// Tool calls already counted per recent message, for logs that write a message again when it gains calls.
+    case toolCallTally = "tool_call_tally"
+    /// When a forked session began, in epoch milliseconds; entries before it are copies of its parent's.
+    case forkedAt = "forked_at"
     /// The scanner's, not an adapter's: the last response was a copy counted by another source, so the activity
     /// lines after it are copies too.
     case followsCopiedResponse = "follows_copied_response"
@@ -71,6 +75,8 @@ public enum AdapterStateKey: String, CaseIterable, Sendable {
     public func accepts(_ value: String) -> Bool {
         switch self {
         case .currentModel: ModelIdentifierPolicy.isContentSafe(value)
+        case .toolCallTally: ToolCallTally.isValid(value)
+        case .forkedAt: (1...15).contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) }
         case .pendingTask, .automatedSession, .followsCopiedResponse: value == Self.flagValue
         }
     }

@@ -155,7 +155,8 @@ public struct PriceResolver: Sendable {
                 continue
             }
 
-            let aliasKey = AliasKey(provider: row.provider, observedModelID: row.observedModelID)
+            let price = ModelPriceKey(tool: row.provider, observedModelID: row.observedModelID)
+            let aliasKey = AliasKey(provider: price.provider, observedModelID: price.modelID)
             guard let alias = effectiveRecord(
                 in: aliases[aliasKey] ?? [],
                 on: row.localDay.value
@@ -175,7 +176,7 @@ public struct PriceResolver: Sendable {
             }
             guard let rate = effectiveRecord(
                 in: rates[RateKey(
-                        provider: row.provider,
+                        provider: price.provider,
                         canonicalModelID: alias.canonicalModelID,
                         metric: row.metric
                     )] ?? [],

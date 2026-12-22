@@ -181,7 +181,7 @@ final class NativePresentationTests: XCTestCase {
         defer { setup.cleanup() }
         var state = AppPublishedState.initial()
         state.lifecycle = .ready
-        state.grantedProviders = Set(Provider.allCases)
+        state.grantedProviders = Set([Provider.claudeCode, .codex])
         state.historicalImportApproved = false
         setup.model.commitState(state)
 

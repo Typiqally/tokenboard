@@ -79,7 +79,7 @@ final class TokenboardPipelineTests: XCTestCase {
         XCTAssertEqual(afterAppend.knownAPIEquivalentUSD, Decimal(string: "0.000855"))
         XCTAssertEqual(afterAppend.unpricedTokens, 0)
 
-        var grants = PipelineGrantStore(granted: Set(Provider.allCases))
+        var grants = PipelineGrantStore(granted: Set([Provider.claudeCode, .codex]))
         let scanDate = pipelineNow()
         let beforeRevoke = grants.health(
             lastSuccessfulScan: scanDate,

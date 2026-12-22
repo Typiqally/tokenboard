@@ -31,8 +31,9 @@ struct OnboardingView: View {
             }
 
             Section("History folders") {
-                sourceRow(provider: .claudeCode, title: "Claude Code")
-                sourceRow(provider: .codex, title: "Codex")
+                ForEach(Provider.allCases, id: \.self) { provider in
+                    sourceRow(provider: provider, title: provider.displayName)
+                }
             }
 
             Section {

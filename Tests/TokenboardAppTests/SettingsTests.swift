@@ -599,7 +599,7 @@ final class SettingsTests: XCTestCase {
         try FileManager.default.createDirectory(at: replacement, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: replacement) }
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true,
             pickerURL: replacement
         )
@@ -618,7 +618,7 @@ final class SettingsTests: XCTestCase {
 
     func testRevokeStopsOnlySelectedSourceAndRetainsLedgerRowsAndOtherGrant() async throws {
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true
         )
         defer { setup.cleanup() }
@@ -646,7 +646,7 @@ final class SettingsTests: XCTestCase {
         try FileManager.default.createDirectory(at: replacement, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: replacement) }
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true,
             pickerURL: replacement
         )
@@ -672,7 +672,7 @@ final class SettingsTests: XCTestCase {
         try FileManager.default.createDirectory(at: replacement, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: replacement) }
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true,
             pickerURL: replacement,
             coordinatorMutationGate: gate
@@ -705,7 +705,7 @@ final class SettingsTests: XCTestCase {
     func testRevokeThenChangeSharesOneMutationAndKeepsRevocationAtomic() async throws {
         let gate = SettingsMutationGate()
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true,
             pickerURL: URL(fileURLWithPath: "/private/tmp/change-loses", isDirectory: true),
             coordinatorMutationGate: gate
@@ -733,7 +733,7 @@ final class SettingsTests: XCTestCase {
     func testConcurrentRevokesShareOneMutationAndCloseGrantOnce() async throws {
         let gate = SettingsMutationGate()
         let setup = try makeSetup(
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             approved: true,
             coordinatorMutationGate: gate
         )

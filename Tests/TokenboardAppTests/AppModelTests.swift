@@ -6,7 +6,7 @@ import TokenboardCore
 @MainActor
 final class AppModelTests: XCTestCase {
     func testTokenScopeRefreshesUsageWithoutScanningAndKeepsDailyExtras() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         let dailyTotal = setup.model.todayTokenTotal(at: setup.model.now())
@@ -31,7 +31,7 @@ final class AppModelTests: XCTestCase {
 
     func testStartupEnablesGitCountingBeforeTheFirstScanAndReadsTheInsightDaysPlusOne() async throws {
         let git = FakeGitLines(events: OrderedRecorder())
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git)
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -57,7 +57,7 @@ final class AppModelTests: XCTestCase {
         let git = FakeGitLines(events: OrderedRecorder())
         let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
         let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+            approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git, now: { clock.value }
         )
         defer { setup.cleanup() }
         await setup.model.start()
@@ -94,7 +94,7 @@ final class AppModelTests: XCTestCase {
 
     func testADayOrZoneChangeReadsGitAtOnce() async throws {
         let git = FakeGitLines(events: OrderedRecorder())
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git)
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.model.gitLinesReadTask?.value
@@ -114,7 +114,7 @@ final class AppModelTests: XCTestCase {
         let git = FakeGitLines(events: OrderedRecorder())
         let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
         let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+            approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git, now: { clock.value }
         )
         defer { setup.cleanup() }
         await setup.model.start()
@@ -138,7 +138,7 @@ final class AppModelTests: XCTestCase {
         let git = FakeGitLines(events: OrderedRecorder())
         let clock = TestNow(Date(timeIntervalSince1970: 1_775_000_000))
         let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, now: { clock.value }
+            approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git, now: { clock.value }
         )
         defer { setup.cleanup() }
         await setup.model.start()
@@ -176,7 +176,7 @@ final class AppModelTests: XCTestCase {
     func testStartupWithGitCountingOffDeletesRootsARestoredBackupBroughtBack() async throws {
         let git = FakeGitLines(events: OrderedRecorder())
         let setup = try makeSetup(
-            approved: true, grantedProviders: Set(Provider.allCases), gitLines: git, gitLineCounting: false
+            approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git, gitLineCounting: false
         )
         defer { setup.cleanup() }
         await setup.ledger.storeRepositoryRoots()
@@ -193,7 +193,7 @@ final class AppModelTests: XCTestCase {
 
     func testGitLinesNeverReachTheDiscordActivity() async throws {
         let git = FakeGitLines(events: OrderedRecorder())
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), gitLines: git)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), gitLines: git)
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.model.gitLinesReadTask?.value
@@ -222,7 +222,7 @@ final class AppModelTests: XCTestCase {
     // MARK: Project tracking
 
     func testProjectTrackingIsOffUntilEnabledAndStartupTellsTheScannerFirst() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -236,7 +236,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testEnablingProjectTrackingPersistsBackfillsWithAFullInventoryAndReadsProjects() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
 
@@ -256,7 +256,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testARelaunchWithTrackingOnResumesCollectionBeforeTheFirstScan() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), projectTracking: true)
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -267,7 +267,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testTurningTrackingOffKeepsDetailAndDeleteStopsCollectionBeforeDeleting() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), projectTracking: true)
         defer { setup.cleanup() }
         await setup.model.start()
 
@@ -290,7 +290,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testStartupWithTrackingOffDeletesDetailARestoredBackupBroughtBack() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.ledger.storeProjectDetail()
 
@@ -306,7 +306,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testStartupWithTrackingOnKeepsDetail() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases), projectTracking: true)
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), projectTracking: true)
         defer { setup.cleanup() }
         await setup.ledger.storeProjectDetail()
 
@@ -318,7 +318,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testHistoryCarriesWhetherAnyAgentActivityWasEverCounted() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.ledger.setCountedAgentActivity(false)
 
@@ -332,7 +332,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testProjectTrackingCannotChangeAfterShutdown() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.model.shutdown()
@@ -346,7 +346,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testFailedScopeChangeShowsFailureAndCanRetryWithoutOldTotals() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.query.failSummary(scope: .output)
@@ -361,7 +361,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testLateSummaryCannotOverwriteNewTokenScope() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.query.holdSummary(scope: .input)
@@ -378,7 +378,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testStartupRunsIntegrityAndBundledCatalogBeforeInboxGrantsScanAndQuery() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -462,7 +462,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testExplicitImportHoldsBothScopesAndSelectionsNeverRescan() async throws {
-        let setup = try makeSetup(approved: false, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: false, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -506,7 +506,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testWorkPatternHistoryBackfillUsesDedicatedCoordinatorPathAndRefreshesHistory() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         let rangesBefore = await setup.query.queriedHistoryRanges()
@@ -527,7 +527,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testWorkPatternHistoryBackfillPublishesDedicatedProgressUntilCompletion() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
         await setup.coordinator.suspendNextBackfill()
@@ -563,7 +563,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testImportCachesOnlyTheRangesThePopoverShows() async throws {
-        let setup = try makeSetup(approved: false, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: false, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
 
         await setup.model.start()
@@ -589,7 +589,7 @@ final class AppModelTests: XCTestCase {
         let clock = ManualHistoryRefreshClock()
         let setup = try makeSetup(
             approved: true,
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             historyRefreshClock: clock
         )
         defer { setup.cleanup() }
@@ -649,7 +649,7 @@ final class AppModelTests: XCTestCase {
         let clock = ManualHistoryRefreshClock()
         let setup = try makeSetup(
             approved: true,
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             historyRefreshClock: clock
         )
         defer { setup.cleanup() }
@@ -706,7 +706,7 @@ final class AppModelTests: XCTestCase {
         let clock = ManualHistoryRefreshClock()
         let setup = try makeSetup(
             approved: true,
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             historyRefreshClock: clock
         )
         defer { setup.cleanup() }
@@ -750,7 +750,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testCalendarChangeRequeriesToday() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.query.setHistoryTokenTotal(0)
         await setup.model.start()
@@ -768,7 +768,7 @@ final class AppModelTests: XCTestCase {
     func testDiscordPresenceIsOptInPublishesTodayAndClearsOnShutdown() async throws {
         let setup = try makeSetup(
             approved: true,
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             discordEnabled: true,
             discordConsentVersion: DiscordPresencePresentation.consentVersion
         )
@@ -805,7 +805,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testDiscordFirstEnablePersistsVersionedConsentAndDisableClears() async throws {
-        let setup = try makeSetup(approved: true, grantedProviders: Set(Provider.allCases))
+        let setup = try makeSetup(approved: true, grantedProviders: Set([Provider.claudeCode, .codex]))
         defer { setup.cleanup() }
         await setup.model.start()
 
@@ -831,7 +831,7 @@ final class AppModelTests: XCTestCase {
     func testDiscordDoesNotPublishAfterTheSharedMetricChangesWithoutFreshConsent() async throws {
         let setup = try makeSetup(
             approved: true,
-            grantedProviders: Set(Provider.allCases),
+            grantedProviders: Set([Provider.claudeCode, .codex]),
             discordEnabled: true,
             discordConsentVersion: DiscordPresencePresentation.consentVersion - 1
         )

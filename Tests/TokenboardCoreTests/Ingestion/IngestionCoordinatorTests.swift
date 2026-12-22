@@ -212,7 +212,9 @@ final class IngestionCoordinatorTests: XCTestCase {
         XCTAssertEqual(result.scope, .agentActivityBackfill)
         XCTAssertEqual(
             result.providers,
-            [.claudeCode: .failure(discoveredFiles: 0, scannedFiles: 0), .codex: .failure(discoveredFiles: 0, scannedFiles: 0)]
+            Dictionary(uniqueKeysWithValues: Provider.allCases.map {
+                ($0, .failure(discoveredFiles: 0, scannedFiles: 0))
+            })
         )
     }
 

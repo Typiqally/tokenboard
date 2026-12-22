@@ -42,7 +42,7 @@ final class RepositoryRootsMigrationTests: XCTestCase {
             XCTAssertEqual(try reopened.userVersion, Migrations.all.last?.version, "from v\(startingVersion)")
             XCTAssertEqual(rows.reduce(Int64(0)) { $0 + $1.quantity }, 12, "from v\(startingVersion)")
             XCTAssertEqual(try reopened.queryStrings("SELECT COUNT(*) FROM repository_roots;"), ["0"])
-            XCTAssertEqual(pending, [.codex: 1, .claudeCode: 0] as [Provider: Int], "from v\(startingVersion)")
+            XCTAssertEqual(pending.filter { $0.value != 0 }, [.codex: 1], "from v\(startingVersion)")
             XCTAssertEqual(end, 640, "from v\(startingVersion)")
         }
     }

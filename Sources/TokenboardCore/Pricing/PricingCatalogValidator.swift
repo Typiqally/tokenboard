@@ -405,10 +405,7 @@ public struct PricingCatalogValidator: Sendable {
     }
 
     private static func allowedHosts(for provider: Provider) -> Set<String> {
-        switch provider {
-        case .claudeCode: anthropicHosts
-        case .codex: openAIHosts
-        }
+        Set(provider.pricingSource?.hosts ?? [])
     }
 
     private static func aliasKeyOrder(_ lhs: AliasKey, _ rhs: AliasKey) -> Bool {
@@ -428,16 +425,10 @@ public struct PricingCatalogValidator: Sendable {
         .inputCacheWrite1h,
         .output
     ]
-    private static let anthropicHosts: Set<String> = [
-        "anthropic.com", "www.anthropic.com", "platform.claude.com",
-        "docs.anthropic.com", "www-cdn.anthropic.com",
-    ]
-    private static let openAIHosts: Set<String> = [
-        "openai.com", "www.openai.com", "platform.openai.com",
-        "help.openai.com", "developers.openai.com",
-    ]
     private static let ecbHosts: Set<String> = ["www.ecb.europa.eu"]
-    private static let allOfficialHosts = anthropicHosts.union(openAIHosts).union(ecbHosts)
+    private static let allOfficialHosts = Provider.allCases.reduce(into: ecbHosts) {
+        $0.formUnion(allowedHosts(for: $1))
+    }
     private static let ecbProvenanceURL =
         "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
     private static let allowedIdentifierBytes = Set(
