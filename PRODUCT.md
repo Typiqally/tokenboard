@@ -6,11 +6,11 @@ product
 
 ## Users
 
-Tokenboard is for macOS developers who use Claude Code or Codex for their work and want a quick, private read of how their working day went: how long they were in focus with an agent, how much the agent did, and what it cost in tokens.
+Tokenboard is for macOS developers who use Claude Code, Codex or another coding agent for their work and want a quick, private read of how their working day went: how long they were in focus with an agent, how much the agent did, and what it cost in tokens.
 
 ## Product Purpose
 
-Tokenboard locally scans user-approved Claude Code and Codex history folders and reduces them to deletion-resistant, content-safe aggregates: daily and hourly token totals, five-minute activity slices, and daily agent activity (tasks, tool calls, lines changed). One popover shows a single local day — today or any of the six before it — with estimated focus time, its focus blocks on a timeline, exact tokens with an API-equivalent estimate, tasks, tool calls, lines changed, and a seven-day focus strip. Success means the day is fast to read, historically defensible, explicit about estimates and unpriced usage, and effectively idle between local filesystem events.
+Tokenboard locally scans user-approved coding-agent history folders and reduces them to deletion-resistant, content-safe aggregates: daily and hourly token totals, five-minute activity slices, and daily agent activity (tasks, tool calls, lines changed). One popover shows a single local day — today or any of the six before it — with estimated focus time, its focus blocks on a timeline, exact tokens with an API-equivalent estimate, tasks, tool calls, lines changed, and a seven-day focus strip. Success means the day is fast to read, historically defensible, explicit about estimates and unpriced usage, and effectively idle between local filesystem events.
 
 Token scope is a persistent All / Input / Output preference, defaulting to All. Input includes every normalized input category, including cache reads, cache writes, and unclassified input; Output includes output once, with no additional reasoning count. The selection applies to token totals and API-equivalent estimates. Focus time is derived from activity slices and is the same in every scope. Discord presence and pricing coverage diagnostics use all token categories.
 

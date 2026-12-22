@@ -9,7 +9,7 @@ final class OnboardingWindowController: NSWindowController {
         window.title = "Set Up Tokenboard"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 520, height: 460))
+        window.setContentSize(NSSize(width: 520, height: 540))
         window.center()
         super.init(window: window)
     }
