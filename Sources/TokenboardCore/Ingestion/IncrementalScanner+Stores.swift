@@ -100,7 +100,8 @@ extension IncrementalScanner {
                     byteOffset: 0,
                     recordHash: try await ledger.recordIdentityHash("stored-response:" + response.response.id),
                     parserVersion: provider.parserVersion,
-                    reason: AdapterDiagnostic.Kind.malformedRecord.rawValue
+                    reason: (UsageTimestampPolicy.accepts(response.response.timestamp, now: scanNow)
+                        ? AdapterDiagnostic.Kind.malformedRecord : .timestampOutOfRange).rawValue
                 ))
                 continue
             }
@@ -145,9 +146,9 @@ extension IncrementalScanner {
         return (checkpoint, usage.count, skipped.count)
     }
 
-    /// What a response adds, or `nil` when its counts are invalid.
+    /// What a response adds, or `nil` when its counts are invalid or its time is out of range.
     private func contribution(of response: StoredResponse, fingerprint: String) async throws -> LineContribution? {
-        guard let record = response.response.record(activity: response.activity) else { return nil }
+        guard UsageTimestampPolicy.accepts(response.response.timestamp, now: now()), let record = response.record else { return nil }
         // Every response is new to a fresh deduplicator: the ledger's claims decide what repeats.
         var deduplicator = UsageDeduplicator()
         return try await contribution(

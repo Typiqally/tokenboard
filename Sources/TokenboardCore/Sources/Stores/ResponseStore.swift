@@ -71,7 +71,26 @@ extension StoreSelection {
     }
 }
 
+extension StoredResponse {
+    /// No response comes near these. Without a bound, one damaged row could overflow a total and block the rest.
+    private static let maximumTokens: Int64 = 1 << 40
+    private static let maximumActivity: Int64 = 999_999_999
+
+    /// The usage record, or `nil` when its counts cannot be right.
+    var record: ParsedUsageRecord? {
+        let counts = AgentActivityDelta(
+            tasks: min(max(activity.tasks, 0), Self.maximumActivity),
+            toolCalls: min(max(activity.toolCalls, 0), Self.maximumActivity)
+        )
+        guard let record = response.record(activity: counts), record.usage.tokenTotal <= Self.maximumTokens else { return nil }
+        return record
+    }
+}
+
 extension Provider {
+    /// Whether this tool keeps its sessions in a database, directly in the folder the user granted.
+    var keepsDatabase: Bool { responseStore.map { !$0.isReadWhole } ?? false }
+
     /// How to read this tool's records, or `nil` for a tool that appends lines to a log.
     var responseStore: (any ResponseStore)? {
         switch self {

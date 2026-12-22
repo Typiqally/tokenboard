@@ -16,10 +16,15 @@ enum ForeignDatabaseError: Error, Equatable {
 /// closed it. So the open mode follows what is there: with both files present, the shared index is mapped read-only;
 /// with no log to consider, the file is read as immutable and the read is discarded if the file changed meanwhile.
 ///
-/// The content is untrusted: views and triggers are off, its schema can call no unsafe function, and a query has a
-/// deadline.
+/// One moment is left: when the owner closes the database between the check and the first read, SQLite can leave an
+/// empty log, which the owner uses again.
+///
+/// The content is untrusted: views and triggers are off, its schema can call no unsafe function, a query has a
+/// deadline, and values have a size limit.
 enum ForeignDatabase {
     static let queryTimeLimit: TimeInterval = 10
+    /// The largest value or row SQLite loads. Message parts can hold images; nothing a tool writes is near this.
+    fileprivate static let maximumValueBytes: Int32 = 128 * 1024 * 1024
 
     static func read<Value>(
         _ url: URL,
@@ -27,7 +32,8 @@ enum ForeignDatabase {
         body: (ForeignDatabaseReader) throws -> Value
     ) throws -> Value {
         let before = try Files(url)
-        guard !before.hasRollbackJournal else { throw ForeignDatabaseError.notReady }
+        // SQLite deletes the log of an empty database.
+        guard !before.isEmpty, !before.hasRollbackJournal else { throw ForeignDatabaseError.notReady }
         if before.hasLog, before.hasSharedIndex {
             return try withReader(url, query: "mode=ro&readonly_shm=1", timeLimit: timeLimit, body: body)
         }
@@ -58,6 +64,7 @@ enum ForeignDatabase {
         }
 
         private let main: Stamp
+        var isEmpty: Bool { main.size == 0 }
         /// Nonempty: an empty log holds no rows.
         let hasLog: Bool
         let hasSharedIndex: Bool
@@ -126,7 +133,10 @@ final class ForeignDatabaseReader {
                 let result = tokenboard_sqlite3_db_config_flag(handle, option, enabled)
                 guard result == SQLITE_OK else { throw Self.failure(result) }
             }
+            sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, ForeignDatabase.maximumValueBytes)
             try execute("PRAGMA query_only = ON")
+            // Message content that a query sorts stays out of temporary files.
+            try execute("PRAGMA temp_store = MEMORY")
             try execute("PRAGMA trusted_schema = OFF")
         } catch {
             close()
@@ -194,12 +204,16 @@ final class ForeignDatabaseReader {
 
 /// Column values of the current row; `nil` for NULL and for another type than asked, never converted.
 struct ForeignDatabaseRow {
+    /// Readers keep names, identifiers and paths only, one copy per row.
+    static let maximumTextBytes = 4_096
+
     fileprivate let statement: OpaquePointer
 
     func text(_ column: Int32) -> String? {
         guard sqlite3_column_type(statement, column) == SQLITE_TEXT,
               let pointer = sqlite3_column_text(statement, column) else { return nil }
         let count = Int(sqlite3_column_bytes(statement, column))
+        guard count <= Self.maximumTextBytes else { return nil }
         return String(bytes: UnsafeBufferPointer(start: pointer, count: count), encoding: .utf8)
     }
 

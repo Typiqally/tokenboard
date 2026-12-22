@@ -29,6 +29,13 @@ struct ResponseTokens: Equatable {
     /// The part of `output` that was reasoning, when the log says.
     var reasoning: Int64 = 0
 
+    /// The uncached part of an input count that includes both cache counts; negative, so rejected, when they exceed it.
+    static func uncached(input: Int64, cacheRead: Int64, cacheWrite: Int64) -> Int64 {
+        let (cached, overflow) = cacheRead.addingReportingOverflow(cacheWrite)
+        guard !overflow, cacheRead >= 0, cacheWrite >= 0, input >= cached else { return -1 }
+        return input - cached
+    }
+
     /// The metrics, or `nil` when a count is negative or the total overflows. Such a record is never guessed at.
     var metrics: [UsageMetric: Int64]? {
         let additive = [inputUncached, cacheRead, cacheWrite, cacheWrite5m, cacheWrite1h, output]

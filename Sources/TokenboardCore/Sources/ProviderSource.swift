@@ -43,12 +43,19 @@ public extension Provider {
         }
     }
 
-    /// Whether a file below the granted folder is one of this source's session logs. Other files there are left
-    /// unread instead of being reported as unknown formats.
+    /// Whether a file is one of this source's session logs in the granted folder `root`. A database counts only
+    /// directly in it: folders below can be working copies, whose files anyone may have written.
+    func isSessionLog(_ url: URL, in root: URL) -> Bool {
+        isSessionLog(url) && (!keepsDatabase || url.deletingLastPathComponent().standardizedFileURL.pathComponents
+            == root.standardizedFileURL.pathComponents)
+    }
+
+    /// Whether a file has the name of one of this source's session logs. Others are left unread instead of being
+    /// reported as unknown formats.
     func isSessionLog(_ url: URL) -> Bool {
         guard SessionFiles.isCandidate(url) else { return false }
         let name = url.lastPathComponent
-        guard (responseStore != nil) == SessionFiles.isStore(url) else { return false }
+        guard keepsDatabase == SessionFiles.isDatabase(url), (responseStore != nil) == SessionFiles.isStore(url) else { return false }
         let folders = url.pathComponents.dropLast()
         return switch self {
         case .claudeCode, .codex, .pi: true

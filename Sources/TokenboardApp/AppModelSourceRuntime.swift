@@ -1003,7 +1003,7 @@ extension AppModel {
     func discoveredFileCount(under root: URL, provider: Provider) async throws -> Int {
         let discovery = self.discovery
         return try await Task.detached(priority: .utility) {
-            try discovery.jsonlFiles(under: root).filter(provider.isSessionLog).count
+            try discovery.jsonlFiles(under: root).filter { provider.isSessionLog($0, in: root) }.count
         }.value
     }
 

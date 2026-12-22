@@ -32,7 +32,11 @@ struct OpenCodeStore: ResponseStore {
                 guard hasSecond else { return StorePage() }
                 let row = max(after - Self.secondGenerationStart, 0)
                 var page = try secondGeneration(database, .page(after: row, limit: limit))
-                page.lastPosition = page.lastPosition.map { $0 + Self.secondGenerationStart }
+                // No tool assigns a row number that high; past it the read ends.
+                page.lastPosition = page.lastPosition.flatMap {
+                    let (position, overflow) = $0.addingReportingOverflow(Self.secondGenerationStart)
+                    return overflow ? nil : position
+                }
                 return page
             }
         }
@@ -63,13 +67,14 @@ struct OpenCodeStore: ResponseStore {
               WHERE response.completed IS NOT NULL
             ), summed AS (
               -- A message keeps the counts of its last step only; its steps keep their own.
+              -- total() cannot fail on an absurd count, which sum() can.
               SELECT position, count(*) FILTER (WHERE type = 'step-finish') AS steps,
                 count(*) FILTER (WHERE type = 'tool') AS tools, max(model) FILTER (WHERE type = 'step-finish') AS model,
-                sum(input) FILTER (WHERE type = 'step-finish') AS input,
-                sum(output) FILTER (WHERE type = 'step-finish') AS output,
-                sum(reasoning) FILTER (WHERE type = 'step-finish') AS reasoning,
-                sum(cache_read) FILTER (WHERE type = 'step-finish') AS cache_read,
-                sum(cache_write) FILTER (WHERE type = 'step-finish') AS cache_write
+                CAST(total(input) FILTER (WHERE type = 'step-finish') AS INTEGER) AS input,
+                CAST(total(output) FILTER (WHERE type = 'step-finish') AS INTEGER) AS output,
+                CAST(total(reasoning) FILTER (WHERE type = 'step-finish') AS INTEGER) AS reasoning,
+                CAST(total(cache_read) FILTER (WHERE type = 'step-finish') AS INTEGER) AS cache_read,
+                CAST(total(cache_write) FILTER (WHERE type = 'step-finish') AS INTEGER) AS cache_write
               FROM piece GROUP BY position
             )
             SELECT r.position, r.session_id, r.time_created, r.completed, r.provider, r.model,

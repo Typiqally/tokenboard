@@ -34,6 +34,50 @@ final class StoreIngestionTests: XCTestCase {
         try database.close()
     }
 
+    /// A change below the folder names a working copy, whose files anyone may have written.
+    func testAChangedDatabaseBelowTheGrantedFolderIsNotRead() async throws {
+        let setup = try await Setup()
+        defer { setup.remove() }
+        let root = setup.directory.appending(path: "goose")
+        let (_, database) = try StoreFixture.goose(in: root)
+        try database.execute("INSERT INTO sessions(id, working_dir) VALUES ('s1', '/synthetic/one');")
+        let coordinator = IngestionCoordinator(scanner: setup.scanner, watcher: FSEventWatcher())
+        let results = await coordinator.results()
+        _ = try await coordinator.startMonitoring(roots: [.goose: root])
+
+        let (_, copy) = try StoreFixture.goose(in: root.appending(path: "worktree"))
+        try copy.execute("""
+            INSERT INTO sessions(id, working_dir) VALUES ('s2', '/synthetic/two');
+            INSERT INTO usage_ledger(session_id, created_timestamp, input_tokens) VALUES ('s2', 1785990000, 1000);
+            """)
+        try copy.close()
+        try database.execute("INSERT INTO usage_ledger(session_id, created_timestamp, input_tokens) VALUES ('s1', 1785990000, 3);")
+        let ledger = setup.ledger
+        let counted = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in results {
+                    let rows = try? await ledger.usageRows(in: nil, calendar: Calendar(identifier: .gregorian))
+                    if rows?.isEmpty == false { return true }
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(15))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        XCTAssertTrue(counted)
+        let refreshed = await coordinator.refreshAll()
+        XCTAssertEqual(refreshed.providers, [.goose: .success(discoveredFiles: 1, scannedFiles: 1)])
+        await coordinator.stop()
+        let totals = try await setup.totals()
+        XCTAssertEqual(totals.tokens, [.goose: 3])
+        try database.close()
+    }
+
     func testClineSessionsAreFoundBesideADatabaseOfItsOwn() async throws {
         let setup = try await Setup()
         defer { setup.remove() }

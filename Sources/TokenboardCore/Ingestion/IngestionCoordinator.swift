@@ -916,7 +916,7 @@ public actor IngestionCoordinator {
                         under: input.url,
                         maximumChunkSize: maximumDiscoveryChunkSize
                     ) { files in
-                        let uniqueFiles = Array(Set(files.filter(input.provider.isSessionLog).map(\.standardizedFileURL)))
+                        let uniqueFiles = Array(Set(files.filter { input.provider.isSessionLog($0, in: input.root) }.map(\.standardizedFileURL)))
                             .sorted { $0.path < $1.path }
                         accumulator.addDiscovered(
                             uniqueFiles.count,
@@ -983,9 +983,9 @@ public actor IngestionCoordinator {
             ])
             guard values?.isSymbolicLink != true else { continue }
             if values?.isRegularFile == true,
-               input.provider.isSessionLog(input.url) {
+               input.provider.isSessionLog(input.url, in: input.root) {
                 direct.append(input)
-            } else if values?.isDirectory == true {
+            } else if values?.isDirectory == true, !input.provider.keepsDatabase {
                 recursive.append(input)
             }
         }

@@ -29,7 +29,8 @@ struct ZCodeStore: ResponseStore {
                         id: "\(session)/\(id)",
                         // Input includes both cache counts, output includes reasoning.
                         tokens: ResponseTokens(
-                            inputUncached: input - cacheRead - cacheWrite, cacheRead: cacheRead, cacheWrite: cacheWrite,
+                            inputUncached: ResponseTokens.uncached(input: input, cacheRead: cacheRead, cacheWrite: cacheWrite),
+                            cacheRead: cacheRead, cacheWrite: cacheWrite,
                             output: row.integer(7) ?? 0, reasoning: row.integer(8) ?? 0
                         ),
                         statedTotal: total

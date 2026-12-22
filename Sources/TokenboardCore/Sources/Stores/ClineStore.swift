@@ -10,6 +10,8 @@ struct ClineStore: ResponseStore {
     static let sessionSuffix = ".messages.json"
     static let taskFileName = "ui_messages.json"
     private static let maximumBytes: Int64 = 128 * 1024 * 1024
+    /// Decoding takes memory per value, not per byte. A long session has some thirty values per message.
+    static let maximumValues = 1_000_000
     /// How long a task file must rest before its last request is taken as finished; nothing in it says so.
     static let restInterval: TimeInterval = 600
 
@@ -28,12 +30,35 @@ struct ClineStore: ResponseStore {
         guard source.size <= Self.maximumBytes else { throw UnknownStoreFormat() }
         // Cline writes in place, so a read can meet half a document.
         guard let data = try? source.read(at: 0, count: Int(source.size)) else { throw ForeignDatabaseError.notReady }
+        guard Self.isDecodable(data) else { throw UnknownStoreFormat() }
         do {
             return file.lastPathComponent == Self.taskFileName
                 ? try task(data, file: file, isResting: now().timeIntervalSince(source.modificationTime) > Self.restInterval)
                 : try session(data, file: file)
         } catch is DecodingError {
             throw ForeignDatabaseError.notReady
+        }
+    }
+
+    /// Whether a document holds few enough values to decode. Every value but the first follows one of these bytes.
+    static func isDecodable(_ data: Data) -> Bool {
+        data.withUnsafeBytes { bytes in
+            var values = 0
+            var isInString = false
+            var isEscaped = false
+            for byte in bytes {
+                if isInString {
+                    if isEscaped { isEscaped = false }
+                    else if byte == UInt8(ascii: "\\") { isEscaped = true }
+                    else if byte == UInt8(ascii: "\"") { isInString = false }
+                } else if byte == UInt8(ascii: "\"") {
+                    isInString = true
+                } else if byte == UInt8(ascii: ",") || byte == UInt8(ascii: "[") || byte == UInt8(ascii: "{") {
+                    values += 1
+                    if values > maximumValues { return false }
+                }
+            }
+            return true
         }
     }
 
@@ -109,9 +134,8 @@ struct ClineStore: ResponseStore {
             guard let id = message.id, let time = message.ts, let metrics = message.metrics else { continue }
             let read = metrics.cacheReadTokens ?? 0, write = metrics.cacheWriteTokens ?? 0
             // Input includes both cache counts.
-            let (cached, overflow) = read.addingReportingOverflow(write)
             let tokens = ResponseTokens(
-                inputUncached: overflow ? -1 : metrics.inputTokens.subtractingReportingOverflow(cached).partialValue,
+                inputUncached: ResponseTokens.uncached(input: metrics.inputTokens, cacheRead: read, cacheWrite: write),
                 cacheRead: read, cacheWrite: write, output: metrics.outputTokens
             )
             guard tokens != ResponseTokens() else { continue }
@@ -156,8 +180,8 @@ struct ClineStore: ResponseStore {
         for (order, index) in requests.enumerated() {
             let entry = entries[index]
             let isLast = order == requests.count - 1
-            guard let time = entry.ts, let text = entry.text,
-                  let request = try? JSONDecoder().decode(Request.self, from: Data(text.utf8)) else { continue }
+            guard let time = entry.ts, let text = entry.text.map({ Data($0.utf8) }), Self.isDecodable(text),
+                  let request = try? JSONDecoder().decode(Request.self, from: text) else { continue }
             // Its counts grow while the response streams in.
             guard !isLast || request.cancelReason != nil || isResting else {
                 page.isUnfinished = true

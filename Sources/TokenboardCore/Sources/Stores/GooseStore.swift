@@ -33,7 +33,8 @@ struct GooseStore: ResponseStore {
                         id: "\(session)/\(id)/\(seconds)",
                         // Input includes both cache counts.
                         tokens: ResponseTokens(
-                            inputUncached: input - cacheRead - cacheWrite, cacheRead: cacheRead, cacheWrite: cacheWrite,
+                            inputUncached: ResponseTokens.uncached(input: input, cacheRead: cacheRead, cacheWrite: cacheWrite),
+                            cacheRead: cacheRead, cacheWrite: cacheWrite,
                             output: row.integer(5) ?? 0
                         )
                     ),
