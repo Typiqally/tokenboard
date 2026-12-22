@@ -106,6 +106,10 @@ public struct CodexAdapter: StatefulLogAdapter {
         guard record.payload?.type == "token_count" else {
             return .ignored
         }
+        // An update that carries only rate limits has no usage to count; that is not a format problem.
+        if record.payload?.hasNullInfo == true {
+            return .ignored
+        }
         guard let info = record.payload?.info, let last = info.last else {
             return .skipped(.init(kind: .malformedRecord, message: "Codex token count is malformed"))
         }
@@ -220,6 +224,8 @@ private struct CodexPayload: Decodable {
     let sessionID: String?
     let model: String?
     let info: TokenCountInfo?
+    /// `info` is present and null, as opposed to missing.
+    let hasNullInfo: Bool
     let source: CodexSessionSource?
     let turnID: String?
     let rootTurnID: String?
@@ -238,6 +244,7 @@ private struct CodexPayload: Decodable {
         sessionID = try values.decodeIfPresent(String.self, forKey: .sessionID)
         model = try values.decodeIfPresent(String.self, forKey: .model)
         info = try values.decodeIfPresent(TokenCountInfo.self, forKey: .info)
+        hasNullInfo = values.contains(.info) && info == nil
         // Activity fields are read leniently: an unexpected shape yields no activity, never a skipped record.
         source = try? values.decodeIfPresent(CodexSessionSource.self, forKey: .source)
         turnID = try? values.decodeIfPresent(String.self, forKey: .turnID)

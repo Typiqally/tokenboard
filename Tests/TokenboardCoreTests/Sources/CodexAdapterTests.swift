@@ -64,6 +64,19 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(adapter.checkpointState["current_model"], model)
     }
 
+    func testARateLimitOnlyTokenCountIsIgnoredButAMissingInfoIsStillReported() {
+        var adapter = CodexAdapter(stableSourceID: "session-a", currentModel: "gpt-test")
+        // Codex writes `info: null` when an update carries rate limits but no usage.
+        let rateLimitOnly = #"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":12.5}}}}"#
+        XCTAssertEqual(adapter.consume(line: Data(rateLimitOnly.utf8)), .ignored)
+
+        let missingInfo = #"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count"}}"#
+        guard case let .skipped(diagnostic) = adapter.consume(line: Data(missingInfo.utf8)) else {
+            return XCTFail("expected skipped record")
+        }
+        XCTAssertEqual(diagnostic.kind, .malformedRecord)
+    }
+
     func testInvalidCountersAndTimestampsAreSkipped() {
         var adapter = CodexAdapter(stableSourceID: "session-a", currentModel: "gpt-test")
         let invalidCounter = #"{"timestamp":"2026-08-05T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":-1,"cached_input_tokens":0,"output_tokens":0,"total_tokens":0}}}}"#
