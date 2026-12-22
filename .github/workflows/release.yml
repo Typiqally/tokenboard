@@ -17,7 +17,7 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Run tests
         run: swift test
       - name: Run import resource benchmark
@@ -29,7 +29,7 @@ jobs:
       - name: Verify idle runtime resources
         run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
       - name: Retain verified artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tokenboard-release
           path: |
@@ -44,9 +44,9 @@ jobs:
       contents: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Download verified artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tokenboard-release
           path: artifacts
