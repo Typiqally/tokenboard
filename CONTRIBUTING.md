@@ -4,7 +4,7 @@ Tokenboard's main constraints are part of the product: one native macOS process,
 
 ## Automated verification gate
 
-Use macOS 14 or newer with Apple's Swift 6 toolchain. No package install is required by the build or CI.
+Use macOS 14 or newer with Apple's Swift 6 toolchain. No package install is required by the macOS build or its CI job.
 
 ```zsh
 swift test
@@ -25,6 +25,12 @@ Develop behavior test-first. Parser fixtures must be synthetic and content-free:
 Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. Do not add remote-network APIs, helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps); do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
 
 CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. The `tokenboard` asset is `Resources/Discord/tokenboard-mark-1024.png`; see `Resources/Discord/README.md` to regenerate it.
+
+## The core on Linux
+
+`TokenboardCore` also builds on Linux, with a small `tokenboard today` command in place of the app. Install the headers SQLite needs (`libsqlite3-dev` on Debian and Ubuntu), or use the image CI uses, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
+
+Keep platform differences in `Sources/TokenboardCore/Platform` rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
 
 ## Public release packaging
 
