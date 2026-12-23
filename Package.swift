@@ -11,8 +11,14 @@ let platformCoreDependencies: [Target.Dependency] = [
     "CLinuxSupport",
     .product(name: "Crypto", package: "swift-crypto")
 ]
-let platformProducts: [Product] = []
-let platformTargets: [Target] = [.target(name: "CLinuxSupport")]
+let platformProducts: [Product] = [
+    .executable(name: "tokenboard", targets: ["TokenboardCLI"])
+]
+let platformTargets: [Target] = [
+    .target(name: "CLinuxSupport"),
+    .executableTarget(name: "TokenboardCLI", dependencies: ["TokenboardCore"]),
+    .testTarget(name: "TokenboardCLITests", dependencies: ["TokenboardCLI", "TokenboardCore"])
+]
 #else
 let dependencies: [Package.Dependency] = []
 let platformCoreDependencies: [Target.Dependency] = []

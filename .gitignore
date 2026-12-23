@@ -9,6 +9,8 @@ docs/*
 !docs/design/**
 .build/
 .build-strict/
+# Only Linux has dependencies, pinned in Package.swift; macOS deletes this file whenever it resolves.
+Package.resolved
 .DS_Store
 *.xcuserstate
 xcuserdata/

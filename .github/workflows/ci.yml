@@ -37,3 +37,23 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: Scripts/ci-diff-check.sh
+
+  # The core and its command-line summary; the app exists only on macOS.
+  core-on-linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install SQLite headers
+        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev
+      - name: Hand the checkout to an ordinary user
+        # Root passes every permission check, which would leave the tests of refused access meaningless.
+        run: useradd --create-home builder && chown -R builder "$PWD"
+      - name: Run tests
+        run: runuser -l builder -c "cd '$PWD' && swift test"
+      - name: Build release command
+        run: |
+          runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
+          runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
