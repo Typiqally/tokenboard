@@ -36,6 +36,48 @@ public struct SourceProbe: Sendable {
     }
 
     func identity(in source: RetainedSourceFile, provider: Provider) throws -> SourceIdentity {
+        if let identity = Self.identity(fromPath: source.url, provider: provider) { return identity }
+        let identity = try identity(fromLinesOf: source, provider: provider)
+        guard provider == .grokBuild, Self.isGrokSubagent(source.url) else { return identity }
+        return SourceIdentity(stableID: identity.stableID, startedByAgent: true)
+    }
+
+    /// The identity of a log that names no session on any line, from the folders its tool files it under.
+    private static func identity(fromPath url: URL, provider: Provider) -> SourceIdentity? {
+        let folders = Array(url.pathComponents.dropLast())
+        guard folders.count >= 3 else { return nil }
+        let own = folders[folders.count - 1], kind = folders[folders.count - 2], session = folders[folders.count - 3]
+        switch provider {
+        case .kimiCLI:
+            // `<session>/wire.jsonl`, or `<session>/subagents/<agent>/wire.jsonl`.
+            guard kind == "subagents" else { return SourceIdentity(stableID: own) }
+            return SourceIdentity(stableID: "\(session)/agent/\(own)", startedByAgent: true)
+        case .kimiCode:
+            // `<session>/agents/<agent>/wire.jsonl`.
+            guard kind == "agents" else { return SourceIdentity(stableID: own) }
+            return SourceIdentity(stableID: "\(session)/agent/\(own)", startedByAgent: own != KimiCodeAdapter.mainAgent)
+        case .copilotCLI:
+            return SourceIdentity(stableID: own)
+        default:
+            return nil
+        }
+    }
+
+    /// Whether a subagent ran this Grok Build session, which only the summary next to its log says. Just its
+    /// `session_kind` is decoded.
+    private static func isGrokSubagent(_ log: URL) -> Bool {
+        struct Summary: Decodable {
+            let kind: String?
+            private enum CodingKeys: String, CodingKey { case kind = "session_kind" }
+        }
+        let url = log.deletingLastPathComponent().appending(path: "summary.json")
+        guard let file = try? RetainedSourceFile(url: url), file.size <= maximumBytes,
+              let data = try? file.read(at: 0, count: Int(file.size)),
+              let summary = try? JSONDecoder().decode(Summary.self, from: data) else { return false }
+        return summary.kind?.hasPrefix("subagent") == true
+    }
+
+    private func identity(fromLinesOf source: RetainedSourceFile, provider: Provider) throws -> SourceIdentity {
         var bytesRead = 0
         var partialLine = Data()
         let capturedLimit = min(source.size, Int64(Self.maximumBytes))
@@ -79,7 +121,7 @@ public struct SourceProbe: Sendable {
         }
 
         switch provider {
-        case .claudeCode:
+        case .claudeCode, .qwenCode:
             guard let session = nonEmpty(object["sessionId"] as? String ?? object["session_id"] as? String) else {
                 return nil
             }
@@ -98,6 +140,17 @@ public struct SourceProbe: Sendable {
                 stableID: session,
                 startedByAgent: sourceKeys.contains(where: CodexAdapter.automatedSessionSources.contains)
             )
+        case .geminiCLI:
+            return nonEmpty(object["sessionId"]).map {
+                SourceIdentity(stableID: $0, startedByAgent: object["kind"] as? String == GeminiAdapter.subagentKind)
+            }
+        case .grokBuild:
+            return nonEmpty((object["params"] as? [String: Any])?["sessionId"]).map { SourceIdentity(stableID: $0) }
+        case .kimiCLI, .kimiCode, .copilotCLI, .goose, .zcode, .openCode, .kilo, .cline:
+            return nil
+        case .pi, .openClaw:
+            guard object["type"] as? String == "session" else { return nil }
+            return nonEmpty(object["id"]).map { SourceIdentity(stableID: $0) }
         }
     }
 

@@ -4,10 +4,7 @@ import TokenboardCore
 
 @MainActor
 extension AppModel {
-    var hasEveryGrant: Bool {
-        Provider.allCases.allSatisfy { activeGrants[$0] != nil }
-    }
-
+    /// Every source is optional: one granted folder is enough to track.
     var hasAnyGrant: Bool { !activeGrants.isEmpty }
 
     var isReadyForSources: Bool {
@@ -107,7 +104,7 @@ extension AppModel {
             next.sourceFileCounts = resolved.counts
             next.grantedProviders = Set(resolved.grants.keys)
             next.onboardingRequired = !preferences.historicalImportApproved
-                || resolved.grants.count != Provider.allCases.count
+                || resolved.grants.isEmpty
             commitState(next)
             startPricingUpdateConsumer(pricingUpdates, generation: generation)
         } catch {
@@ -185,7 +182,7 @@ extension AppModel {
         next.onboardingRequired = false
         next.grantedProviders = []
         next.sourceFileCounts = [:]
-        next.sourceHealth = [.claudeCode: .notGranted, .codex: .notGranted]
+        next.sourceHealth = [:]
         next.health = next.health.replacing(
             database: .recoveryRequired(message: issue.message)
         )
@@ -274,7 +271,7 @@ extension AppModel {
                 }
                 grants[provider] = grant
                 do {
-                    let count = try await discoveredFileCount(under: grant.root)
+                    let count = try await discoveredFileCount(under: grant.root, provider: provider)
                     guard readyGeneration == generation, accepts(generation) else {
                         grants.values.forEach { $0.close() }
                         return nil

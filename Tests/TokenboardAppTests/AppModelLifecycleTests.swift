@@ -19,7 +19,8 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(setup.model.coordinatorStatus, .inactive)
         let counts = await setup.coordinator.counts()
         XCTAssertEqual(counts, [1, 0, 0])
-        for provider in Provider.allCases {
+        XCTAssertEqual(setup.model.state.sourceHealth[.pi], .notGranted, "a source never granted has no problem")
+        for provider in [Provider.claudeCode, .codex] {
             guard case let .warning(_, message) = setup.model.state.sourceHealth[provider] else {
                 return XCTFail("expected warning health for \(provider)")
             }
@@ -43,8 +44,8 @@ final class AppModelLifecycleTests: XCTestCase {
                 setup.model.health.database,
                 .recoveryRequired(message: issue.message)
             )
-            XCTAssertEqual(setup.model.health.claude, .notGranted)
-            XCTAssertEqual(setup.model.health.codex, .notGranted)
+            XCTAssertEqual(setup.model.health.source(.claudeCode), .notGranted)
+            XCTAssertEqual(setup.model.health.source(.codex), .notGranted)
             let inboxCounts = await setup.inbox.counts()
             let coordinatorCounts = await setup.coordinator.counts()
             XCTAssertEqual(inboxCounts, [0, 0])
@@ -811,7 +812,7 @@ final class AppModelLifecycleTests: XCTestCase {
         let roots = await setup.coordinator.activeRoots()
         XCTAssertEqual(counts, [1, 0, 0])
         XCTAssertEqual(Set(roots.keys), [.codex])
-        XCTAssertTrue(setup.model.state.onboardingRequired)
+        XCTAssertFalse(setup.model.state.onboardingRequired)
 
         await setup.model.refresh()
 
@@ -828,7 +829,7 @@ final class AppModelLifecycleTests: XCTestCase {
         var backfills = await setup.coordinator.agentActivityBackfillCount()
         let released = await setup.ledger.releasedProviders()
         XCTAssertEqual(backfills, 1)
-        XCTAssertEqual(Set(released), Set(Provider.allCases))
+        XCTAssertEqual(Set(released), Set([Provider.claudeCode, .codex]))
         XCTAssertFalse(setup.model.state.isImporting)
 
         await setup.model.refresh()
@@ -849,7 +850,7 @@ final class AppModelLifecycleTests: XCTestCase {
         let released = await setup.ledger.releasedBilledResponseCorrectionProviders()
         let backfills = await setup.coordinator.agentActivityBackfillCount()
         XCTAssertEqual(corrections, 1)
-        XCTAssertEqual(Set(released), Set(Provider.allCases))
+        XCTAssertEqual(Set(released), Set([Provider.claudeCode, .codex]))
         XCTAssertEqual(backfills, 0)
         XCTAssertFalse(setup.model.state.isImporting)
 
@@ -948,7 +949,7 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(relaunchedCounts, [1, 0, 0])
         XCTAssertEqual(Set(relaunchedRoots.keys), [.codex])
         XCTAssertEqual(relaunched.state.grantedProviders, [.codex])
-        XCTAssertTrue(relaunched.state.onboardingRequired)
+        XCTAssertFalse(relaunched.state.onboardingRequired)
         await relaunched.shutdown()
     }
 
@@ -971,10 +972,10 @@ final class AppModelLifecycleTests: XCTestCase {
         let roots = await setup.coordinator.activeRoots()
         XCTAssertEqual(counts, [1, 0, 0])
         XCTAssertEqual(roots[.claudeCode]?.path, source.standardizedFileURL.path)
-        XCTAssertTrue(setup.model.state.onboardingRequired)
+        XCTAssertFalse(setup.model.state.onboardingRequired)
     }
 
-    func testApprovedIncompletePairCompletionPublishesBothGrantsAndClearsOnboarding() async throws {
+    func testApprovedSecondGrantReplacesTheRuntimeWithBothRoots() async throws {
         let source = URL(
             fileURLWithPath: "/tmp/replacement-complete-codex",
             isDirectory: true
@@ -989,13 +990,13 @@ final class AppModelLifecycleTests: XCTestCase {
 
         await setup.model.chooseSource(.codex)
 
-        XCTAssertEqual(setup.model.state.grantedProviders, Set(Provider.allCases))
+        XCTAssertEqual(setup.model.state.grantedProviders, [.claudeCode, .codex])
         XCTAssertFalse(setup.model.state.onboardingRequired)
         XCTAssertEqual(setup.defaults.data(forKey: "sourceBookmark.codex"), Data([9]))
         let counts = await setup.coordinator.counts()
         XCTAssertEqual(counts, [2, 0, 1])
         let roots = await setup.coordinator.activeRoots()
-        XCTAssertEqual(Set(roots.keys), Set(Provider.allCases))
+        XCTAssertEqual(Set(roots.keys), Set([Provider.claudeCode, .codex]))
     }
 
     func testFailedApprovedIncompletePairReplacementRestoresOneRootRuntime() async throws {
@@ -1285,7 +1286,7 @@ final class AppModelLifecycleTests: XCTestCase {
 
     private func makeSetup(
         approved: Bool,
-        grantedProviders: Set<Provider> = Set(Provider.allCases),
+        grantedProviders: Set<Provider> = Set([Provider.claudeCode, .codex]),
         failure: StartupFailurePoint? = nil,
         failureIsOneShot: Bool = false,
         catalogAlreadyApplied: Bool = false,
@@ -1817,7 +1818,7 @@ private actor LifecycleCoordinator: AppIngestionCoordinating {
             runID: currentRunID,
             sequence: currentSequence,
             scope: scope,
-            providers: Dictionary(uniqueKeysWithValues: Provider.allCases.map { provider in
+            providers: Dictionary(uniqueKeysWithValues: roots.keys.map { provider in
                 let discovered = discoveredOverride
                     ?? (roots[provider]?.lastPathComponent.hasPrefix("replacement-") == true ? 2 : 0)
                 return (provider, .success(discoveredFiles: discovered, scannedFiles: 0))

@@ -3,6 +3,7 @@ import TokenboardCore
 
 enum OnboardingCopy {
     static let privacy = "Only token counts, model IDs, and timestamps are read. Conversation content is never retained."
+    static let sourceChoice = "Choose a folder for each tool you use. One is enough, and you can add more later."
     static let coverageNote = "Tokenboard cannot recover conversations deleted before this first import."
 }
 
@@ -17,7 +18,16 @@ struct OnboardingActionState: Equatable {
 }
 
 struct OnboardingView: View {
+    static let commonSources: [Provider] = [.claudeCode, .codex]
+    static let otherSources = Provider.allCases.filter { !commonSources.contains($0) }
+
     @ObservedObject var model: AppModel
+    @State private var showsOtherSources: Bool
+
+    init(model: AppModel) {
+        self.model = model
+        _showsOtherSources = State(initialValue: Self.otherSources.contains(where: model.hasActiveGrant))
+    }
 
     var actionState: OnboardingActionState {
         OnboardingActionState(state: model.state)
@@ -30,9 +40,15 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Section("History folders") {
-                sourceRow(provider: .claudeCode, title: "Claude Code")
-                sourceRow(provider: .codex, title: "Codex")
+            Section {
+                ForEach(Self.commonSources, id: \.self, content: sourceRow)
+                DisclosureGroup("Other tools", isExpanded: $showsOtherSources) {
+                    ForEach(Self.otherSources, id: \.self, content: sourceRow)
+                }
+            } header: {
+                Text("History folders")
+            } footer: {
+                Text(OnboardingCopy.sourceChoice)
             }
 
             Section {
@@ -57,7 +73,8 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder
-    private func sourceRow(provider: Provider, title: String) -> some View {
+    private func sourceRow(_ provider: Provider) -> some View {
+        let title = provider.displayName
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -80,8 +97,8 @@ struct OnboardingView: View {
     }
 
     private func sourceDetail(_ provider: Provider) -> String {
-        guard model.hasActiveGrant(for: provider) else { return "Access required" }
+        guard model.hasActiveGrant(for: provider) else { return "Usually ~/\(provider.defaultLogDirectory)" }
         let count = model.sourceFileCounts[provider, default: 0]
-        return count == 1 ? "1 JSONL log found" : "\(count) JSONL logs found"
+        return count == 1 ? "1 log found" : "\(count) logs found"
     }
 }

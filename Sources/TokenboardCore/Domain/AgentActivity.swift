@@ -154,16 +154,17 @@ public struct AgentActivityAggregator: Sendable {
 
     public var isEmpty: Bool { quantities.isEmpty }
 
-    /// Counts one stored model response. Responses without billed tokens are not requests.
+    /// Counts one stored usage record. Responses without billed tokens are not requests, and a record that sums
+    /// several calls says nothing about the largest of them.
     public mutating func add(_ usage: NormalizedUsage) throws {
         let tokenTotal = usage.tokenTotal
         guard tokenTotal > 0 else { return }
         let bucket = UsageBucket.start(of: usage.timestamp)
         let context = usage.contextTokens
         for (counter, quantity) in [
-            (AgentActivityCounter.requests, Int64(1)),
+            (AgentActivityCounter.requests, usage.modelCalls),
             (.contextTokens, context),
-            (.contextPeak, context),
+            (.contextPeak, usage.modelCalls == 1 ? context : 0),
             (.activityTokens, tokenTotal)
         ] {
             try accumulate(quantity, counter: counter, bucket: bucket, provider: usage.provider, model: usage.observedModelID)

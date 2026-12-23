@@ -42,8 +42,7 @@ final class AlertAppTests: XCTestCase {
             calendar: calendar,
             isReady: isReady,
             health: TokenboardHealth(
-                claude: .notGranted,
-                codex: codex,
+                sources: [.codex: codex],
                 database: .healthy,
                 lastSuccessfulScan: nil,
                 skippedRecordCount: 0,

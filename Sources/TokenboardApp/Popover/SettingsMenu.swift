@@ -15,6 +15,8 @@ struct SettingsMenuState: Equatable {
         let title: String
         let detail: String
         let canRevoke: Bool
+        /// Granted, or granted before and now unreachable: an alert sends the user here to choose it again.
+        let isInUse: Bool
     }
 
     let menuBarValue: MenuBarValue
@@ -65,13 +67,15 @@ struct SettingsMenuState: Equatable {
             }).sorted(),
             sources: Provider.allCases.map { provider in
                 let granted = model.hasActiveGrant(for: provider)
+                let hasProblem = !granted && model.sourceHealth[provider, default: .notGranted] != .notGranted
                 let detail = model.settingsState.sources[provider]?.resolvedPath
-                    ?? (granted ? "Granted" : "Not granted")
+                    ?? (granted ? "Granted" : hasProblem ? "Unavailable" : "Not granted")
                 return SourceOption(
                     provider: provider,
                     title: provider.displayName,
                     detail: detail,
-                    canRevoke: granted
+                    canRevoke: granted,
+                    isInUse: granted || hasProblem
                 )
             },
             canChangeSources: !locked && !model.isSourceMutationInProgress,
@@ -186,12 +190,19 @@ final class SettingsMenuBuilder: NSObject {
         menu.addItem(submenu("Pricing", items: pricingItems))
 
         var sourceItems: [NSMenuItem] = []
-        for source in state.sources {
+        for source in state.sources where source.isInUse {
             sourceItems.append(info("\(source.title): \(source.detail)"))
             sourceItems.append(item("Choose \(source.title) Folder…", .changeSource(source.provider), enabled: state.canChangeSources))
             if source.canRevoke {
                 sourceItems.append(item("Revoke \(source.title) Access", .revokeSource(source.provider), enabled: state.canChangeSources))
             }
+            sourceItems.append(.separator())
+        }
+        let available = state.sources.filter { !$0.isInUse }
+        if !available.isEmpty {
+            sourceItems.append(submenu("Add Log Folder", items: available.map {
+                item("\($0.title)…", .changeSource($0.provider), enabled: state.canChangeSources)
+            }))
             sourceItems.append(.separator())
         }
         sourceItems.append(item("Show Local Data in Finder", .revealLocalData))

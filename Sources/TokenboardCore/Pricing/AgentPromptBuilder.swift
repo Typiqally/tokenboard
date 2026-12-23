@@ -14,9 +14,11 @@ public struct PricingResearchTarget: Equatable, Hashable, Sendable {
     public let provider: Provider
     public let observedModelID: String
 
+    /// The catalog entry that would price this model: its maker's, whichever tool ran it.
     public init(provider: Provider, observedModelID: String) {
-        self.provider = provider
-        self.observedModelID = observedModelID
+        let price = ModelPriceKey(tool: provider, observedModelID: observedModelID)
+        self.provider = price.provider
+        self.observedModelID = price.modelID
     }
 }
 
@@ -31,7 +33,7 @@ public struct AgentPromptBuilder: Sendable {
         return """
         Update Tokenboard's complete, authoritative pricing catalog. Read the current catalog first and preserve substantiated historical entries unless reliable evidence supports correcting or removing them. Add effective dates whenever the evidence supports them, and leave uncertain periods absent instead of guessing.
 
-        Research policy: Use only official first-party sources. For OpenAI/Codex model pricing, use exact hosts openai.com, www.openai.com, platform.openai.com, help.openai.com, or developers.openai.com. For Anthropic/Claude Code model pricing, use exact hosts anthropic.com, www.anthropic.com, platform.claude.com, docs.anthropic.com, or www-cdn.anthropic.com. Fetch exchange rates only from https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml. Do not use mirrors, search-result summaries, aggregators, secondary sources, archives, or lookalike subdomains. Record the official HTTPS provenance URL on every model-rate period and the exact ECB URL on the exchange-rate snapshot. Never invent a rate, date, model mapping, or source; leave uncertain periods absent.
+        Research policy: Use only official first-party sources. \(hostPolicy) Fetch exchange rates only from https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml. Do not use mirrors, search-result summaries, aggregators, secondary sources, archives, or lookalike subdomains. Record the official HTTPS provenance URL on every model-rate period and the exact ECB URL on the exchange-rate snapshot. Never invent a rate, date, model mapping, or source; leave uncertain periods absent.
 
         Put the complete model-pricing ledger and one current exchange-rate snapshot in a schemaVersion 2 catalog. Use origin kind official_research. Exchange rates must use USD as their base and contain exactly USD, EUR, JPY, GBP, and CNY as units of target currency per 1 USD, with USD equal to 1. ECB publishes units per EUR, so derive every USD cross-rate from one ECB reference date and do not combine dates.
 
@@ -51,11 +53,19 @@ public struct AgentPromptBuilder: Sendable {
         """
     }
 
+    private var hostPolicy: String {
+        Provider.allCases.compactMap(\.pricingSource).map { source in
+            let hosts = source.hosts.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))
+            return "For \(source.vendor) model pricing, use exact hosts \(hosts)."
+        }.joined(separator: " ")
+    }
+
     private func coverageSection(for targets: [PricingResearchTarget]) -> String {
         let safeTargets = Array(Set(targets.filter {
             ModelIdentifierPolicy.isContentSafe($0.observedModelID)
                 && !ModelIdentifierPolicy.isOpaqueUnknown($0.observedModelID)
                 && $0.observedModelID != "<synthetic>"
+                && $0.provider.pricingSource != nil
         })).sorted {
             ($0.provider.rawValue, $0.observedModelID)
                 < ($1.provider.rawValue, $1.observedModelID)

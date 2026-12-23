@@ -181,7 +181,7 @@ final class NativePresentationTests: XCTestCase {
         defer { setup.cleanup() }
         var state = AppPublishedState.initial()
         state.lifecycle = .ready
-        state.grantedProviders = Set(Provider.allCases)
+        state.grantedProviders = Set([Provider.claudeCode, .codex])
         state.historicalImportApproved = false
         setup.model.commitState(state)
 
@@ -200,6 +200,73 @@ final class NativePresentationTests: XCTestCase {
         rendered = OnboardingView(model: setup.model).actionState
         XCTAssertFalse(rendered.canStartHistoricalImport)
         XCTAssertFalse(rendered.canSelectSources)
+    }
+
+    /// Ten tools would fill the menu, so only those in use are listed and the rest wait in a submenu.
+    func testLogFoldersListsToolsInUseAndOffersTheOthers() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        try grant(.pi, to: setup.model)
+        // Its folder was deleted: it stays in the list its alert points to.
+        var published = AppPublishedState.initial()
+        published.sourceHealth[.codex] = .warning(issue: .missingRoot, message: "gone")
+        setup.model.commitState(published)
+        let state = SettingsMenuState.make(model: setup.model, launchAtLogin: true)
+        let menu = SettingsMenuBuilder { _ in }.makeMenu(state)
+        let folders = try XCTUnwrap(menu.items.first { $0.title == "Log Folders" }?.submenu)
+
+        XCTAssertEqual(folders.items.filter { !$0.isSeparatorItem }.map(\.title), [
+            "Codex: Unavailable", "Choose Codex Folder…",
+            "Pi: Granted", "Choose Pi Folder…", "Revoke Pi Access",
+            "Add Log Folder", "Show Local Data in Finder"
+        ])
+        let offered = try XCTUnwrap(folders.items.first { $0.title == "Add Log Folder" }?.submenu)
+        XCTAssertEqual(
+            offered.items.map(\.title),
+            Provider.allCases.filter { ![.codex, .pi].contains($0) }.map { "\($0.displayName)…" }
+        )
+    }
+
+    func testOnboardingOffersEveryToolOnce() {
+        let offered = OnboardingView.commonSources + OnboardingView.otherSources
+        XCTAssertEqual(offered.count, Provider.allCases.count)
+        XCTAssertEqual(Set(offered), Set(Provider.allCases))
+    }
+
+    /// With a less common tool granted the list opens in full, and Start Historical Import is a scroll away.
+    /// Opt-in: set TOKENBOARD_ONBOARDING_SNAPSHOT_DIR to an existing directory to look at it.
+    func testOnboardingScrollsToStartWithEveryToolShown() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        try grant(.pi, to: setup.model)
+        let controller = OnboardingWindowController(model: setup.model)
+        defer { controller.update(isRequired: false) }
+        let view = try XCTUnwrap(controller.window?.contentView)
+        controller.present()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        view.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(firstScrollView(in: view))
+        let content = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(content.frame.height, scroll.contentView.bounds.height, "the open list is longer than the window")
+        for (name, offset) in [("top", 0), ("bottom", content.frame.height - scroll.contentView.bounds.height)] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_ONBOARDING_SNAPSHOT_DIR"] else { continue }
+            let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: representation)
+            try XCTUnwrap(representation.representation(using: .png, properties: [:]))
+                .write(to: URL(filePath: directory).appending(path: "onboarding-\(name).png"))
+        }
+    }
+
+    private func firstScrollView(in view: NSView) -> NSScrollView? {
+        (view as? NSScrollView) ?? view.subviews.lazy.compactMap(firstScrollView).first
+    }
+
+    private func grant(_ provider: Provider, to model: AppModel) throws {
+        model.activeGrants[provider] = try ActiveSourceGrant(
+            root: URL(fileURLWithPath: "/tmp/synthetic-root"), access: PresentationBookmarkAccess()
+        )
     }
 
     func testSettingsMenuOffersEveryDurablePreferenceAsNativeItems() throws {

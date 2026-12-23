@@ -76,7 +76,8 @@ extension SQLiteLedger {
         try stepDone(statement, using: connection)
     }
 
-    /// Deletes responses older than `BilledResponseRetention`. While history still awaits correction, which
+    /// Deletes Claude Code responses older than `BilledResponseRetention`. Other tools keep their logs for good, so
+    /// a copy of an old response can still appear and theirs are kept, at about 60 bytes each. While history still awaits correction, which
     /// needs every response it can read, nothing is deleted, but only for one retention period after v13: by
     /// then every log the correction could read is gone, so a source that never corrects cannot keep the table
     /// growing. Returns the number deleted.
@@ -87,6 +88,10 @@ extension SQLiteLedger {
             """
             DELETE FROM billed_responses
             WHERE responded_at < ?1
+              AND lower(hex(source_key)) NOT IN (
+                SELECT substr(fingerprint, 1, 2 * \(BilledResponseSource.byteCount))
+                FROM source_checkpoints WHERE provider <> ?2
+              )
               AND (NOT EXISTS(SELECT 1 FROM source_checkpoints WHERE billed_responses_recorded_from_offset > 0)
                    OR COALESCE(CAST(strftime('%s', (SELECT applied_at FROM schema_migrations WHERE version = 13))
                                     AS INTEGER), ?1) < ?1);
@@ -95,6 +100,7 @@ extension SQLiteLedger {
         )
         defer { sqlite3_finalize(statement) }
         try bind(epochSeconds(now().addingTimeInterval(-BilledResponseRetention.interval)), to: statement, at: 1, using: connection)
+        try bind(Provider.claudeCode.rawValue, to: statement, at: 2, using: connection)
         try stepDone(statement, using: connection)
         lastBilledResponsePrune = now()
         return Int(sqlite3_changes(connection.handle))

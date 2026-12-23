@@ -301,13 +301,8 @@ struct AppPublishedState: Equatable, Sendable {
     var selectedDisplayMetric: DisplayMetric { menuBarValue.displayMetric }
 
     var sourceHealth: [Provider: SourceHealth] {
-        get { [.claudeCode: health.claude, .codex: health.codex] }
-        set {
-            health = health.replacing(
-                claude: newValue[.claudeCode] ?? .notGranted,
-                codex: newValue[.codex] ?? .notGranted
-            )
-        }
+        get { Dictionary(uniqueKeysWithValues: Provider.allCases.map { ($0, health.source($0)) }) }
+        set { health = health.replacing(sources: newValue) }
     }
 
     var lastSuccessfulScans: [Provider: Date] {
@@ -340,8 +335,6 @@ struct AppPublishedState: Equatable, Sendable {
             densityColorScheme: densityColorScheme,
             historyState: .idle,
             health: TokenboardHealth(
-                claude: .notGranted,
-                codex: .notGranted,
                 database: .healthy,
                 lastSuccessfulScan: nil,
                 skippedRecordCount: 0,
@@ -355,7 +348,7 @@ struct AppPublishedState: Equatable, Sendable {
         lifecycle == .ready
             && !isImporting
             && !historicalImportApproved
-            && Provider.allCases.allSatisfy(grantedProviders.contains)
+            && !grantedProviders.isEmpty
     }
 }
 

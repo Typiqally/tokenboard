@@ -4,7 +4,7 @@
 
 <h1 align="center">Tokenboard</h1>
 
-<p align="center"><strong>See how your working day with Claude Code and Codex went, from the macOS menu bar.</strong></p>
+<p align="center"><strong>See how your working day with Claude Code, Codex and other coding agents went, from the macOS menu bar.</strong></p>
 
 <p align="center">
   Estimated focus time, work density, tasks, committed lines, exact token usage and API-equivalent cost.<br>
@@ -32,7 +32,7 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code) and [OpenAI Codex](https://github.com/openai/codex) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
 
 ## Latest release
 
@@ -58,7 +58,7 @@ Download the universal app archive from the [latest GitHub release](https://gith
 
 ### First run
 
-Tokenboard asks you to choose your Claude Code folder (usually `~/.claude`) and your Codex folder (usually `~/.codex`) and to approve a one-time import of the history already there. It reads nothing else. You can revoke either folder later from ⚙︎ → Log Folders.
+Tokenboard asks you to choose the log folder of each coding agent you use, for example `~/.claude/projects` and `~/.codex/sessions`, and to approve a one-time import of the history already there. One folder is enough. It reads nothing else. Add or revoke folders later from ⚙︎ → Log Folders; see [which tools it supports](#which-coding-agents-does-tokenboard-support).
 
 <details>
 <summary>Ask a coding agent to install it</summary>
@@ -78,8 +78,8 @@ Tokenboard is not Apple-notarized. Remove the quarantine attribute only from
 the exact installed path /Applications/Tokenboard.app, then open the app and
 confirm the installed version. Do not grant access to any folders for me.
 
-When it opens, tell me to choose my Claude Code and Codex source folders in the
-native onboarding screen. Explain that unknown or outdated model prices stay
+When it opens, tell me to choose the log folder of each coding agent I use in
+the native onboarding screen. Explain that unknown or outdated model prices stay
 unpriced until I use the ⚙︎ menu > Pricing > Copy Pricing Update Prompt and give
 that prompt to an agent. Never invent or guess model prices.
 ```
@@ -109,13 +109,13 @@ Tokenboard records a five-minute activity slice whenever an agent bills tokens. 
 
 Each step of a block is then graded by **work density**: the tool calls in its quarter hour compared with your own typical pace, the median of your working quarter hours over the previous 28 days. Five levels — trickle, light, steady, dense, peak — weigh how much of that time counts, so an agent trickling along overnight no longer inflates your day. Until you have seven days of history, a fixed default stands in, and the popover says so.
 
-Focus is an estimate of AI-assisted work, not time tracking. Work without Claude Code or Codex activity is not measured, and Tokenboard never turns it into a productivity score.
+Focus is an estimate of AI-assisted work, not time tracking. Work without a coding agent is not measured, and Tokenboard never turns it into a productivity score.
 
 ## How are tokens and cost counted?
 
-Token totals are exact sums of what the logs record, split into input (including cache reads and writes) and output. A billed Claude Code response counts once even when a resumed or forked session copies it into another log.
+Token totals are exact sums of what the logs record, split into input (including cache reads and writes) and output. A billed response counts once even when a resumed or forked session copies it into another log (Codex is the exception, see [Known limits](#known-limits)).
 
-The **API-equivalent cost** is what those tokens would cost at standard public API list prices. It is not your bill: it cannot reflect subscriptions, discounts, credits or batch pricing. Prices are effective-dated, so old usage keeps the price of its day; a model without a known price stays visibly unpriced instead of being guessed.
+The **API-equivalent cost** is what those tokens would cost at standard public API list prices. It is not your bill: it cannot reflect subscriptions, discounts, credits or batch pricing. A model is priced at its maker's list price whichever tool ran it. Prices are effective-dated, so old usage keeps the price of its day; a model without a known price stays visibly unpriced instead of being guessed.
 
 Tokenboard never fetches prices itself. ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
 
@@ -152,9 +152,33 @@ When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profi
 
 ## FAQ
 
-### Does Tokenboard work with Claude Code and OpenAI Codex?
+### Which coding agents does Tokenboard support?
 
-Yes, both, and it combines them into one day. It reads Claude Code's and the Codex CLI's local JSONL session logs, including subagent sessions. Other agents and editors are not supported yet.
+These, combined into one day, subagent sessions included:
+
+| Tool | Folder to choose | Good to know |
+| --- | --- | --- |
+| Claude Code | `~/.claude/projects` | |
+| OpenAI Codex | `~/.codex/sessions` | Sessions you archived before the first import are not counted |
+| Gemini CLI | `~/.gemini/tmp` | No project split: its logs name no folder |
+| Pi | `~/.pi/agent/sessions` | |
+| Qwen Code | `~/.qwen/projects` | Subagent usage names no model, so it has no price |
+| Kimi Code | `~/.kimi-code/sessions` | |
+| Kimi CLI | `~/.kimi/sessions` | Its logs name no model, so tokens count without a price |
+| GitHub Copilot CLI | `~/.copilot/session-state` | From about version 1.0.93 (October 2026); older logs hold no exact counts |
+| OpenClaw | `~/.openclaw/agents` | Versions before 2026.8.1, which moved sessions to a database |
+| Grok Build | `~/.grok/sessions` | Usage is logged per turn; no project split |
+| OpenCode | `~/.local/share/opencode` | Versions 1.2 and later, version 2 included. Session titles are not counted, and turns run through Claude Code count as Claude Code |
+| Kilo | `~/.local/share/kilo` | The CLI and current extension; the older extension's own task files name no model and are not counted |
+| Goose | `~/.local/share/goose/sessions` | From version 1.42; older sessions hold only a running total |
+| ZCode | `~/.zcode/cli/db` | |
+| Cline | `~/.cline/data/sessions` | Since September 2026 Cline leaves separately reported reasoning tokens out of its files, so output can read low. For the extension before version 4, choose its `tasks` folder instead |
+
+Claude Code and Codex are checked against real logs. The others arrive with 0.11.0, which is not released yet; until then they need a [build from source](#build-from-source). They are built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
+
+Claude cache writes made through a tool that logs them as one number (Copilot CLI and the last five in the table) have no price, because their price depends on a lifetime the log leaves out.
+
+Tokenboard cannot count tools that keep no exact count per response on your Mac: Cursor, Warp, Devin, Codebuff, Hermes and Factory Droid (running totals only), Amp (new threads are kept on its servers), OpenClaw from 2026.8.1 (compressed records) and Roo Code (no model, and an input count whose meaning changed).
 
 ### Does it need an API key or send my data anywhere?
 
@@ -166,7 +190,7 @@ No. It is an API-equivalent estimate at public list prices — useful for compar
 
 ### How do I see how many tokens I used in Claude Code or Codex today?
 
-Install Tokenboard, choose your `~/.claude` and `~/.codex` folders, and set ⚙︎ → Menu Bar Shows → Tokens. The menu bar then shows today's exact total, and the popover splits it by day with its API-equivalent cost. Switch ⚙︎ → Tokens to Input or Output to count only one side.
+Install Tokenboard, choose your `~/.claude/projects` and `~/.codex/sessions` folders, and set ⚙︎ → Menu Bar Shows → Tokens. The menu bar then shows today's exact total, and the popover splits it by day with its API-equivalent cost. Switch ⚙︎ → Tokens to Input or Output to count only one side.
 
 ### How much would my Claude Code usage cost at API prices?
 
@@ -235,7 +259,7 @@ Contributions are welcome when they keep Tokenboard's boundaries: native macOS b
 
 ## Known limits
 
-- Totals depend on the local JSONL formats of Claude Code and Codex; unknown formats are skipped and reported.
+- Totals depend on the local log and database formats of the supported tools; unknown formats are skipped and reported.
 - Codex responses carry no response ID, so a Codex response copied into a second log counts twice.
 - Lines count only your own commits in repositories an agent worked in during the last 120 days; uncommitted work counts once it is committed.
 - Days and hours always follow the time zone your Mac is in now, including after travel.

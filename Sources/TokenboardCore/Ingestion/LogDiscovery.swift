@@ -92,7 +92,7 @@ public struct LogDiscovery: LogDiscovering, Sendable {
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
-            options: [],
+            options: SessionFiles.searchesFolders(below: root) ? [] : [.skipsSubdirectoryDescendants],
             errorHandler: { url, _ in
                 failure.record(.inaccessibleEntry(url.standardizedFileURL))
                 return false
@@ -112,7 +112,7 @@ public struct LogDiscovery: LogDiscovering, Sendable {
         }
         return values.isSymbolicLink != true
             && values.isRegularFile == true
-            && url.pathExtension.lowercased() == "jsonl"
+            && SessionFiles.isCandidate(url)
     }
 
     private static let inventoryResourceKeys: Set<URLResourceKey> = [

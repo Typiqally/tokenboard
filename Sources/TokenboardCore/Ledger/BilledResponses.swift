@@ -1,10 +1,10 @@
 import Foundation
 
 /// The opaque identity of one billed model response: the first 16 bytes of the ledger's salted hash of the
-/// provider and the identifiers the provider issued for it (Claude Code: `requestId` and `message.id`).
+/// provider and the identifiers its log gives it (Claude Code: `requestId` and `message.id`).
 ///
-/// Claude Code copies earlier lines into resumed and forked sessions, so one response can appear in several log
-/// files. The ledger remembers each identity it counted, for `BilledResponseRetention.days`, so a copy counts
+/// Tools copy earlier lines into resumed and forked sessions, so one response can appear in several log files. The
+/// ledger remembers each identity it counted, Claude Code's for `BilledResponseRetention.days`, so a copy counts
 /// nothing. Sixteen bytes keep accidental collisions negligible (about 1 in 10^26 at a million responses).
 public struct BilledResponseID: Hashable, Sendable {
     public static let byteCount = 16

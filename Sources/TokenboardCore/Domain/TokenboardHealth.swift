@@ -46,8 +46,8 @@ public struct TokenboardHealth: Equatable, Sendable {
         case warning(message: String)
     }
 
-    public let claude: SourceHealth
-    public let codex: SourceHealth
+    /// Health per source; a source without an entry was never granted.
+    public let sources: [Provider: SourceHealth]
     public let database: DatabaseState
     public let lastSuccessfulScan: Date?
     public let skippedRecordCount: Int
@@ -56,8 +56,7 @@ public struct TokenboardHealth: Equatable, Sendable {
     public let pricing: PricingState
 
     public init(
-        claude: SourceHealth,
-        codex: SourceHealth,
+        sources: [Provider: SourceHealth] = [:],
         database: DatabaseState,
         lastSuccessfulScan: Date?,
         skippedRecordCount: Int,
@@ -65,8 +64,7 @@ public struct TokenboardHealth: Equatable, Sendable {
         providerLastSuccessfulScans: [Provider: Date] = [:],
         pricing: PricingState = .healthy
     ) {
-        self.claude = claude
-        self.codex = codex
+        self.sources = sources.filter { $0.value != .notGranted }
         self.database = database
         self.lastSuccessfulScan = lastSuccessfulScan
         self.skippedRecordCount = max(0, skippedRecordCount)
@@ -76,15 +74,11 @@ public struct TokenboardHealth: Equatable, Sendable {
     }
 
     public func source(_ provider: Provider) -> SourceHealth {
-        switch provider {
-        case .claudeCode: claude
-        case .codex: codex
-        }
+        sources[provider] ?? .notGranted
     }
 
     public func replacing(
-        claude: SourceHealth? = nil,
-        codex: SourceHealth? = nil,
+        sources: [Provider: SourceHealth]? = nil,
         database: DatabaseState? = nil,
         lastSuccessfulScan: Date?? = nil,
         skippedRecordCount: Int? = nil,
@@ -93,8 +87,7 @@ public struct TokenboardHealth: Equatable, Sendable {
         pricing: PricingState? = nil
     ) -> TokenboardHealth {
         TokenboardHealth(
-            claude: claude ?? self.claude,
-            codex: codex ?? self.codex,
+            sources: sources ?? self.sources,
             database: database ?? self.database,
             lastSuccessfulScan: lastSuccessfulScan ?? self.lastSuccessfulScan,
             skippedRecordCount: skippedRecordCount ?? self.skippedRecordCount,

@@ -581,7 +581,7 @@ final class AppModel: ObservableObject {
         next.grantedProviders = []
         next.sourceFileCounts = [:]
         next.lastSuccessfulScans = [:]
-        next.sourceHealth = [.claudeCode: .notGranted, .codex: .notGranted]
+        next.sourceHealth = [:]
         next.lastUpdated = nil
         next.isImporting = false
         next.onboardingRequired = false

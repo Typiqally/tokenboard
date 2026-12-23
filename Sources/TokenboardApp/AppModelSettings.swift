@@ -92,7 +92,7 @@ extension AppModel {
             next.lastSuccessfulScans[provider] = nil
             next.lastUpdated = next.lastSuccessfulScans.values.max()
             next.sourceHealth[provider] = .notGranted
-            next.onboardingRequired = true
+            next.onboardingRequired = !hasAnyGrant
             commitState(next)
             await queryUsagePresentations()
             await performRefreshSettings(statusMessage: "Source access revoked. Committed totals retained")

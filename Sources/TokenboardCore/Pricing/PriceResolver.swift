@@ -145,9 +145,9 @@ public struct PriceResolver: Sendable {
                 overflow: .tokenTotalOverflow
             )
 
-            let aliasKey = AliasKey(provider: row.provider, observedModelID: row.observedModelID)
+            let modelKey = AliasKey(provider: row.provider, observedModelID: row.observedModelID)
             // A model's parts never exceed the checked totals above and below, so they cannot overflow.
-            models[aliasKey, default: ModelAccumulator()].tokenTotal += row.quantity
+            models[modelKey, default: ModelAccumulator()].tokenTotal += row.quantity
 
             guard !ModelIdentifierPolicy.isOpaqueUnknown(row.observedModelID) else {
                 unpricedTokens = try checkedAdd(
@@ -155,7 +155,7 @@ public struct PriceResolver: Sendable {
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
-                models[aliasKey, default: ModelAccumulator()].unpricedTokens += row.quantity
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: nil,
@@ -165,8 +165,9 @@ public struct PriceResolver: Sendable {
                 continue
             }
 
+            let price = ModelPriceKey(tool: row.provider, observedModelID: row.observedModelID)
             guard let alias = effectiveRecord(
-                in: aliases[aliasKey] ?? [],
+                in: aliases[AliasKey(provider: price.provider, observedModelID: price.modelID)] ?? [],
                 on: row.localDay.value
             ) else {
                 unpricedTokens = try checkedAdd(
@@ -174,7 +175,7 @@ public struct PriceResolver: Sendable {
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
-                models[aliasKey, default: ModelAccumulator()].unpricedTokens += row.quantity
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: nil,
@@ -185,7 +186,7 @@ public struct PriceResolver: Sendable {
             }
             guard let rate = effectiveRecord(
                 in: rates[RateKey(
-                        provider: row.provider,
+                        provider: price.provider,
                         canonicalModelID: alias.canonicalModelID,
                         metric: row.metric
                     )] ?? [],
@@ -196,7 +197,7 @@ public struct PriceResolver: Sendable {
                     row.quantity,
                     overflow: .unpricedTokensOverflow
                 )
-                models[aliasKey, default: ModelAccumulator()].unpricedTokens += row.quantity
+                models[modelKey, default: ModelAccumulator()].unpricedTokens += row.quantity
                 try accumulate(
                     row,
                     canonicalModelID: alias.canonicalModelID,
@@ -208,8 +209,8 @@ public struct PriceResolver: Sendable {
 
             let cost = try exactCost(quantity: row.quantity, usdPerMillion: rate.usdPerMillion)
             knownUSD = try exactAdd(knownUSD, cost)
-            models[aliasKey, default: ModelAccumulator()].knownUSD = try exactAdd(
-                models[aliasKey, default: ModelAccumulator()].knownUSD,
+            models[modelKey, default: ModelAccumulator()].knownUSD = try exactAdd(
+                models[modelKey, default: ModelAccumulator()].knownUSD,
                 cost
             )
         }

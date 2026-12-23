@@ -44,26 +44,22 @@ struct SettingsDiagnosticsState: Equatable, Sendable {
 
     static let empty = SettingsDiagnosticsState(
         health: TokenboardHealth(
-            claude: .notGranted,
-            codex: .notGranted,
             database: .healthy,
             lastSuccessfulScan: nil,
             skippedRecordCount: 0,
             unpricedTokens: 0
         ),
-        parserVersions: [
-            .claudeCode: ClaudeCodeAdapter.parserVersion,
-            .codex: CodexAdapter.parserVersion
-        ]
+        parserVersions: currentParserVersions
+    )
+
+    private static let currentParserVersions = Dictionary(
+        uniqueKeysWithValues: Provider.allCases.map { ($0, $0.parserVersion) }
     )
 
     static func current(health: TokenboardHealth) -> SettingsDiagnosticsState {
         SettingsDiagnosticsState(
             health: health,
-            parserVersions: [
-                .claudeCode: ClaudeCodeAdapter.parserVersion,
-                .codex: CodexAdapter.parserVersion
-            ]
+            parserVersions: currentParserVersions
         )
     }
 }

@@ -25,10 +25,6 @@ final class SourceGrantController: AppSourcePicking {
     }
 
     static func suggestedDirectory(for provider: Provider, homeDirectory: URL) -> URL {
-        let relativePath = switch provider {
-        case .claudeCode: ".claude/projects"
-        case .codex: ".codex/sessions"
-        }
-        return homeDirectory.appending(path: relativePath, directoryHint: .isDirectory)
+        homeDirectory.appending(path: provider.defaultLogDirectory, directoryHint: .isDirectory)
     }
 }

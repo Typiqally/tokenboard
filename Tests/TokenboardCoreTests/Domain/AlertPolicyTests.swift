@@ -44,8 +44,10 @@ final class AlertPolicyTests: XCTestCase {
 
     func testTrackingProblemsCountOnlyIssuesThatStopRecording() {
         let health = TokenboardHealth(
-            claude: .warning(issue: .missingRoot, message: ""),
-            codex: .warning(issue: .applicationFailure, message: ""),
+            sources: [
+                .claudeCode: .warning(issue: .missingRoot, message: ""),
+                .codex: .warning(issue: .applicationFailure, message: ""),
+            ],
             database: .recoveryRequired(message: "broken"),
             lastSuccessfulScan: nil,
             skippedRecordCount: 0,
@@ -55,11 +57,11 @@ final class AlertPolicyTests: XCTestCase {
             .provider(.claudeCode): .missingRoot,
             .database: .integrityFailure,
         ])
-        let fine = health.replacing(claude: .notGranted, codex: .indexing(fileCount: 3), database: .healthy)
+        let fine = health.replacing(sources: [.codex: .indexing(fileCount: 3)], database: .healthy)
         XCTAssertEqual(AlertPolicy.trackingProblems(fine), [:], "revoking access or indexing is not a problem")
         for perFile in [TokenboardHealthIssue.unknownFormats, .truncatedLog, .replacedLog, .oversizedRecord,
                         .unsafeSource, .missingStableIdentity] {
-            let paused = fine.replacing(codex: .warning(issue: perFile, message: ""))
+            let paused = fine.replacing(sources: [.codex: .warning(issue: perFile, message: "")])
             XCTAssertEqual(AlertPolicy.trackingProblems(paused), [:], "\(perFile): the other logs keep importing")
         }
     }
