@@ -13,7 +13,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 
 | Part | Lines | Written |
 |---|---|---|
-| `TokenboardCore` | about 20,000 | once |
+| `TokenboardCore` | about 23,500 | once |
 | App logic and text formatting | up to 6,600 | once, after it moves to a shared target |
 | Views | about 1,500 | SwiftUI for macOS, once more for Linux and Windows |
 | Tray, menus, notifications, launch at login | about 1,400 | per system |
@@ -23,7 +23,7 @@ Tauri, Slint and similar toolkits would mean rewriting or wrapping the Swift cod
 ## What works on Linux now
 
 - `TokenboardCore` builds and its tests pass, apart from the checks of the macOS app bundle.
-- `tokenboard today` imports the log folders it is given and prints today's tokens, API-equivalent cost and models.
+- `tokenboard today` imports the log folders it is given and prints today's tokens, API-equivalent cost and models. It takes Claude Code and Codex folders; the core reads the other tools on Linux too, but the command has no option for them yet.
 - Platform differences are in `Sources/TokenboardCore/Platform`. The file guarantees are the same as on macOS: no symbolic link is followed in any part of a log's path, and a file is never replaced by a rename that should be exclusive. If the filesystem cannot promise that, the operation fails.
 
 Measured in a container on an Apple silicon Mac, with 40,000 synthetic records in 8 files: the import took 2.5 s with 37 MB peak memory, and a later read took 39 ms with 34 MB. The stripped program is 4.6 MB plus the Swift libraries, or 60 MB with them built in; most of that is Foundation's language data.

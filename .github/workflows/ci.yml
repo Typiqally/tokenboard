@@ -46,8 +46,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Install SQLite headers
-        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev
+      - name: Install SQLite headers and the sqlite3 program one test runs
+        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev sqlite3
       - name: Hand the checkout to an ordinary user
         # Root passes every permission check, which would leave the tests of refused access meaningless.
         run: useradd --create-home builder && chown -R builder "$PWD"

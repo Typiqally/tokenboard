@@ -1,5 +1,4 @@
 import CSQLite
-import Darwin
 import Foundation
 
 enum ForeignDatabaseError: Error, Equatable {
@@ -88,8 +87,8 @@ enum ForeignDatabase {
                 throw ForeignDatabaseError.unsafeSource
             }
             return Stamp(
-                inode: information.st_ino, size: information.st_size,
-                seconds: information.st_mtimespec.tv_sec, nanoseconds: information.st_mtimespec.tv_nsec
+                inode: UInt64(information.st_ino), size: Int64(information.st_size),
+                seconds: information.modificationTime.tv_sec, nanoseconds: information.modificationTime.tv_nsec
             )
         }
     }

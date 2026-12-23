@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Decodes a value when it has the expected shape and yields `nil` otherwise, instead of failing the record.
@@ -207,6 +206,6 @@ struct ToolCallTally: Equatable {
     }
 
     private static func digest(_ id: String) -> String {
-        SHA256.hash(data: Data(id.utf8)).prefix(digestLength / 2).map { String(format: "%02x", $0) }.joined()
+        String(ContentDigest.hex(of: Data(id.utf8)).prefix(digestLength))
     }
 }

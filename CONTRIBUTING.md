@@ -28,7 +28,7 @@ CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPL
 
 ## The core on Linux
 
-`TokenboardCore` also builds on Linux, with a small `tokenboard today` command in place of the app. Install the headers SQLite needs (`libsqlite3-dev` on Debian and Ubuntu), or use the image CI uses, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
+`TokenboardCore` also builds on Linux, with a small `tokenboard today` command in place of the app. Use Swift 6.4, or the image CI uses (`swift:6.4-noble`). Install `libsqlite3-dev` and `sqlite3`, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
 
 Keep platform differences in `Sources/TokenboardCore/Platform` rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
 
