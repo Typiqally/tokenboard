@@ -107,9 +107,12 @@ public struct GitLineCounter: GitLineCounting {
         self.maximumLogBytes = maximumLogBytes
     }
 
-    /// `/usr/bin/git` is a shim that asks to install the Command Line Tools when no developer directory is
+    /// On macOS `/usr/bin/git` is a shim that asks to install the Command Line Tools when no developer directory is
     /// selected. `xcode-select -p` answers the same question without prompting.
     public func isGitAvailable() async -> Bool {
+        guard GitInstallation.mayPromptToInstall else {
+            return FileManager.default.isExecutableFile(atPath: Self.gitExecutable.path)
+        }
         let outcome = await runner.run(ProcessRequest(
             executable: Self.xcodeSelectExecutable,
             arguments: ["-p"],

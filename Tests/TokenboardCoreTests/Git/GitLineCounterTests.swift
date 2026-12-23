@@ -299,11 +299,20 @@ final class GitLineCounterTests: XCTestCase {
         XCTAssertEqual(throughLink, repository.path)
     }
 
+    #if os(macOS)
     func testGitIsUnavailableWhenNoDeveloperDirectoryIsSelected() async {
         let counter = GitLineCounter(runner: StubProcessRunner(outcome: .exited(status: 2, output: Data())))
         let available = await counter.isGitAvailable()
         XCTAssertFalse(available)
     }
+    #else
+    func testGitIsAvailableWhereverItIsInstalledWithoutAskingMacOSTools() async {
+        let runner = RecordingProcessRunner()
+        let isAvailable = await GitLineCounter(runner: runner).isGitAvailable()
+        XCTAssertTrue(isAvailable, "these tests need git")
+        XCTAssertEqual(runner.requests.count, 0)
+    }
+    #endif
 
     func testAFailedOrSlowLogIsAnErrorNotAnEmptyDay() async throws {
         let counter = GitLineCounter(runner: StubProcessRunner(outcome: .timedOut))
