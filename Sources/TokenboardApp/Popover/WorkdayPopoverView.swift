@@ -40,7 +40,7 @@ enum WeekTab: Hashable {
 }
 
 struct WorkdayPopoverView: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @ObservedObject var visibility: PopoverVisibility
     let showSettingsMenu: (NSView) -> Void
     /// Pins the clock for snapshot renders; the app follows `TimelineView`.

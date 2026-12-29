@@ -9,7 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
     private var onboardingController: OnboardingWindowController?
     private var recoveryController: DatabaseRecoveryWindowController?
-    private var onboardingObservation: AnyCancellable?
+    /// What the onboarding window was last told; `nil` before the first state.
+    private var isOnboardingShown: Bool?
     private var discordObservations: Set<AnyCancellable> = []
     private var calendarObservations: Set<AnyCancellable> = []
     private var terminationPending = false
@@ -64,18 +65,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.onOpenDatabaseRecovery = { [weak recoveryController] in
                 recoveryController?.show()
             }
-            onboardingObservation = model.$state
-                .map(\.onboardingRequired)
-                .removeDuplicates()
-                .sink { [weak self] required in
-                    self?.onboardingController?.update(isRequired: required)
-                }
+            model.observeState { [weak self] state in
+                self?.updateOnboarding(isRequired: state.onboardingRequired)
+            }
             observeDiscordLifecycle(model: model)
             observeCalendarChanges(model: model)
             Task { await model.start() }
         } catch {
             statusItemController = StatusItemController(startupError: error)
         }
+    }
+
+    /// Only a change reaches the window, so a window the user closed stays closed.
+    private func updateOnboarding(isRequired: Bool) {
+        guard isRequired != isOnboardingShown else { return }
+        isOnboardingShown = isRequired
+        onboardingController?.update(isRequired: isRequired)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

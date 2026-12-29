@@ -32,7 +32,7 @@ let platformTargets: [Target] = [
     .executableTarget(name: "TokenboardApp", dependencies: ["TokenboardAppLogic", "TokenboardCore"]),
     .testTarget(
         name: "TokenboardAppTests",
-        dependencies: ["TokenboardApp", "TokenboardAppLogic", "TokenboardCore"]
+        dependencies: ["TokenboardApp", "TokenboardAppLogic", "TokenboardAppLogicTestSupport", "TokenboardCore"]
     )
 ]
 #endif
@@ -49,6 +49,15 @@ let package = Package(
         .target(name: "TokenboardCore", dependencies: ["CSQLite"] + platformCoreDependencies),
         .testTarget(name: "TokenboardCoreTests", dependencies: ["TokenboardCore"]),
         .target(name: "TokenboardAppLogic", dependencies: ["TokenboardCore"] + platformAppLogicDependencies),
-        .testTarget(name: "TokenboardAppLogicTests", dependencies: ["TokenboardAppLogic", "TokenboardCore"])
+        // Fixtures that the tests on every system and the Mac app's tests share.
+        .target(
+            name: "TokenboardAppLogicTestSupport",
+            dependencies: ["TokenboardAppLogic", "TokenboardCore"],
+            path: "Tests/TokenboardAppLogicTestSupport"
+        ),
+        .testTarget(
+            name: "TokenboardAppLogicTests",
+            dependencies: ["TokenboardAppLogic", "TokenboardAppLogicTestSupport", "TokenboardCore"]
+        )
     ] + platformTargets
 )

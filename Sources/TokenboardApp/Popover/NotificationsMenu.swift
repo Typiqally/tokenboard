@@ -2,36 +2,6 @@ import AppKit
 import TokenboardAppLogic
 import TokenboardCore
 
-/// What ⚙︎ → Notifications shows.
-struct NotificationsMenuState: Equatable {
-    let workloadReminders: Bool
-    let alerts: AlertSettings
-    /// Notifications need the app bundle; a bare development binary cannot post them.
-    let available: Bool
-    let denied: Bool
-    /// Threshold presets are offered in the currency the popover shows.
-    let currency: DisplayCurrency
-
-    static let unavailable = NotificationsMenuState(
-        workloadReminders: false,
-        alerts: .default,
-        available: false,
-        denied: false,
-        currency: .usd
-    )
-
-    @MainActor
-    static func make(_ model: AppModel) -> NotificationsMenuState {
-        NotificationsMenuState(
-            workloadReminders: model.workload.settings.notifications,
-            alerts: model.alerts.settings,
-            available: model.notifications.isAvailable,
-            denied: model.notifications.denied,
-            currency: model.selectedDisplayCurrency
-        )
-    }
-}
-
 extension SettingsMenuBuilder {
     /// Notifications ▸ Break & Workload Reminders, Tracking Problems, New Unpriced Models, Weekly Insight,
     /// API Equivalent Above ▸.

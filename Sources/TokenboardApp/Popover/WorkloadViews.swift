@@ -25,7 +25,7 @@ enum WorkloadPalette {
 
 /// Pace meter, then the nudge banner or the quiet block line, between the hero and the timeline.
 struct WorkloadDaySection: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     let dayOffset: Int
     let calendar: Calendar
     @Environment(\.workloadNow) private var now
@@ -170,7 +170,7 @@ struct WorkloadBlockLine: View {
 
 /// "This week" load under the week strip.
 struct WorkloadWeekLine: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     @Environment(\.workloadNow) private var now
 
     var body: some View {

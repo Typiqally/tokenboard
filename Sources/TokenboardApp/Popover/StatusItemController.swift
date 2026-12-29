@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 import TokenboardAppLogic
 
@@ -70,7 +69,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: AppModel?
     private let activateApplication: () -> Void
     private let launchAtLogin: LaunchAtLoginController
-    private var stateObservation: AnyCancellable?
     private lazy var menuBuilder = SettingsMenuBuilder { [weak self] command in
         self?.perform(command)
     }
@@ -104,10 +102,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             visibility: visibility,
             showSettingsMenu: { [weak self] anchor in self?.showSettingsMenu(from: anchor) }
         )))
-        stateObservation = model.$state.sink { [weak self] state in
+        model.observeState { [weak self] state in
             self?.updateStatus(for: state)
         }
-        updateStatus(for: model.state)
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
         Task { await model.prepareNotifications() }
     }

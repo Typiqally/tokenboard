@@ -4,6 +4,7 @@ import SwiftUI
 import XCTest
 @testable import TokenboardApp
 @testable import TokenboardAppLogic
+import TokenboardAppLogicTestSupport
 import TokenboardCore
 
 /// The workload guard in the app: preferences, presentation copy, the ⚙︎ submenu, notifications and the five
@@ -360,8 +361,8 @@ final class WorkloadGuardAppTests: XCTestCase {
         let harness = try GuardHarness(scenario: .steady)
         await harness.load()
         for personal in [false, true] {
-        harness.model.commitState(try WorkdayPopoverPresentationTests.readyState(
-            density: WorkdayPopoverPresentationTests.densityProfile(personalHistory: personal)
+        harness.model.commitState(try WorkdayFixtures.readyState(
+            density: WorkdayFixtures.densityProfile(personalHistory: personal)
         ))
         for scheme in DensityColorScheme.allCases {
         harness.model.select(densityColorScheme: scheme)
@@ -370,7 +371,7 @@ final class WorkloadGuardAppTests: XCTestCase {
                 model: harness.model,
                 visibility: PopoverVisibility(),
                 showSettingsMenu: { _ in },
-                fixedNow: WorkdayPopoverPresentationTests.now
+                fixedNow: WorkdayFixtures.now
             ))
             view.appearance = NSAppearance(named: appearance)
             view.frame = NSRect(origin: .zero, size: view.fittingSize)
@@ -399,9 +400,9 @@ final class WorkloadGuardAppTests: XCTestCase {
         }
         let harness = try GuardHarness(scenario: .steady)
         await harness.load()
-        var state = try WorkdayPopoverPresentationTests.readyState(density: WorkdayPopoverPresentationTests.densityProfile())
-        state.insightHistory = WorkdayInsightsPresentationTests.insightHistory()
-        state.gitLines = .counted(WorkdayInsightsPresentationTests.gitLines())
+        var state = try WorkdayFixtures.readyState(density: WorkdayFixtures.densityProfile())
+        state.insightHistory = WorkdayFixtures.insightHistory()
+        state.gitLines = .counted(WorkdayFixtures.gitLines())
         harness.model.commitState(state)
         for tab in [WeekTab.insights, .week] {
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
@@ -409,7 +410,7 @@ final class WorkloadGuardAppTests: XCTestCase {
                     model: harness.model,
                     visibility: PopoverVisibility(),
                     showSettingsMenu: { _ in },
-                    fixedNow: WorkdayPopoverPresentationTests.now,
+                    fixedNow: WorkdayFixtures.now,
                     initialWeekTab: tab
                 ))
                 view.appearance = NSAppearance(named: appearance)

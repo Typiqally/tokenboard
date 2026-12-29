@@ -3,11 +3,6 @@ import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
-protocol AppSourcePicking: Sendable {
-    func select(provider: Provider) throws -> URL?
-}
-
-@MainActor
 final class SourceGrantController: AppSourcePicking {
     @discardableResult
     func select(provider: Provider) throws -> URL? {

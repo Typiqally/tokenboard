@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokenboardAppLogic
 
 /// A small standalone window for the rare case the local database needs recovery.
 @MainActor

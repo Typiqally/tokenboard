@@ -4,6 +4,7 @@ import Foundation
 import XCTest
 @testable import TokenboardApp
 @testable import TokenboardAppLogic
+import TokenboardAppLogicTestSupport
 import TokenboardCore
 
 @MainActor
@@ -395,17 +396,35 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .off)
     }
 
+    func testLogosLoadAsVectorImages() {
+        XCTAssertNotNil(ModelLogoView.image(for: .claude))
+        XCTAssertEqual(ModelLogoView.image(for: .openAI)?.isTemplate, true, "follows the label colour")
+        XCTAssertEqual(ModelLogoView.image(for: .claude)?.isTemplate, false, "keeps its brand colour")
+        XCTAssertNil(ModelLogoView.image(for: .other))
+    }
+
+    func testEveryProjectColourSlotHasAColour() {
+        XCTAssertEqual(WorkdayProjectPalette.colors.count, WorkdayPopoverPresentation.projectColorSlotCount)
+    }
+
+    func testMenuBarGlyphIsAnEighteenPointTemplate() {
+        let image = TokenboardMark.menuBarImage()
+        XCTAssertTrue(image.isTemplate)
+        XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
+        XCTAssertNotNil(TokenboardMark.pngData(pixels: 128))
+    }
+
     /// Renders the real popover with fixture data for visual review against the approved mockup.
     /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
     func testRenderPopoverSnapshotsForDesignReview() throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
         }
-        let setup = try makeModel(calendar: WorkdayPopoverPresentationTests.calendar)
+        let setup = try makeModel(calendar: WorkdayFixtures.calendar)
         defer { setup.cleanup() }
         for (variant, state) in [
-            ("", try WorkdayPopoverPresentationTests.readyState()),
-            ("-projects", try WorkdayPopoverPresentationTests.projectState()),
+            ("", try WorkdayFixtures.readyState()),
+            ("-projects", try WorkdayFixtures.projectState()),
         ] {
         setup.model.commitState(state)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
