@@ -5,6 +5,11 @@ import XCTest
 @testable import TokenboardApp
 import TokenboardCore
 
+/// Draws at two pixels per point on any display, so the README images come out the same everywhere.
+private final class RetinaWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
 @MainActor
 final class NativePresentationTests: XCTestCase {
     override func setUp() async throws {
@@ -513,14 +518,21 @@ final class NativePresentationTests: XCTestCase {
                 ))
                 view.appearance = NSAppearance(named: appearance)
                 view.frame = NSRect(origin: .zero, size: view.fittingSize)
-                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                let window = RetinaWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: appearance)
                 window.backgroundColor = appearance == .darkAqua
                     ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
                 window.contentView = view
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))
-                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                // Always two pixels per point, whichever display the render runs on.
+                let representation = try XCTUnwrap(NSBitmapImageRep(
+                    bitmapDataPlanes: nil,
+                    pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+                ))
+                representation.size = view.bounds.size
                 view.cacheDisplay(in: view.bounds, to: representation)
                 let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
                 let name = "popover-\(page.map { "\($0)" } ?? "today")-\(appearance == .darkAqua ? "dark" : "light").png"
