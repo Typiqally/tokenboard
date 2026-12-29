@@ -7,14 +7,7 @@ import TokenboardCore
 /// When Tokenboard goes online: only after the notice, only for what is on, about once a day.
 @MainActor
 final class OnlineCheckControllerTests: XCTestCase {
-    private var suites: [String] = []
     private let start = Date(timeIntervalSince1970: 1_798_000_000)
-
-    override func tearDown() {
-        for suite in suites { UserDefaults().removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
 
     // MARK: The notice
 
@@ -250,7 +243,7 @@ final class OnlineCheckControllerTests: XCTestCase {
 
     private func makeSetup(disclosed: Bool = true, online: Bool = true) -> Setup {
         let suite = "OnlineCheckControllerTests.\(UUID().uuidString)"
-        suites.append(suite)
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let preferences = AppPreferences(defaults: UserDefaults(suiteName: suite)!)
         if disclosed { preferences.onlineCheckDisclosureVersion = 1 }
         let network = FakeGitHub()
