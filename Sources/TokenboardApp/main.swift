@@ -1,4 +1,5 @@
 import AppKit
+import TokenboardAppLogic
 
 #if DEBUG
 if CommandLine.arguments.dropFirst().first == "--export-mark" {

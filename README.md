@@ -261,11 +261,12 @@ The full release gate (import benchmark, runtime resource limits, entitlement ch
 | Path | Purpose |
 | --- | --- |
 | [`Sources/TokenboardCore`](Sources/TokenboardCore) | Log parsing, aggregation, work density, insights, workload guard, pricing, git line counting, SQLite ledger, file monitoring |
-| [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI app: menu bar, popover, ⚙︎ menu, notifications, Discord |
+| [`Sources/TokenboardAppLogic`](Sources/TokenboardAppLogic) | Everything the app does short of drawing it: app model, presentation text, preferences, alerts, Discord |
+| [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI app: menu bar, popover, ⚙︎ menu, notifications |
 | [`Resources`](Resources) | App metadata, pricing catalog, app icon, Discord mark |
 | [`Tests`](Tests) | Core, lifecycle, presentation, migration, privacy and release-contract tests |
 | [`Scripts`](Scripts) | Build, packaging, benchmarks and runtime gates |
-| [`PRODUCT.md`](PRODUCT.md) · [`DESIGN.md`](DESIGN.md) | Product purpose and the exact behaviour of every surface |
+| [`PRODUCT.md`](PRODUCT.md), [`DESIGN.md`](DESIGN.md) | Product purpose and the exact behaviour of every surface |
 
 ## Contributing
 

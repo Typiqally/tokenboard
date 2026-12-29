@@ -3,6 +3,8 @@ import SwiftUI
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
+import TokenboardAppLogicTestSupport
 import TokenboardCore
 
 /// Draws at two pixels per point on any display, so the README images come out the same everywhere.
@@ -399,17 +401,90 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(menu.item(withTitle: "Launch at Login")?.state, .off)
     }
 
+    func testLogosLoadAsVectorImages() {
+        XCTAssertNotNil(ModelLogoView.image(for: .claude))
+        XCTAssertEqual(ModelLogoView.image(for: .openAI)?.isTemplate, true, "follows the label colour")
+        XCTAssertEqual(ModelLogoView.image(for: .claude)?.isTemplate, false, "keeps its brand colour")
+        XCTAssertNil(ModelLogoView.image(for: .other))
+    }
+
+    func testOnlineChecksMenuShowsTheChoicesAndSendsCommands() throws {
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let item = builder.onlineChecksSubmenu(OnlineChecksMenuState(
+            settings: OnlineCheckSettings(updatesPrices: true, checksForNewVersions: false),
+            canChange: true, canCheckNow: true, status: "Not checked yet"
+        ))
+        let menu = try XCTUnwrap(item.submenu)
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
+            "About once a day, from Tokenboard’s GitHub page", "Sends nothing about you or your usage",
+            "Update Prices", "Check for New Versions", "Not checked yet", "Check Now",
+        ])
+        XCTAssertEqual(menu.item(withTitle: "Update Prices")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Check for New Versions")?.state, .off)
+        for title in ["Update Prices", "Check for New Versions", "Check Now"] {
+            let item = try XCTUnwrap(menu.item(withTitle: title))
+            _ = (item.target as? NSObject)?.perform(item.action, with: item)
+        }
+        XCTAssertEqual(commands, [.online(.togglePrices), .online(.toggleNewVersions), .online(.checkNow)])
+        withExtendedLifetime(builder) {}
+    }
+
+    func testEveryProjectColourSlotHasAColour() {
+        XCTAssertEqual(WorkdayProjectPalette.colors.count, WorkdayPopoverPresentation.projectColorSlotCount)
+    }
+
+    func testMenuBarGlyphIsAnEighteenPointTemplate() {
+        let image = TokenboardMark.menuBarImage(progress: 0.5)
+        XCTAssertTrue(image.isTemplate)
+        XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
+        XCTAssertNotNil(TokenboardMark.pngData(pixels: 128))
+    }
+
+    func testOnlyAFullDialIsAClosedRing() {
+        func degrees(_ progress: Double) -> CGFloat {
+            TokenboardMark.arcDegrees(progress: progress, radius: 6.5, lineWidth: 2.2)
+        }
+        XCTAssertEqual(degrees(0), 0)
+        XCTAssertEqual(degrees(0.25), 90)
+        XCTAssertEqual(degrees(TokenboardMark.brandProgress), 270)
+        XCTAssertLessThan(degrees(0.99), 340, "the round caps would close it")
+        XCTAssertEqual(degrees(1), 360)
+    }
+
+    /// Opt-in: the menu bar dial from empty to past full, on a light and a dark bar, eight times its size.
+    func testRenderMenuBarDialForDesignReview() throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render the dial")
+        }
+        let steps = [0, 0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1]
+        let row = { (scheme: ColorScheme) in
+            HStack(spacing: 6) {
+                ForEach(steps, id: \.self) { Image(nsImage: TokenboardMark.menuBarImage(progress: $0)) }
+            }
+            .padding(6)
+            .foregroundStyle(scheme == .dark ? .white : .black)
+            .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.92))
+        }
+        let renderer = ImageRenderer(content: VStack(spacing: 0) { row(.dark); row(.light) })
+        renderer.scale = 8
+        let image = try XCTUnwrap(renderer.cgImage)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: directory).appending(path: "dial.png"))
+    }
+
+
     /// Renders the real popover with fixture data for visual review against the approved mockup.
     /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
     func testRenderPopoverSnapshotsForDesignReview() throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
         }
-        let setup = try makeModel(calendar: WorkdayPopoverPresentationTests.calendar)
+        let setup = try makeModel(calendar: WorkdayFixtures.calendar)
         defer { setup.cleanup() }
         for (variant, state) in [
-            ("", try WorkdayPopoverPresentationTests.readyState()),
-            ("-projects", try WorkdayPopoverPresentationTests.projectState()),
+            ("", try WorkdayFixtures.readyState()),
+            ("-projects", try WorkdayFixtures.projectState()),
         ] {
         setup.model.commitState(state)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
@@ -720,12 +795,9 @@ private actor PresentationInbox: AppPricingInboxWatching {
     func exportCurrentSnapshot() {}
 }
 
-private final class PresentationBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data() }
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) -> ResolvedSourceBookmark {
+private final class PresentationBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
+    func makeBookmark(for url: URL) -> Data { Data() }
+    func resolveBookmark(_ data: Data) -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(url: URL(fileURLWithPath: "/tmp"), isStale: false)
     }
     func startAccessing(_ url: URL) -> Bool { true }

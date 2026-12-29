@@ -38,11 +38,11 @@ To take back a mistake, publish the corrected list with a later `generatedAt`; r
 
 Released versions must stay able to read the file: keep its path, schema version 2 and the source hosts they accept (`ModelVendor.swift`). A version leaves out models listed under a tool it does not know, but refuses the whole list for anything else it cannot check. A new schema or source host needs a new file, read by new versions, next to this one.
 
-## The core on Linux
+## Shared code and Linux
 
-`TokenboardCore` also builds on Linux, with a small `tokenboard today` command in place of the app. Use Swift 6.4, or the image CI uses (`swift:6.4-noble`). Install `libsqlite3-dev` and `sqlite3`, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
+`TokenboardCore` and `TokenboardAppLogic` also build on Linux, with a small `tokenboard today` command in place of the app. Use Swift 6.4, or the image CI uses (`swift:6.4-noble`). Install `libsqlite3-dev` and `sqlite3`, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
 
-Keep platform differences in `Sources/TokenboardCore/Platform` rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
+Put code in `TokenboardApp` only when it draws or needs AppKit, SwiftUI or another macOS framework; everything else goes in `TokenboardAppLogic`, with its tests. Mark what the app uses as `package`. Keep platform differences in the `Platform` folders rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
 
 ## Public release packaging
 

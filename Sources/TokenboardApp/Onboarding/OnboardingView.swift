@@ -1,27 +1,12 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
-
-enum OnboardingCopy {
-    static let privacy = "Only token counts, model IDs, and timestamps are read. Conversation content is never retained."
-    static let sourceChoice = "Choose a folder for each tool you use. One is enough, and you can add more later."
-    static let coverageNote = "Tokenboard cannot recover conversations deleted before this first import."
-}
-
-struct OnboardingActionState: Equatable {
-    let canStartHistoricalImport: Bool
-    let canSelectSources: Bool
-
-    init(state: AppPublishedState) {
-        canStartHistoricalImport = state.canStartHistoricalImport
-        canSelectSources = state.lifecycle == .ready && !state.isImporting
-    }
-}
 
 struct OnboardingView: View {
     static let commonSources: [Provider] = [.claudeCode, .codex]
     static let otherSources = Provider.allCases.filter { !commonSources.contains($0) }
 
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @State private var showsOtherSources: Bool
 
     init(model: AppModel) {
@@ -109,7 +94,7 @@ struct OnboardingView: View {
 
 /// What goes online, with the choice, before Start Historical Import allows it.
 private struct OnlineChecksSection: View {
-    @ObservedObject var online: OnlineCheckController
+    let online: OnlineCheckController
 
     var body: some View {
         Section {

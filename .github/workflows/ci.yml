@@ -38,7 +38,7 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: Scripts/ci-diff-check.sh
 
-  # The core and its command-line summary; the app exists only on macOS.
+  # The core, the app logic and the command-line summary; the app itself exists only on macOS.
   core-on-linux:
     runs-on: ubuntu-24.04
     container: swift:6.4-noble

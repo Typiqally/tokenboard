@@ -1,14 +1,16 @@
 import Foundation
+import TokenboardAppLogicTestSupport
 import TokenboardCore
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 
 /// A believable, fully synthetic working week for the README screenshots: a personal density baseline, focus on
 /// every weekday, git lines in three repositories and the Insights history. No real logs, paths or projects.
 @MainActor
 enum ReadmeScreenshotFixture {
-    static let calendar = WorkdayPopoverPresentationTests.calendar
+    static let calendar = WorkdayFixtures.calendar
     /// Tuesday 1 December 2026, 16:42 in Amsterdam, with a block still running.
-    static let now = WorkdayPopoverPresentationTests.date("2026-12-01T15:42:00Z")
+    static let now = WorkdayFixtures.date("2026-12-01T15:42:00Z")
 
     /// Focus blocks of the visible week, as local `day hh:mm` pairs (Amsterdam is UTC+1 in this season).
     private static let blocks: [(day: String, start: String, end: String, provider: Provider)] = [

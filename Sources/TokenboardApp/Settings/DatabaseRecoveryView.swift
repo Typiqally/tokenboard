@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 struct DatabaseRecoveryView: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     var quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
     @State private var confirmedBackup: DatabaseBackup?
 

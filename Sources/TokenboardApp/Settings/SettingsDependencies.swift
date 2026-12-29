@@ -1,11 +1,6 @@
 import AppKit
 import Foundation
-
-@MainActor
-protocol AppPlainTextCopying: AnyObject {
-    @discardableResult
-    func replace(with value: String) -> Bool
-}
+import TokenboardAppLogic
 
 @MainActor
 final class GeneralPasteboardTextCopier: AppPlainTextCopying {
@@ -14,11 +9,6 @@ final class GeneralPasteboardTextCopier: AppPlainTextCopying {
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.setString(value, forType: .string)
     }
-}
-
-@MainActor
-protocol AppLocalDataRevealing: AnyObject {
-    func reveal(_ urls: [URL])
 }
 
 @MainActor

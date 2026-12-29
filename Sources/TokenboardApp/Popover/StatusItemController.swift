@@ -1,6 +1,6 @@
 import AppKit
-import Combine
 import SwiftUI
+import TokenboardAppLogic
 
 @MainActor
 final class GlobalMouseDownMonitor {
@@ -69,7 +69,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: AppModel?
     private let activateApplication: () -> Void
     private let launchAtLogin: LaunchAtLoginController
-    private var stateObservation: AnyCancellable?
     private var isShowingOnlineCheckNotice = false
     private lazy var menuBuilder = SettingsMenuBuilder { [weak self] command in
         self?.perform(command)
@@ -104,11 +103,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             visibility: visibility,
             showSettingsMenu: { [weak self] anchor in self?.showSettingsMenu(from: anchor) }
         )))
-        // Both publish the current value at once, then every change: the dial fills against the daily limit.
-        stateObservation = model.$state.combineLatest(model.workload.$settings.map(\.dailyLimitMinutes).removeDuplicates())
-            .sink { [weak self] state, dailyLimitMinutes in
-                self?.apply(StatusItemPresentation.make(state: state, now: Date(), dailyLimitMinutes: dailyLimitMinutes))
-            }
+        // The dial fills against the daily limit, so it follows the workload settings too.
+        model.observeState { [weak self] _ in self?.updateStatus() }
+        model.workload.observeSettings { [weak self] _ in self?.updateStatus() }
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
         model.alerts.onShowRelease = { NSWorkspace.shared.open(GitHubClient.releasePage(for: $0)) }
         Task { await model.prepareNotifications() }
@@ -163,6 +160,15 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         visibility.isPresented = false
         model?.historyPresentationDidDisappear()
         clickAwayDismissal.popoverDidClose()
+    }
+
+    private func updateStatus() {
+        guard let model else { return }
+        apply(StatusItemPresentation.make(
+            state: model.state,
+            now: Date(),
+            dailyLimitMinutes: model.workload.settings.dailyLimitMinutes
+        ))
     }
 
     private func apply(_ presentation: StatusItemPresentation) {

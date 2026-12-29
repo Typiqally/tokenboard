@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -1249,16 +1250,13 @@ private struct SettingsPicker: AppSourcePicking {
     func select(provider: Provider) throws -> URL? { url }
 }
 
-private final class SettingsBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
+private final class SettingsBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
     var roots: [Data: URL] = [:]
     private(set) var stopCount = 0
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data {
+    func makeBookmark(for url: URL) -> Data {
         Data(url.path.utf8)
     }
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) -> ResolvedSourceBookmark {
+    func resolveBookmark(_ data: Data) -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(
             url: roots[data] ?? URL(fileURLWithPath: String(decoding: data, as: UTF8.self)),
             isStale: false

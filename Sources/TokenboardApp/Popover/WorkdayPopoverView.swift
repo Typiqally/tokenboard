@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -58,7 +59,7 @@ enum PopoverPage: CaseIterable, Hashable {
 }
 
 struct WorkdayPopoverView: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @ObservedObject var visibility: PopoverVisibility
     let showSettingsMenu: (NSView) -> Void
     /// Pins the clock for snapshot renders; the app follows `TimelineView`.

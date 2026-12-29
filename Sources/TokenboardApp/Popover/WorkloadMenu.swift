@@ -1,15 +1,6 @@
 import AppKit
+import TokenboardAppLogic
 import TokenboardCore
-
-/// What ⚙︎ → Workload shows. Whether reminders are delivered is chosen under ⚙︎ → Notifications.
-struct WorkloadMenuState: Equatable {
-    let settings: WorkloadSettings
-
-    @MainActor
-    static func make(_ controller: WorkloadGuardController) -> WorkloadMenuState {
-        WorkloadMenuState(settings: controller.settings)
-    }
-}
 
 extension SettingsMenuBuilder {
     /// Workload ▸ Break Reminders, Evening Wind-Down, Daily Limit ▸, Weekly Limit ▸, Working Days ▸.

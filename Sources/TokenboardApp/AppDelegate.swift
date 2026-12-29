@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -8,7 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
     private var onboardingController: OnboardingWindowController?
     private var recoveryController: DatabaseRecoveryWindowController?
-    private var onboardingObservation: AnyCancellable?
     private var discordObservations: Set<AnyCancellable> = []
     private var calendarObservations: Set<AnyCancellable> = []
     private var terminationPending = false
@@ -66,12 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.onOpenDatabaseRecovery = { [weak recoveryController] in
                 recoveryController?.show()
             }
-            onboardingObservation = model.$state
-                .map(\.onboardingRequired)
-                .removeDuplicates()
-                .sink { [weak self] required in
-                    self?.onboardingController?.update(isRequired: required)
-                }
+            // Only a change reaches the window, so one the user closed stays closed.
+            model.observeChanges(of: \.onboardingRequired) { [weak onboardingController] in
+                onboardingController?.update(isRequired: $0)
+            }
             observeDiscordLifecycle(model: model)
             observeCalendarChanges(model: model)
             Task { await model.start() }

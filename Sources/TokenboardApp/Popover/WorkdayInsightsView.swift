@@ -1,4 +1,5 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 /// Insights: what changed unusually in words, then three rows of paired stats, each with a five-window mini chart and

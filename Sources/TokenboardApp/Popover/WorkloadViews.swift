@@ -1,4 +1,5 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 /// The instant the popover is drawn for: `TimelineView`'s clock in the app, a fixed date in snapshot renders.
@@ -24,7 +25,7 @@ enum WorkloadPalette {
 
 /// The selected day against the user's typical day and their limit, on the Pace page.
 struct WorkloadPaceSection: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     let dayOffset: Int
     let calendar: Calendar
     @Environment(\.workloadNow) private var now
@@ -98,7 +99,7 @@ struct WorkloadMeter: View {
 
 /// Today's nudge with its action, or the quiet line about the block in progress: one row without a box.
 struct WorkloadNudgeSection: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     let dayOffset: Int
     let calendar: Calendar
     @Environment(\.workloadNow) private var now
@@ -165,7 +166,7 @@ struct WorkloadBlockRow: View {
 
 /// The week's work so far, on its row of the front page.
 struct WorkloadWeekValue: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     @Environment(\.workloadNow) private var now
 
     var body: some View {
@@ -179,7 +180,7 @@ struct WorkloadWeekValue: View {
 
 /// The week's work against the usual week and the weekly limit, on the This week page.
 struct WorkloadWeekSection: View {
-    @ObservedObject var workload: WorkloadGuardController
+    let workload: WorkloadGuardController
     @Environment(\.workloadNow) private var now
 
     var body: some View {

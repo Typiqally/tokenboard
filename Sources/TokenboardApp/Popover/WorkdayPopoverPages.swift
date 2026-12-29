@@ -1,4 +1,5 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 /// The day's pace: how long it ran at each level, then the day against the user's typical one.

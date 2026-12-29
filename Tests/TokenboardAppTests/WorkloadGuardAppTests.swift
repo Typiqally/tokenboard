@@ -3,6 +3,8 @@ import Foundation
 import SwiftUI
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
+import TokenboardAppLogicTestSupport
 @testable import TokenboardCore
 
 /// The workload guard in the app: preferences, presentation copy, the ⚙︎ submenu, notifications and the five
@@ -414,8 +416,8 @@ final class WorkloadGuardAppTests: XCTestCase {
         let harness = try GuardHarness(scenario: .steady)
         await harness.load()
         for personal in [false, true] {
-        harness.model.commitState(try WorkdayPopoverPresentationTests.readyState(
-            density: WorkdayPopoverPresentationTests.densityProfile(personalHistory: personal)
+        harness.model.commitState(try WorkdayFixtures.readyState(
+            density: WorkdayFixtures.densityProfile(personalHistory: personal)
         ))
         for scheme in DensityColorScheme.allCases {
         harness.model.select(densityColorScheme: scheme)
@@ -424,7 +426,7 @@ final class WorkloadGuardAppTests: XCTestCase {
                 model: harness.model,
                 visibility: PopoverVisibility(),
                 showSettingsMenu: { _ in },
-                fixedNow: WorkdayPopoverPresentationTests.now
+                fixedNow: WorkdayFixtures.now
             ))
             view.appearance = NSAppearance(named: appearance)
             view.frame = NSRect(origin: .zero, size: view.fittingSize)
@@ -453,9 +455,9 @@ final class WorkloadGuardAppTests: XCTestCase {
         }
         let harness = try GuardHarness(scenario: .steady)
         await harness.load()
-        var state = try WorkdayPopoverPresentationTests.readyState(density: WorkdayPopoverPresentationTests.densityProfile())
-        state.insightHistory = WorkdayInsightsPresentationTests.insightHistory()
-        state.gitLines = .counted(WorkdayInsightsPresentationTests.gitLines())
+        var state = try WorkdayFixtures.readyState(density: WorkdayFixtures.densityProfile())
+        state.insightHistory = WorkdayFixtures.insightHistory()
+        state.gitLines = .counted(WorkdayFixtures.gitLines())
         harness.model.commitState(state)
         for page in PopoverPage.allCases {
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
@@ -463,7 +465,7 @@ final class WorkloadGuardAppTests: XCTestCase {
                     model: harness.model,
                     visibility: PopoverVisibility(),
                     showSettingsMenu: { _ in },
-                    fixedNow: WorkdayPopoverPresentationTests.now,
+                    fixedNow: WorkdayFixtures.now,
                     initialPage: page
                 ))
                 view.appearance = NSAppearance(named: appearance)
@@ -724,33 +726,6 @@ final class GuardClock: @unchecked Sendable {
 }
 
 @MainActor
-final class FakeNotifier: Notifying {
-    var grants = true
-    var accepts = true
-    var currentPermission: NotificationPermission = .allowed
-    var authorizationRequests = 0
-    var delivered: [NotificationContent] = []
-    var responseHandler: (@MainActor (NotificationResponse) -> Void)?
-
-    func requestAuthorization() async -> Bool {
-        authorizationRequests += 1
-        currentPermission = grants ? .allowed : .denied
-        return grants
-    }
-
-    func permission() async -> NotificationPermission { currentPermission }
-
-    func setResponseHandler(_ handler: @escaping @MainActor (NotificationResponse) -> Void) {
-        responseHandler = handler
-    }
-
-    func deliver(_ content: NotificationContent) async -> Bool {
-        delivered.append(content)
-        return accepts
-    }
-}
-
-@MainActor
 final class FakeScreenLock: ScreenLockMonitoring {
     var isLocked = false
     var isStarted = false
@@ -779,7 +754,7 @@ final class GuardHarness {
     let controller: WorkloadGuardController
     let model: AppModel
 
-    init(scenario: GuardScenario, notificationsOn: Bool = false) throws {
+    init(scenario: GuardScenario, notificationsOn: Bool = false, onlineChecks: (any OnlineCheckFetching)? = nil) throws {
         self.scenario = scenario
         clock = GuardClock(scenario.now)
         suite = "GuardHarness.\(UUID().uuidString)"
@@ -808,6 +783,7 @@ final class GuardHarness {
             preferences: preferences,
             bundledCatalogData: Data(),
             applicationPaths: ApplicationPaths(root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)),
+            onlineChecks: onlineChecks,
             now: { clock.now },
             calendar: GuardScenario.calendar
         )
@@ -873,9 +849,9 @@ private actor GuardInbox: AppPricingInboxWatching {
     func exportCurrentSnapshot() {}
 }
 
-private final class GuardBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data() }
-    func resolveBookmark(_ data: Data, options: URL.BookmarkResolutionOptions) -> ResolvedSourceBookmark {
+private final class GuardBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
+    func makeBookmark(for url: URL) -> Data { Data() }
+    func resolveBookmark(_ data: Data) -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(url: URL(fileURLWithPath: "/tmp"), isStale: false)
     }
     func startAccessing(_ url: URL) -> Bool { true }

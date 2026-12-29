@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokenboardAppLogic
 
 /// The maker's mark beside a model name, only to tell whose model it is. Claude and OpenAI marks are trademarks of
 /// Anthropic and OpenAI. Decorative for VoiceOver: the row speaks the full name.

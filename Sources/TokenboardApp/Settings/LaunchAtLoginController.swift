@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import ServiceManagement
+import TokenboardAppLogic
 
 @MainActor
 protocol MainAppLoginServicing: AnyObject {

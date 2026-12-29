@@ -1,12 +1,6 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
-
-/// The two things Tokenboard reads from the internet.
-protocol OnlineCheckFetching: Sendable {
-    /// The published price list, unvalidated.
-    func pricingCatalog() async throws -> Data
-    func latestRelease() async throws -> ReleaseVersion
-}
 
 enum GitHubClientError: Error, Equatable {
     case unexpectedStatus(Int)
