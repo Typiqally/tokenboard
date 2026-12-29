@@ -1,7 +1,7 @@
 import Foundation
 import TokenboardCore
 
-/// One stat on the Insights tab: this window's value, a five-window mini chart and the change against the typical.
+/// One stat in Insights: this window's value, a five-window mini chart and the change against the typical.
 struct WorkdayInsightCell: Equatable, Sendable, Identifiable {
     let stat: WorkInsightStat
     let title: String

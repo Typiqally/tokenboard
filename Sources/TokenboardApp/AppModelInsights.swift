@@ -5,7 +5,7 @@ import TokenboardCore
 extension AppModel {
     private nonisolated static let insightLogger = Logger(subsystem: "com.tokenboard.Tokenboard", category: "insights")
 
-    /// The Insights tab's 41-day read, run inside the popover's snapshot refresh. A failure leaves the popover's
+    /// Insights' 41-day read, run inside the popover's snapshot refresh. A failure leaves the popover's
     /// own snapshots untouched and keeps the previous insight history.
     nonisolated static func queryInsightHistory(
         _ queryService: any AppUsageQuerying,

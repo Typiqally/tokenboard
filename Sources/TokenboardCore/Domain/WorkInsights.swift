@@ -1,6 +1,6 @@
 import Foundation
 
-/// The stats on the popover's Insights tab. Each is measured over seven local days and compared with the user's own
+/// The stats on the popover's Insights. Each is measured over seven local days and compared with the user's own
 /// typical: the median of the four seven-day windows before it.
 public enum WorkInsightStat: String, CaseIterable, Sendable {
     /// All tokens per hour of graded focus: how hard the agents ran.

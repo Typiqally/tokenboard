@@ -10,8 +10,14 @@ final class PopoverVisibility: ObservableObject {
 enum WorkdayPopoverMetrics {
     static let width: CGFloat = 350
     static let inset: CGFloat = 20
-    static let timelineHeight: CGFloat = 30
-    static let weekBarHeight: CGFloat = 44
+    /// Between a row's edge and its content, so a hovered row reaches past the text column.
+    static let rowInset: CGFloat = 10
+    /// Between the groups of a page.
+    static let groupSpacing: CGFloat = 20
+    static let rowSpacing: CGFloat = 8
+    static let topicRowHeight: CGFloat = 40
+    static let timelineHeight: CGFloat = 56
+    static let weekBarHeight: CGFloat = 64
 }
 
 /// Project colours: muted, distinguishable on both appearances, never decorative. One colour per slot of
@@ -32,10 +38,23 @@ enum WorkdayProjectPalette {
     }
 }
 
-/// What the popover's week area shows.
-enum WeekTab: Hashable {
+/// What the popover shows instead of its front page.
+enum PopoverPage: CaseIterable, Hashable {
+    case pace
+    case usage
+    case projects
+    case output
     case week
-    case insights
+
+    var title: String {
+        switch self {
+        case .pace: "Pace"
+        case .usage: "Usage"
+        case .projects: "Projects"
+        case .output: "Output"
+        case .week: "This week"
+        }
+    }
 }
 
 struct WorkdayPopoverView: View {
@@ -45,27 +64,23 @@ struct WorkdayPopoverView: View {
     /// Pins the clock for snapshot renders; the app follows `TimelineView`.
     var fixedNow: Date?
     @State private var dayOffset = 0
-    /// The week area's tab; kept while the popover closes and reopens.
-    @State private var weekTab: WeekTab
-    /// The day split's tab once the user has chosen one; kept like `weekTab`.
-    @State private var daySplitChoice: DaySplitTab?
+    /// `nil` on the front page, which every opening starts with.
+    @State private var page: PopoverPage?
+    @State private var isRefreshPending = false
 
     init(
         model: AppModel,
         visibility: PopoverVisibility,
         showSettingsMenu: @escaping (NSView) -> Void,
         fixedNow: Date? = nil,
-        initialWeekTab: WeekTab = .week,
-        initialDaySplit: DaySplitTab? = nil
+        initialPage: PopoverPage? = nil
     ) {
         self.model = model
         self.visibility = visibility
         self.showSettingsMenu = showSettingsMenu
         self.fixedNow = fixedNow
-        _weekTab = State(initialValue: initialWeekTab)
-        _daySplitChoice = State(initialValue: initialDaySplit)
+        _page = State(initialValue: initialPage)
     }
-    @State private var isRefreshPending = false
 
     /// Read from the model: the environment value is set for this view's children, not for itself.
     private var densityColors: DensityColorScheme { model.state.densityColorScheme }
@@ -86,11 +101,16 @@ struct WorkdayPopoverView: View {
                 isImporting: model.state.isImporting
             )
             VStack(alignment: .leading, spacing: 0) {
-                header(presentation, refresh: refresh)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
-                content(presentation)
+                if let page, case let .ready(day) = presentation.content {
+                    pageHeader(page, dayTitle: presentation.dayTitle)
+                    pageContent(page, day: day, presentation: presentation)
+                        .padding(.horizontal, WorkdayPopoverMetrics.inset)
+                        .padding(.top, 8)
+                        .padding(.bottom, WorkdayPopoverMetrics.inset)
+                } else {
+                    header(presentation, refresh: refresh)
+                    content(presentation)
+                }
             }
             .frame(width: WorkdayPopoverMetrics.width, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
@@ -99,7 +119,10 @@ struct WorkdayPopoverView: View {
             .environment(\.densityColorScheme, model.state.densityColorScheme)
         }
         .onChange(of: visibility.isPresented) { _, isPresented in
-            if !isPresented { dayOffset = 0 }
+            if !isPresented {
+                dayOffset = 0
+                page = nil
+            }
         }
     }
 
@@ -110,7 +133,7 @@ struct WorkdayPopoverView: View {
             // The arrows hug the title, so the three read as one control.
             HStack(spacing: 0) {
                 Button { dayOffset += 1 } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(HeaderIconButtonStyle())
+                    .buttonStyle(QuietButtonStyle())
                     .disabled(!presentation.canSelectPreviousDay)
                     .help("Previous day")
                     .accessibilityLabel("Previous day")
@@ -120,7 +143,7 @@ struct WorkdayPopoverView: View {
                     .fixedSize()
                     .accessibilityAddTraits(.isHeader)
                 Button { dayOffset -= 1 } label: { Image(systemName: "chevron.right") }
-                    .buttonStyle(HeaderIconButtonStyle())
+                    .buttonStyle(QuietButtonStyle())
                     .disabled(!presentation.canSelectNextDay)
                     .help("Next day")
                     .accessibilityLabel("Next day")
@@ -134,25 +157,44 @@ struct WorkdayPopoverView: View {
                     isRefreshPending = false
                 }
             } label: {
-                HStack(spacing: 5) {
-                    Text(refresh.title)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    if refresh.isInProgress {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                if refresh.isInProgress {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise")
                 }
             }
-            .buttonStyle(HeaderIconButtonStyle())
+            .buttonStyle(QuietButtonStyle())
             .disabled(refresh.isInProgress)
             .help(refresh.helpTitle)
             .accessibilityLabel(refresh.accessibilityTitle)
             SettingsMenuButton(show: showSettingsMenu)
-                .frame(width: 24, height: 22)
+                .frame(width: 26, height: 26)
         }
         .foregroundStyle(.secondary)
+        .modifier(HeaderPadding())
+    }
+
+    private func pageHeader(_ page: PopoverPage, dayTitle: String) -> some View {
+        HStack(spacing: 0) {
+            Button { self.page = nil } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(QuietButtonStyle())
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Back")
+                .accessibilityLabel("Back")
+            Text(page.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            // The week is the same from every day.
+            if page != .week {
+                Text(dayTitle)
+                    .font(.system(size: 13))
+                    .padding(.trailing, WorkdayPopoverMetrics.inset - 12)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .modifier(HeaderPadding())
     }
 
     // MARK: Content
@@ -190,488 +232,386 @@ struct WorkdayPopoverView: View {
             .padding(.horizontal, WorkdayPopoverMetrics.inset)
             .padding(.vertical, 16)
         case let .ready(day):
-            ready(day, week: presentation.week, insights: presentation.insights)
+            frontPage(day, presentation: presentation)
         }
     }
 
-    private func ready(
-        _ day: WorkdayDayPresentation,
-        week: [WorkdayStripDay],
-        insights: WorkdayInsightsPresentation?
-    ) -> some View {
+    // MARK: Front page
+
+    /// The answer first: focus and the day, a nudge when there is one, then one row per topic.
+    private func frontPage(_ day: WorkdayDayPresentation, presentation: WorkdayPopoverPresentation) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             hero(day)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                .padding(.bottom, insights?.note == nil ? 14 : 10)
-            if let note = insights?.note {
-                WorkdayInsightNoteButton(note: note) { weekTab = .insights }
-                    .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                    .padding(.bottom, 14)
+            Button { page = .pace } label: {
+                WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend, baselineTitle: day.densityBaselineTitle)
+                    .padding(.horizontal, WorkdayPopoverMetrics.rowInset)
+                    .padding(.vertical, 12)
             }
-            WorkloadDaySection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
-            WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend, baselineTitle: day.densityBaselineTitle)
+            .buttonStyle(TopicRowStyle())
+            .padding(.horizontal, WorkdayPopoverMetrics.inset - WorkdayPopoverMetrics.rowInset)
+            .padding(.top, 10)
+            .accessibilityHint("Shows your pace")
+            WorkloadNudgeSection(workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                .padding(.bottom, 14)
-            if let emptyMessage = day.emptyMessage {
-                Text(emptyMessage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                    .padding(.bottom, 12)
-            }
+                .padding(.top, 4)
+                .padding(.bottom, 8)
             Divider()
-            stats(day)
-            Divider()
-            daySplitSection(day)
-            weekSection(week, insights: insights)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+            topics(day, presentation: presentation)
+                .padding(.horizontal, WorkdayPopoverMetrics.inset - WorkdayPopoverMetrics.rowInset)
+                .padding(.bottom, 10)
         }
     }
 
     private func hero(_ day: WorkdayDayPresentation) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("ESTIMATED FOCUS")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(day.focusTitle)
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                if let detail = day.focusDetail {
-                    Text(detail)
-                        .font(.system(size: 13))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .help(WorkdayPopoverPresentation.densityWeightHelp)
-                }
+            Text(day.focusTitle)
+                .font(.system(size: 56, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .tracking(-1)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(day.focusDetail.map { "Estimated focus, \($0)" } ?? "Estimated focus")
+                .monospacedDigit()
+            if let note = day.focusNote {
+                Text(note).foregroundStyle(.secondary)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(day.focusAccessibilityTitle)
-            HStack(spacing: 5) {
-                Text("\(day.tokenTitle), \(day.apiValueTitle)")
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        }
+        .font(.system(size: 13))
+        .contentShape(Rectangle())
+        .help(WorkdayPopoverPresentation.densityWeightHelp)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(day.focusAccessibilityTitle)
+    }
+
+    private func topics(_ day: WorkdayDayPresentation, presentation: WorkdayPopoverPresentation) -> some View {
+        VStack(spacing: 0) {
+            topicRow(.usage, symbol: "dollarsign.circle") {
+                quiet(day.compactTokenTitle)
+                Text(day.compactAPIValueTitle).layoutPriority(1)
                 if let warning = day.pricingWarning {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                         .help(warning)
                         .accessibilityLabel(warning)
                 }
             }
+            topicRow(.projects, symbol: "folder") {
+                if let detail = day.projectsSummary.detail { quiet(detail) }
+                if let value = day.projectsSummary.value { Text(value).layoutPriority(1) }
+            }
+            topicRow(.output, symbol: "checklist") {
+                if let tasks = day.outputSummary { quiet(tasks) }
+                if let lines = WorkdayLinesText(lines: day.lines) {
+                    lines.layoutPriority(1)
+                } else if day.outputSummary == nil {
+                    quiet("—")
+                }
+            }
+            topicRow(.week, symbol: "calendar", note: presentation.insights?.note) {
+                WorkloadWeekValue(workload: model.workload)
+                miniWeek(presentation.week)
+            }
+        }
+    }
+
+    /// A topic with its value today; the whole row opens its page. A dot says an insight changed unusually.
+    private func topicRow(
+        _ topic: PopoverPage,
+        symbol: String,
+        note: WorkdayInsightNote? = nil,
+        @ViewBuilder value: () -> some View
+    ) -> some View {
+        Button { page = topic } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                HStack(spacing: 7) {
+                    Text(topic.title).fixedSize()
+                    if let note {
+                        Circle()
+                            .fill(note.tone.color(densityColors))
+                            .frame(width: 6, height: 6)
+                            .accessibilityLabel(note.text)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 7) { value() }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             .font(.system(size: 13))
-            .foregroundStyle(.secondary)
-            if let note = day.focusNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(.horizontal, WorkdayPopoverMetrics.rowInset)
+            .frame(height: WorkdayPopoverMetrics.topicRowHeight)
         }
+        .buttonStyle(TopicRowStyle())
+        .help(note?.text ?? "")
         .accessibilityElement(children: .combine)
     }
 
-    private func stats(_ day: WorkdayDayPresentation) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            statCell("TASKS", value: Text(day.taskTitle), detail: Text(day.toolCallTitle))
-            Divider()
-            linesCell(day.lines)
-            Divider()
-            statCell("BLOCKS", value: Text(day.blockCountTitle), detail: Text(day.longestBlockTitle))
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func linesCell(_ lines: WorkdayLinesPresentation) -> some View {
-        let value: Text
-        if let added = lines.addedTitle, let removed = lines.removedTitle {
-            value = lines.hasChanges
-                ? Text("\(Text(added).foregroundStyle(Color(nsColor: .systemGreen))) \(Text(removed).foregroundStyle(Color(nsColor: .systemOrange)))")
-                : Text("\(added) \(removed)")
-        } else {
-            value = Text("—")
-        }
-        return statCell("LINES", value: value, detail: Text(lines.caption))
-            .accessibilityLabel(lines.accessibilityLabel)
-    }
-
-    private func statCell(_ title: String, value: Text, detail: Text) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(.secondary)
-            value
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            detail
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, WorkdayPopoverMetrics.inset)
-        // Keeps a wide value, such as thousands of lines added and removed, off the divider.
-        .padding(.trailing, 6)
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// What made up the day: its projects or its models. Without model detail, the projects stand alone.
-    @ViewBuilder
-    private func daySplitSection(_ day: WorkdayDayPresentation) -> some View {
-        if let models = day.models {
-            let tab = DaySplitTab.shown(choice: daySplitChoice, projects: day.projects)
-            VStack(alignment: .leading, spacing: 8) {
-                tabHeader(caption: tab == .models ? models.caption : projectsCaption(day.projects)) {
-                    Picker("Day split", selection: Binding(get: { tab }, set: { daySplitChoice = $0 })) {
-                        Text("Projects").tag(DaySplitTab.projects)
-                        Text("Models").tag(DaySplitTab.models)
-                    }
-                }
-                switch tab {
-                case .models: modelList(models.rows)
-                case .projects: projectsContent(day.projects)
-                }
-            }
-            .padding(.horizontal, WorkdayPopoverMetrics.inset)
-            .padding(.top, 12)
-        } else if day.projects != .hidden {
-            VStack(alignment: .leading, spacing: 6) {
-                if case .offer = day.projects {} else {
-                    sectionTitle("PROJECTS", trailing: projectsCaption(day.projects))
-                }
-                projectsContent(day.projects)
-            }
-            .padding(.horizontal, WorkdayPopoverMetrics.inset)
-            .padding(.top, 12)
-        }
-    }
-
-    private func projectsCaption(_ projects: WorkdayProjectsPresentation) -> String {
-        if case let .rows(trailingTitle, _) = projects { return trailingTitle }
-        return ""
-    }
-
-    @ViewBuilder
-    private func projectsContent(_ projects: WorkdayProjectsPresentation) -> some View {
-        switch projects {
-        case .hidden:
-            // A day with tokens hides its projects only until their detail has been read.
-            message("Loading project detail…")
-        case let .offer(title):
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Enable") { Task { await model.setProjectTracking(true) } }
-                    .controlSize(.small)
-                    .help("Collect project names and per-project tokens from your granted logs on this Mac")
-            }
-        case let .empty(text):
-            message(text)
-        case let .rows(_, rows):
-            projectList(rows)
-        }
-    }
-
-    private func message(_ text: String) -> some View {
+    private func quiet(_ text: String) -> some View {
         Text(text)
-            .font(.callout)
             .foregroundStyle(.secondary)
+            .truncationMode(.middle)
     }
 
-    private func modelList(_ rows: [WorkdayModelRow]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(rows) { row in
-                HStack(spacing: 8) {
-                    if let maker = row.maker {
-                        ModelLogoView(maker: maker)
-                    } else {
-                        Color.clear.frame(width: ModelLogoView.size, height: ModelLogoView.size)
-                    }
-                    Text(row.name)
-                        .truncationMode(.middle)
-                        .foregroundStyle(row.maker == nil ? .secondary : .primary)
-                    Spacer(minLength: 0)
-                    Text(row.shareTitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text(row.tokenTitle)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 42, alignment: .trailing)
-                    HStack(spacing: 4) {
-                        if row.warning != nil {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10))
-                        }
-                        Text(row.costTitle)
-                    }
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 70, alignment: .trailing)
-                }
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .lineLimit(1)
-                .contentShape(Rectangle())
-                .help(row.help)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(row.accessibilityTitle)
-            }
-        }
-    }
-
-    private func projectList(_ projects: [WorkdayProjectRow]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(projects) { project in
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(WorkdayProjectPalette.color(project.projectIndex))
-                        .frame(width: 8, height: 8)
-                    Text(project.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(project.projectIndex == nil ? .secondary : .primary)
-                    Spacer()
-                    Text(project.focusTitle)
-                        .foregroundStyle(.secondary)
-                    Text(project.tokenTitle)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 56, alignment: .trailing)
-                }
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(project.accessibilityTitle)
-            }
-        }
-    }
-
-    private func weekSection(_ week: [WorkdayStripDay], insights: WorkdayInsightsPresentation?) -> some View {
-        let tab = insights == nil ? WeekTab.week : weekTab
-        return VStack(alignment: .leading, spacing: 8) {
-            if insights == nil {
-                sectionTitle("THIS WEEK", trailing: "graded focus per day")
-            } else {
-                tabHeader(caption: tab == .week ? "graded focus per day" : "\(insights?.rangeTitle ?? "") vs typical") {
-                    Picker("Week view", selection: $weekTab) {
-                        Text("This week").tag(WeekTab.week)
-                        Text("Insights").tag(WeekTab.insights)
-                    }
-                }
-            }
-            if tab == .insights, let insights {
-                WorkdayInsightsView(insights: insights)
-            } else {
-                weekBars(week)
-                WorkloadWeekLine(workload: model.workload)
-            }
-        }
-    }
-
-    private func weekBars(_ week: [WorkdayStripDay]) -> some View {
-        HStack(alignment: .bottom, spacing: 6) {
+    private func miniWeek(_ week: [WorkdayStripDay]) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
             ForEach(week) { day in
-                Button { dayOffset = day.dayOffset } label: {
-                    VStack(spacing: 4) {
-                        weekBar(day)
-                            .frame(height: max(3, WorkdayPopoverMetrics.weekBarHeight * day.heightFraction))
-                            .frame(height: WorkdayPopoverMetrics.weekBarHeight, alignment: .bottom)
-                        Text(day.letter)
-                            .font(.system(size: 11, weight: day.isSelected ? .semibold : .regular))
-                            .foregroundStyle(day.isSelected ? .primary : .secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(day.accessibilityTitle)
-                .accessibilityLabel(day.accessibilityTitle)
-                .accessibilityAddTraits(day.isSelected ? .isSelected : [])
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(day.isSelected
+                        ? AnyShapeStyle(densityColors.color(.dense))
+                        : AnyShapeStyle(Color(nsColor: .labelColor).opacity(0.26)))
+                    .frame(width: 4, height: max(2, 16 * day.heightFraction))
             }
         }
+        .frame(height: 16, alignment: .bottom)
+        .accessibilityHidden(true)
     }
+
+    // MARK: Pages
 
     @ViewBuilder
-    private func weekBar(_ day: WorkdayStripDay) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 3)
-        if day.density.isEmpty {
-            shape.fill(Color(nsColor: .labelColor).opacity(day.isSelected ? 0.62 : 0.2))
-        } else {
-            shape
-                .fill(LinearGradient(
-                    gradient: densityColors.gradient(day.density),
-                    startPoint: .bottom,
-                    endPoint: .top
-                ))
-                .opacity(day.isSelected ? 1 : 0.55)
-                .overlay {
-                    if day.isSelected { shape.strokeBorder(Color(nsColor: .labelColor), lineWidth: 1.5) }
-                }
+    private func pageContent(
+        _ page: PopoverPage,
+        day: WorkdayDayPresentation,
+        presentation: WorkdayPopoverPresentation
+    ) -> some View {
+        switch page {
+        case .pace:
+            WorkdayPacePage(day: day, workload: model.workload, dayOffset: dayOffset, calendar: model.calendar)
+        case .usage:
+            WorkdayUsagePage(day: day)
+        case .projects:
+            WorkdayProjectsPage(day: day) { Task { await model.setProjectTracking(true) } }
+        case .output:
+            WorkdayOutputPage(day: day)
+        case .week:
+            WorkdayWeekPage(week: presentation.week, insights: presentation.insights, workload: model.workload) { offset in
+                dayOffset = offset
+                self.page = nil
+            }
         }
-    }
-
-    /// A small segmented switch leading a section, with a quiet caption on the right.
-    private func tabHeader(caption: String, @ViewBuilder picker: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            picker()
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
-            Spacer(minLength: 4)
-            Text(caption)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func sectionTitle(_ title: String, trailing: String) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(trailing)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-        }
-        .accessibilityHidden(true)
     }
 }
 
+private struct HeaderPadding: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(minHeight: 26)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+    }
+}
+
+/// The day's focus blocks on a line, coloured by work density.
 struct WorkdayTimelineView: View {
     let timeline: WorkdayTimeline
+    /// Spoken with the blocks; drawn as the scale on the Pace page.
     var legend: [WorkdayDensityLegendItem] = []
     var baselineTitle: String?
     @Environment(\.densityColorScheme) private var densityColors
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 8) {
             GeometryReader { proxy in
                 let width = proxy.size.width
+                let marker = timeline.nowFraction.map { min(width - 2, width * CGFloat($0)) }
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(nsColor: .labelColor).opacity(0.07))
-                    ForEach(Array(timeline.marks.dropFirst().dropLast().enumerated()), id: \.offset) { _, mark in
-                        Rectangle()
-                            .fill(Color(nsColor: .separatorColor))
-                            .frame(width: 1)
-                            .offset(x: width * mark.fraction)
-                    }
-                    ForEach(Array(timeline.blocks.enumerated()), id: \.offset) { _, block in
-                        let blockWidth = max(2, width * (block.endFraction - block.startFraction))
-                        VStack(spacing: 2) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(block.density.isEmpty
-                                    ? AnyShapeStyle(WorkdayProjectPalette.color(block.projectIndex))
-                                    : AnyShapeStyle(LinearGradient(
-                                        gradient: densityColors.gradient(block.density),
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )))
-                            // With density shown, the project keeps its colour on a strip under the block.
-                            if !block.density.isEmpty, let project = block.projectIndex {
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(WorkdayProjectPalette.color(project))
-                                    .frame(height: 2)
-                            }
-                        }
-                        .frame(width: blockWidth)
-                        .padding(.vertical, 5)
-                        .offset(x: width * block.startFraction)
-                        .help(block.title)
-                    }
-                    if let now = timeline.nowFraction {
-                        RoundedRectangle(cornerRadius: 1)
+                    track(width: width)
+                        .mask(alignment: .leading) { markerGap(at: marker) }
+                    if let marker {
+                        Capsule()
                             .fill(Color(nsColor: .labelColor))
                             .frame(width: 2)
-                            .offset(x: min(width - 2, width * now))
+                            .offset(x: marker)
                     }
                 }
             }
-            .frame(height: WorkdayPopoverMetrics.timelineHeight)
+            .frame(height: WorkdayPopoverMetrics.timelineHeight + 8)
+            // The marker reaches 4 pt past the blocks on both sides without moving the layout.
+            .padding(.vertical, -4)
             GeometryReader { proxy in
                 ForEach(Array(timeline.marks.enumerated()), id: \.offset) { index, mark in
-                    Text(mark.label)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize()
-                        .frame(width: 24, alignment: index == 0 ? .leading
-                            : index == timeline.marks.count - 1 ? .trailing : .center)
-                        .offset(x: proxy.size.width * mark.fraction
-                            - (index == 0 ? 0 : index == timeline.marks.count - 1 ? 24 : 12))
+                    hourLabel(mark, index: index, width: proxy.size.width)
                 }
             }
-            .frame(height: 13)
-            if !legend.isEmpty {
-                densityScale
-                    .padding(.top, 4)
-                    .help(WorkdayPopoverPresentation.densityScaleHelp)
+            .frame(height: 14)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenTitle)
+    }
+
+    private var spokenTitle: String {
+        var parts = [timeline.accessibilityTitle]
+        if !legend.isEmpty { parts.append(legend.map(\.title).joined(separator: ", ")) }
+        if let baselineTitle { parts.append(baselineTitle) }
+        return parts.joined(separator: ". ")
+    }
+
+    /// Centred on its hour, except at the ends, where it stays inside the track.
+    private func hourLabel(_ mark: WorkdayTimelineMark, index: Int, width: CGFloat) -> some View {
+        let labelWidth: CGFloat = 24
+        let isFirst = index == 0
+        let isLast = index == timeline.marks.count - 1
+        let shift: CGFloat = isFirst ? 0 : isLast ? labelWidth : labelWidth / 2
+        return Text(mark.label)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .frame(width: labelWidth, alignment: isFirst ? .leading : isLast ? .trailing : .center)
+            .offset(x: width * mark.fraction - shift)
+    }
+
+    /// The blocks, joined by a thin line through the time without focus.
+    private func track(width: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach(Array(timeline.idleSpans.enumerated()), id: \.offset) { _, span in
+                Rectangle()
+                    .fill(Color(nsColor: .labelColor).opacity(0.14))
+                    .frame(width: width * (span.upperBound - span.lowerBound), height: 2)
+                    .offset(x: width * span.lowerBound)
+            }
+            ForEach(Array(timeline.blocks.enumerated()), id: \.offset) { _, block in
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(block.density.isEmpty
+                        ? AnyShapeStyle(WorkdayProjectPalette.color(block.projectIndex))
+                        : AnyShapeStyle(LinearGradient(
+                            gradient: densityColors.gradient(block.density),
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )))
+                    .frame(
+                        width: max(3, width * (block.endFraction - block.startFraction)),
+                        height: WorkdayPopoverMetrics.timelineHeight
+                    )
+                    .offset(x: width * block.startFraction)
+                    .help(block.title)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Everything but 2 pt on both sides of the now marker, so it stands apart from a block that is still running.
+    @ViewBuilder
+    private func markerGap(at marker: CGFloat?) -> some View {
+        if let marker {
+            HStack(spacing: 0) {
+                Rectangle().frame(width: max(0, marker - 2))
+                Color.clear.frame(width: 6)
+                Rectangle()
+            }
+        } else {
+            Rectangle()
+        }
+    }
+}
+
+/// Trickle to peak in equal columns: the level's colour, its name, and the day's time at it, over what they were
+/// measured against.
+struct WorkdayDensityScale: View {
+    let legend: [WorkdayDensityLegendItem]
+    let baselineTitle: String?
+    @Environment(\.densityColorScheme) private var densityColors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 3) {
+                ForEach(legend) { item in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Capsule()
+                            .fill(densityColors.color(item.tier))
+                            .frame(height: 4)
+                            .padding(.bottom, 4)
+                        Text(item.name)
+                            .foregroundStyle(.secondary)
+                        Text(item.durationTitle)
+                            .fontWeight(.medium)
+                            .monospacedDigit()
+                    }
+                    .opacity(item.hasMinutes ? 1 : 0.4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if let baselineTitle {
                 Text(baselineTitle)
-                    .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 4)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(timeline.accessibilityTitle
-            + (legend.isEmpty ? "" : ". " + legend.map(\.title).joined(separator: ", "))
-            + (baselineTitle.map { ". \($0)" } ?? ""))
-    }
-
-    /// Trickle to peak in equal columns: the level's colour, its name, and the day's time at it.
-    private var densityScale: some View {
-        HStack(alignment: .top, spacing: 2) {
-            ForEach(legend) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(densityColors.color(item.tier))
-                        .frame(height: 6)
-                    Text(item.name)
-                        .foregroundStyle(.secondary)
-                    Text(item.durationTitle)
-                        .font(.system(size: 11.5))
-                        .monospacedDigit()
-                        .foregroundStyle(.primary)
-                }
-                .opacity(item.hasMinutes ? 1 : 0.4)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(.secondary)
             }
         }
         .font(.system(size: 11))
         .lineLimit(1)
+        .help(WorkdayPopoverPresentation.densityScaleHelp)
+        // The timeline speaks the levels.
+        .accessibilityHidden(true)
     }
 }
 
-private struct HeaderIconButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
+/// Text and icons that only show a background under the pointer or while pressed.
+struct QuietButtonStyle: ButtonStyle {
+    static let inset: CGFloat = 7
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 5)
-            .frame(minWidth: 22, minHeight: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(configuration.isPressed ? Color(nsColor: .labelColor).opacity(0.12) : .clear)
-            )
-            .opacity(isEnabled ? 1 : 0.35)
-            .contentShape(Rectangle())
+        Surface(configuration: configuration)
+    }
+
+    private struct Surface: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, QuietButtonStyle.inset)
+                .frame(minWidth: 26, minHeight: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Color(nsColor: .labelColor).opacity(fillOpacity))
+                )
+                .opacity(isEnabled ? 1 : 0.35)
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+        }
+
+        private var fillOpacity: Double {
+            guard isEnabled else { return 0 }
+            return configuration.isPressed ? 0.16 : isHovered ? 0.08 : 0
+        }
+    }
+}
+
+/// A full-width row that opens a page: a soft fill on hover and press.
+struct TopicRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Surface(configuration: configuration)
+    }
+
+    private struct Surface: View {
+        let configuration: Configuration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color(nsColor: .labelColor).opacity(configuration.isPressed ? 0.14 : isHovered ? 0.07 : 0))
+                )
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+        }
     }
 }
 

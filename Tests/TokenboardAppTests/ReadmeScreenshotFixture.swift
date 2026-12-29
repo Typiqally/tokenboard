@@ -17,7 +17,9 @@ enum ReadmeScreenshotFixture {
         ("2026-11-27", "10:00", "12:20", .claudeCode), ("2026-11-27", "13:30", "15:40", .codex),
         ("2026-11-29", "20:00", "21:15", .claudeCode),
         ("2026-11-30", "09:00", "12:10", .claudeCode), ("2026-11-30", "13:20", "17:50", .codex),
-        ("2026-12-01", "08:50", "11:40", .claudeCode), ("2026-12-01", "13:10", "16:40", .claudeCode),
+        ("2026-12-01", "08:50", "11:40", .claudeCode), ("2026-12-01", "13:10", "15:50", .claudeCode),
+        // Ten idle minutes: a real pause, inside one focus block.
+        ("2026-12-01", "16:05", "16:40", .claudeCode),
     ]
 
     /// Tool calls per quarter hour, cycled through each block: mostly steady to dense against a median of 40,
@@ -53,7 +55,61 @@ enum ReadmeScreenshotFixture {
         )
     }
 
-    static func state(todayModels: [ModelUsageBreakdown] = todayModels) throws -> AppPublishedState {
+    /// Today's projects by local quarter-hour ranges and tokens per quarter; the rest of the day is unattributed.
+    private static let projects: [(name: String, start: String, quarters: Int, tokens: Int64)] = [
+        ("app", "08:45", 7, 10_900_000), ("api", "10:30", 5, 13_400_000),
+        ("app", "13:00", 5, 12_300_000), ("api", "14:15", 3, 9_800_000), ("site", "15:00", 4, 9_200_000),
+    ]
+
+    private static func projectDetail(interval: DateInterval) -> ProjectUsageSnapshot {
+        func id(_ name: String) -> String { String(repeating: ["app": "a", "api": "b", "site": "c"][name]!, count: 64) }
+        return ProjectUsageSnapshot(
+            interval: interval,
+            tokenScope: .all,
+            buckets: projects.flatMap { project in
+                (0..<project.quarters).map { quarter in
+                    ProjectTokenBucket(
+                        bucketStart: Int64(local("2026-12-01", project.start).timeIntervalSince1970) + Int64(quarter) * 900,
+                        projectID: id(project.name),
+                        attributionTokens: project.tokens,
+                        scopedTokens: project.tokens
+                    )
+                }
+            },
+            labels: Dictionary(uniqueKeysWithValues: Set(projects.map(\.name)).map { (id($0), $0) })
+        )
+    }
+
+    /// The visible week after three weeks of weekday work, for the pace, the week's load and the break line.
+    static func workloadHistory() throws -> WorkloadHistory {
+        let interval = try WorkloadHistory.interval(endingAt: now, calendar: calendar)
+        var spans = blocks.map { (local($0.day, $0.start), min(local($0.day, $0.end), now)) }
+        for dayOffset in 7...27 {
+            let day = calendar.date(byAdding: .day, value: -dayOffset, to: calendar.startOfDay(for: now))!
+            guard !calendar.isDateInWeekend(day) else { continue }
+            func at(_ hour: Int, _ minute: Int) -> Date {
+                calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+            }
+            spans.append((at(9, 0), at(12, 0)))
+            // Two to four and a half hours in the afternoon, so an ordinary day is five to seven and a half.
+            spans.append((at(13, 0), at(15 + dayOffset % 6 / 2, dayOffset % 2 * 30)))
+        }
+        return try WorkloadHistory(
+            interval: interval,
+            coverageStart: interval.start,
+            activity: spans.flatMap { start, end in
+                stride(from: start, through: end, by: 300).map {
+                    ActivitySliceRow(sliceStart: $0, localDay: LocalDay(date: $0, calendar: calendar), provider: .claudeCode)
+                }
+            },
+            calendar: calendar
+        )
+    }
+
+    static func state(
+        todayModels: [ModelUsageBreakdown] = todayModels,
+        tracksProjects: Bool = true
+    ) throws -> AppPublishedState {
         let todayStart = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: todayStart)!
         let end = calendar.date(byAdding: .day, value: 1, to: todayStart)!
@@ -188,6 +244,7 @@ enum ReadmeScreenshotFixture {
         state.lastUpdated = now.addingTimeInterval(-120)
         state.insightHistory = insightHistory()
         state.gitLines = .counted(gitLines())
+        state.projectDetail = tracksProjects ? .on(projectDetail(interval: current)) : .off
         return state
     }
 

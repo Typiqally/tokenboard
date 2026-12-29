@@ -28,8 +28,8 @@
 </p>
 
 <table align="center"><tr>
-<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-today-light.png"><img src="docs/design/popover-today-dark.png" width="350" alt="Tokenboard's popover for today with synthetic data: 5h 36m estimated focus of 6h 30m active, 312,447,903 tokens worth about $76.80 at API prices, an insight note about 14 deep stretches, a timeline of two focus blocks coloured by work density, time per density level, 38 tasks with 1,046 tool calls, +1.36K and −508 lines in 3 repos, and a week of graded focus bars."></picture></td>
-<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
+<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-today-light.png"><img src="docs/design/popover-today-dark.png" width="350" alt="Tokenboard's popover for today with synthetic data: 5h 36m estimated focus of 6h 30m active, a timeline of two focus blocks coloured by work density, a break suggested in 53 minutes, and four rows: usage of 312M tokens worth about $76.80 at API prices, the leading project, 38 tasks with +1.36K and −508 lines, and a week of 15h 40m."></picture></td>
+<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-week-light.png"><img src="docs/design/popover-week-dark.png" width="350" alt="Tokenboard's This week page with synthetic data: 15h 40m of work against a usual 34 hours and a 48 hour limit, a bar per day, and insights against the user's typical week, such as 14 deep stretches up 40% and peak hours 13 to 17."></picture></td>
 </tr></table>
 
 **Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your Mac.
@@ -95,12 +95,12 @@ give that prompt to an agent. Never invent or guess model prices.
 
 | Section | What it tells you |
 | --- | --- |
-| **Estimated focus** | Focus time for the day, graded by work density, with exact tokens and their API-equivalent cost underneath. |
-| **Timeline** | Your focus blocks from morning to midnight, coloured from trickle to peak, with a "now" marker and the baseline they were graded against. |
-| **Tasks · Lines · Blocks** | Prompts that got a response and the tool calls behind them; lines added and removed in your own git commits; how many focus blocks and the longest one. |
-| **Projects** (opt-in) | Focus and tokens for the day's top three projects. |
-| **This week** | Graded focus per day for the last seven days, plus your week's load against your usual week. |
-| **Insights** | The last seven days against your typical: tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, deep stretches of 90 minutes or more, and your peak hours. |
+| **Estimated focus** | Focus time for the day, graded by work density. |
+| **Timeline** | Your focus blocks from morning to midnight, coloured from trickle to peak, with a "now" marker. Click it for **Pace**: time at each level, your day against your typical one, and your longest block. |
+| **Usage** | Tokens and their API-equivalent cost. Click for the exact count and the split per model. |
+| **Projects** (opt-in) | The project that took most of your focus. Click for the day's top three with their tokens. |
+| **Output** | Prompts that got a response, and lines added and removed in your own git commits. Click for tool calls and repositories. |
+| **This week** | Your week's load. Click for each day, your usual week and limit, and **Insights**: the last seven days against your typical, from tokens per hour to deep stretches and peak hours. |
 
 **The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
 

@@ -24,14 +24,17 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         let day = try XCTUnwrap(readyDay(presentation))
         XCTAssertEqual(day.focusTitle, "2h 40m")
         XCTAssertEqual(day.tokenTitle, "412,640,118 tokens")
+        XCTAssertEqual(day.compactTokenTitle, "413M")
         XCTAssertEqual(day.apiValueTitle, "≈ $98.40")
+        XCTAssertEqual(day.compactAPIValueTitle, "≈ $98.40")
         XCTAssertNil(day.pricingWarning)
-        XCTAssertEqual(day.taskTitle, "46")
-        XCTAssertEqual(day.toolCallTitle, "1,284 tool calls")
+        XCTAssertEqual(day.taskCountTitle, "46")
+        XCTAssertEqual(day.outputSummary, "46 tasks")
+        XCTAssertEqual(day.toolCallCountTitle, "1,284")
         XCTAssertEqual(day.lines.caption, "Git counting off", "the state's default; agent edit counters are not shown")
         XCTAssertNil(day.lines.addedTitle)
         XCTAssertEqual(day.blockCountTitle, "2", "core splits a block at local midnight, so the 00:00–00:20 tail counts today")
-        XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
+        XCTAssertEqual(day.longestBlockTitle, "2h 20m")
         XCTAssertEqual(day.projects, .offer(title: "Show time per project"), "project tracking is opt-in")
         XCTAssertEqual(day.timeline.blocks.map(\.projectIndex), [nil, nil], "blocks stay neutral without detail")
         XCTAssertNil(day.emptyMessage)
@@ -44,11 +47,12 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             state: state, dayOffset: 0, now: now, calendar: Self.calendar
         )))
 
-        XCTAssertEqual(day.taskTitle, "—")
-        XCTAssertEqual(day.toolCallTitle, "Not counted yet")
+        XCTAssertNil(day.taskCountTitle)
+        XCTAssertNil(day.toolCallCountTitle)
+        XCTAssertNil(day.outputSummary, "never a zero")
         XCTAssertEqual(day.lines.caption, "Git counting off", "lines come from git, not agent activity")
         XCTAssertEqual(day.blockCountTitle, "2", "blocks come from activity slices and are always known")
-        XCTAssertEqual(day.longestBlockTitle, "longest 2h 20m")
+        XCTAssertEqual(day.longestBlockTitle, "2h 20m")
     }
 
     func testCountedActivityShowsItsValuesEvenWhenADayIsZero() throws {
@@ -60,9 +64,9 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             state: state, dayOffset: 1, now: now, calendar: Self.calendar
         )))
 
-        XCTAssertEqual(today.taskTitle, "46")
-        XCTAssertEqual(yesterday.taskTitle, "0", "once activity is counted, a quiet day is a real zero")
-        XCTAssertEqual(yesterday.toolCallTitle, "0 tool calls")
+        XCTAssertEqual(today.taskCountTitle, "46")
+        XCTAssertEqual(yesterday.taskCountTitle, "0", "once activity is counted, a quiet day is a real zero")
+        XCTAssertEqual(yesterday.toolCallCountTitle, "0")
     }
 
     // MARK: Lines from git
@@ -144,6 +148,9 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(today.timeline.blocks[0].endFraction, 20.0 / 1440, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[1].startFraction, (8 * 60 + 40) / 1440.0, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00, 2h 20m")
+        XCTAssertEqual(today.timeline.idleSpans.count, 2, "between the blocks and after the last; none before midnight's")
+        XCTAssertEqual(today.timeline.idleSpans.first?.upperBound, today.timeline.blocks[1].startFraction)
+        XCTAssertEqual(today.timeline.idleSpans.last?.upperBound, 1)
         XCTAssertEqual(try XCTUnwrap(today.timeline.nowFraction), (14 * 60 + 32) / 1440.0, accuracy: 0.0001)
 
         let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
@@ -151,7 +158,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         )))
         // Yesterday's 23:40 start ends at its own midnight, and the default 06–24 span applies.
         XCTAssertEqual(yesterday.timeline.startHour, 6)
-        XCTAssertEqual(yesterday.timeline.marks.first?.label, "06")
+        XCTAssertEqual(yesterday.timeline.marks.map(\.label), ["06", "12", "18", "24"])
         XCTAssertEqual(yesterday.timeline.blocks.count, 1)
         XCTAssertEqual(yesterday.timeline.blocks[0].startFraction, (23 * 60 + 40 - 360) / 1080.0, accuracy: 0.0001)
         XCTAssertEqual(yesterday.timeline.blocks[0].endFraction, 1, accuracy: 0.0001)
@@ -170,6 +177,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         let day = try XCTUnwrap(readyDay(oldest))
         XCTAssertEqual(day.focusTitle, "0m")
         XCTAssertEqual(day.emptyMessage, "No AI work recorded on this day.")
+        XCTAssertEqual(day.paceTitle, "No focus")
+        XCTAssertNil(day.longestBlockTitle)
         XCTAssertEqual(day.timeline.blocks, [])
     }
 
@@ -205,6 +214,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(day.densityLegend.map(\.durationTitle), ["25m", "—", "1h", "—", "1h 15m"])
         XCTAssertEqual(day.densityLegend.map(\.hasMinutes), [true, false, true, false, true])
         XCTAssertEqual(day.densityBaselineTitle, "Fixed levels until 7 days of history (0 so far)")
+        XCTAssertEqual(day.paceTitle, "1h 15m at peak pace")
         let block = try XCTUnwrap(day.timeline.blocks.last)
         XCTAssertEqual(block.density.map(\.tier), [.trickle, .peak, .steady])
         XCTAssertEqual(block.density.first?.startFraction, 0)
@@ -253,8 +263,37 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertNil(day.focusDetail)
         XCTAssertEqual(day.densityLegend, [])
         XCTAssertNil(day.densityBaselineTitle)
+        XCTAssertEqual(day.paceTitle, "2h 40m of focus", "focus without grades has a length but no level")
         XCTAssertEqual(day.timeline.blocks.flatMap(\.density), [])
         XCTAssertEqual(presentation.week.last?.density.map(\.tier), [nil])
+    }
+
+    func testACurrencyWithoutARateShowsADashAndKeepsTheReasonForTheTooltip() throws {
+        var state = try Self.readyState()
+        state.selectedDisplayCurrency = .jpy
+        let day = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: Self.calendar
+        )))
+        XCTAssertEqual(day.compactAPIValueTitle, "—")
+        XCTAssertEqual(day.apiValueTitle, "JPY estimate unavailable")
+    }
+
+    func testTheRefreshTooltipSaysHowFreshTheDayIs() {
+        func make(_ lastUpdated: Date?) -> RefreshPresentation {
+            .make(lastUpdated: lastUpdated, relativeTo: now, isRefreshPending: false, isImporting: false)
+        }
+        XCTAssertEqual(make(nil).helpTitle, "Never updated. Refresh local usage")
+        let fresh = make(now.addingTimeInterval(-120)).helpTitle
+        XCTAssertTrue(fresh.hasPrefix("Updated "), fresh)
+        XCTAssertTrue(fresh.contains("2"), fresh)
+    }
+
+    func testBetweenEqualLevelsTheDenserOneLeads() {
+        var density = WorkDensityMinutes.zero
+        XCTAssertNil(WorkdayPopoverPresentation.mainDensity(density))
+        density.add(minutes: 30, tier: .steady)
+        density.add(minutes: 30, tier: .dense)
+        XCTAssertEqual(WorkdayPopoverPresentation.mainDensity(density)?.tier, .dense)
     }
 
     func testImportingAndFailedStatesStayHonest() throws {
@@ -547,6 +586,20 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
         XCTAssertNotNil(TokenboardMark.pngData(pixels: 128))
+    }
+
+    func testTheProjectsRowNamesTheLeadingProjectOrWhyThereIsNone() {
+        func summary(_ projects: WorkdayProjectsPresentation, empty: Bool = false) -> WorkdayTopicSummary {
+            WorkdayPopoverPresentation.projectsSummary(projects, isEmptyDay: empty)
+        }
+        let row = WorkdayProjectRow(
+            id: "a", name: "app", focusTitle: "2h 48m", tokenTitle: "148M", projectIndex: 0, accessibilityTitle: ""
+        )
+        XCTAssertEqual(summary(.rows(trailingTitle: "", rows: [row])), WorkdayTopicSummary(detail: "app", value: "2h 48m"))
+        XCTAssertEqual(summary(.offer(title: "")), WorkdayTopicSummary(detail: "Off"))
+        XCTAssertEqual(summary(.hidden), WorkdayTopicSummary(detail: "Loading…"))
+        XCTAssertEqual(summary(.hidden, empty: true), WorkdayTopicSummary(detail: "None"))
+        XCTAssertEqual(summary(.empty(message: "")), WorkdayTopicSummary(detail: "None"))
     }
 
     // MARK: - Fixtures

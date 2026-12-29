@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 import XCTest
 @testable import TokenboardApp
-import TokenboardCore
+@testable import TokenboardCore
 
 /// The workload guard in the app: preferences, presentation copy, the ⚙︎ submenu, notifications and the five
 /// approved popover states. Synthetic activity only.
@@ -49,12 +49,16 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertTrue(steady.pace.accessibilityLabel.contains("your typical estimated focus is 4 hours 48 minutes"))
         XCTAssertNil(steady.banner)
         XCTAssertEqual(steady.blockLine?.text, "25m in this block, break suggested at 1h 5m (your rhythm)")
+        XCTAssertEqual(steady.blockLine?.rowTitle, "Break suggested in 40m")
         XCTAssertFalse(steady.week.lacksRestDay)
         XCTAssertNotNil(steady.week.usualFraction)
+        XCTAssertTrue(steady.week.detail.hasPrefix("usual "), steady.week.detail)
+        XCTAssertNil(steady.week.warning, "a week without a problem says nothing")
 
         let breakDue = try XCTUnwrap(GuardScenario.breakDue.presentation().banner)
         XCTAssertEqual(breakDue.title, "Time for a short break")
         XCTAssertEqual(breakDue.message, "1h 35m without a pause. Step away for 5–10 min.")
+        XCTAssertEqual(breakDue.rowTitle, "1h 35m without a pause")
         XCTAssertEqual(breakDue.actionTitle, "Snooze 30m")
 
         let late = try GuardScenario.late.presentation()
@@ -62,6 +66,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertEqual(late.banner?.actionTitle, "Done for today")
         XCTAssertTrue(late.banner?.message.hasPrefix("You usually stop around 17:") == true, late.banner?.message ?? "")
         XCTAssertEqual(late.pace.emphasis.map { ["Above", "Heavy"].contains($0) }, true)
+        XCTAssertTrue(late.pace.isAboveTypical)
 
         let week = try GuardScenario.week.presentation()
         XCTAssertEqual(week.banner?.title, "Heavy week, no rest day")
@@ -72,12 +77,62 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertEqual(week.banner?.actionTitle, "Plan a day off")
         XCTAssertTrue(week.week.lacksRestDay)
         XCTAssertTrue(week.week.isOverLimit)
+        XCTAssertEqual(week.week.warning, "Past your 48h limit, no rest day")
 
         let learning = try GuardScenario.learning.presentation()
         XCTAssertEqual(learning.pace.label, "Learning your rhythm, 4 of 10 days")
+        XCTAssertEqual(learning.pace.detail, "limit 8h", "no typical band while learning")
         XCTAssertNil(learning.pace.bandFractions)
         XCTAssertNil(learning.week.usualFraction)
+        XCTAssertFalse(learning.week.detail.contains("usual"), learning.week.detail)
         XCTAssertEqual(learning.blockLine?.text, "25m in this block, break suggested at 1h")
+    }
+
+    func testTheMetersKeepEveryMarkOnTheirTrack() {
+        let baseline = WorkloadBaseline(
+            sampleDayCount: 20, isLearning: false, typicalFocusMinutes: 225...846, medianFocusMinutes: 500, heavyFocusMinutes: 900,
+            usualFinishMinute: nil, breakRhythmMinutes: 60, isBreakRhythmPersonal: false, usualWeekMinutes: 85 * 60
+        )
+        for minutes in [0, 480, 846, 1_400] {
+            let pace = WorkloadPresentation.pace(focusMinutes: minutes, baseline: baseline, settings: .default)
+            XCTAssertEqual(pace.detail, "3h 45m–14h 6m, limit 8h")
+            XCTAssertEqual(pace.isAboveTypical, minutes > 846)
+            for fraction in [pace.fillFraction, pace.limitFraction, pace.bandFractions?.upperBound ?? 2] {
+                XCTAssertTrue((0...1).contains(fraction), "\(minutes): \(fraction)")
+            }
+            XCTAssertEqual(pace.fillFraction > pace.limitFraction, minutes > 480, "the fill passes the tick with the limit")
+        }
+    }
+
+    func testABreakAlreadyDueShowsTheBlockInsteadOfANegativeCountdown() {
+        let baseline = WorkloadBaseline(
+            sampleDayCount: 0, isLearning: true, typicalFocusMinutes: nil, medianFocusMinutes: nil, heavyFocusMinutes: nil,
+            usualFinishMinute: nil, breakRhythmMinutes: 60, isBreakRhythmPersonal: false, usualWeekMinutes: nil
+        )
+        let today = WorkloadToday(
+            focusMinutes: 200, spanMinutes: 200, block: nil, blockMinutes: 70, breakThresholdMinutes: 60, breakDueAt: nil,
+            lateThresholdMinute: 22 * 60, isLateThresholdPersonal: false, isStillWorking: true
+        )
+        let line = WorkloadPresentation.blockLine(today, baseline: baseline, settings: .default)
+        XCTAssertEqual(line?.rowTitle, "1h 10m in this block")
+    }
+
+    func testEveryNudgeRowIsShortEnoughForOneLineBesideItsButton() {
+        let reasons: [WorkloadNudgeReason] = [
+            .breakDue(blockMinutes: 725),
+            .lateEvening(usualFinishMinute: 18 * 60 + 30, overTypicalMinutes: 120),
+            .lateEvening(usualFinishMinute: nil, overTypicalMinutes: nil),
+            .longDay(spanMinutes: 500, limitMinutes: 480),
+            .heavyWeek(loadMinutes: 49 * 60, limitMinutes: 48 * 60, consecutiveWorkDays: 7, lacksRestDay: true),
+            .heavyWeek(loadMinutes: 56 * 60, limitMinutes: 55 * 60, consecutiveWorkDays: 3, lacksRestDay: false),
+            .restDay(consecutiveWorkDays: 7),
+        ]
+        for reason in reasons {
+            let banner = WorkloadPresentation.banner(reason, settings: .default)
+            let row = NSHostingView(rootView: WorkloadNudgeRow(banner: banner) {}
+                .frame(width: WorkdayPopoverMetrics.width - 2 * WorkdayPopoverMetrics.inset))
+            XCTAssertEqual(row.fittingSize.height, 26, accuracy: 0.5, "\(banner.rowTitle) wraps")
+        }
     }
 
     func testTheNudgeAndBlockLineShowOnlyOnToday() throws {
@@ -110,7 +165,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         ]
         var texts = reasons.flatMap { reason -> [String] in
             let banner = WorkloadPresentation.banner(reason, settings: .default)
-            return [banner.title, banner.message, banner.actionTitle, banner.accessibilityLabel]
+            return [banner.title, banner.rowTitle, banner.message, banner.actionTitle, banner.accessibilityLabel]
         }
         for scenario in GuardScenario.allCases {
             let presentation = try scenario.presentation()
@@ -391,8 +446,8 @@ final class WorkloadGuardAppTests: XCTestCase {
         }
     }
 
-    /// Opt-in render of the Insights tab and its note for comparison with the approved mockup.
-    func testRenderInsightsForDesignReview() async throws {
+    /// Opt-in render of every page behind the front page, with an insight note, for comparison with the approved mockup.
+    func testRenderPagesForDesignReview() async throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
         }
@@ -402,14 +457,14 @@ final class WorkloadGuardAppTests: XCTestCase {
         state.insightHistory = WorkdayInsightsPresentationTests.insightHistory()
         state.gitLines = .counted(WorkdayInsightsPresentationTests.gitLines())
         harness.model.commitState(state)
-        for tab in [WeekTab.insights, .week] {
+        for page in PopoverPage.allCases {
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
                 let view = NSHostingView(rootView: WorkdayPopoverView(
                     model: harness.model,
                     visibility: PopoverVisibility(),
                     showSettingsMenu: { _ in },
                     fixedNow: WorkdayPopoverPresentationTests.now,
-                    initialWeekTab: tab
+                    initialPage: page
                 ))
                 view.appearance = NSAppearance(named: appearance)
                 view.frame = NSRect(origin: .zero, size: view.fittingSize)
@@ -423,7 +478,7 @@ final class WorkloadGuardAppTests: XCTestCase {
                 let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: representation)
                 let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
-                let name = "insights-\(tab == .insights ? "tab" : "week")-\(appearance == .darkAqua ? "dark" : "light").png"
+                let name = "page-\(page)-\(appearance == .darkAqua ? "dark" : "light").png"
                 try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
             }
         }

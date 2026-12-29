@@ -247,7 +247,7 @@ public struct UsageQueryService: Sendable {
         )
     }
 
-    /// The Insights tab's input: one bounded read of the last `WorkInsightPolicy.historyDayCount` local days of
+    /// Insights' input: one bounded read of the last `WorkInsightPolicy.historyDayCount` local days of
     /// activity slices, hourly tokens, and tool calls and typed prompts per quarter hour, across all providers and
     /// all tokens. Run with the popover's snapshot refreshes, never per render.
     public func insightHistory(now: Date, calendar: Calendar) async throws -> WorkInsightHistory {

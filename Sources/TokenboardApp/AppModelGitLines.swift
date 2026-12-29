@@ -41,7 +41,7 @@ extension AppModel {
         }
     }
 
-    /// The days the Insights tab compares (the popover's seven days and the four earlier windows of the oldest),
+    /// The days Insights compares (the popover's seven days and the four earlier windows of the oldest),
     /// with one more day of margin so a zone change can still be cut from the same read.
     nonisolated static func gitLinesWindowStart(now: Date, calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)

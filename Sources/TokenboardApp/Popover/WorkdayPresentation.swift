@@ -23,7 +23,6 @@ struct RecencyPresentation: Equatable, Sendable {
 
 struct RefreshPresentation: Equatable, Sendable {
     let isInProgress: Bool
-    let title: String
     let accessibilityTitle: String
     let helpTitle: String
 
@@ -36,7 +35,6 @@ struct RefreshPresentation: Equatable, Sendable {
         if isRefreshPending || isImporting {
             return RefreshPresentation(
                 isInProgress: true,
-                title: "Refreshing…",
                 accessibilityTitle: "Refreshing local usage",
                 helpTitle: "Refreshing local usage…"
             )
@@ -44,9 +42,10 @@ struct RefreshPresentation: Equatable, Sendable {
         let recency = RecencyPresentation(lastUpdated: lastUpdated, relativeTo: date)
         return RefreshPresentation(
             isInProgress: false,
-            title: recency.visualTitle,
             accessibilityTitle: "\(recency.accessibilityTitle). Refresh local usage.",
-            helpTitle: "Refresh local usage"
+            helpTitle: lastUpdated == nil
+                ? "Never updated. Refresh local usage"
+                : "Updated \(recency.visualTitle). Refresh local usage"
         )
     }
 }
@@ -151,14 +150,14 @@ struct WorkdayTimelineBlock: Equatable, Sendable {
     let startFraction: Double
     let endFraction: Double
     let title: String
-    /// Project colour slot, when per-project detail is known. Drawn as a strip under the block: the block's own
-    /// colour shows work density.
+    /// Project colour slot, when per-project detail is known. Colours an ungraded block; a graded one shows its
+    /// density and names the project in its tooltip.
     let projectIndex: Int?
     /// The block's density runs as fractions of the block; empty when the block is ungraded.
     var density: [WorkdayDensityRun] = []
 }
 
-/// One column of the density scale under the timeline: the level's name over its time that day.
+/// One column of the density scale on the Pace page: the level's name over its time that day.
 struct WorkdayDensityLegendItem: Equatable, Sendable, Identifiable {
     let tier: WorkDensityTier
     let name: String
@@ -170,6 +169,12 @@ struct WorkdayDensityLegendItem: Equatable, Sendable, Identifiable {
     var id: Int { tier.rawValue }
     /// `Dense 2h 40m`, for accessibility.
     var title: String { hasMinutes ? "\(name) \(durationTitle)" : "\(name) none" }
+}
+
+/// `4h 40m at peak pace`: the day's leading level, the headline of the Pace page.
+struct WorkdayMainDensity: Equatable, Sendable {
+    let tier: WorkDensityTier
+    let title: String
 }
 
 struct WorkdayTimelineMark: Equatable, Sendable {
@@ -185,6 +190,18 @@ struct WorkdayTimeline: Equatable, Sendable {
     let marks: [WorkdayTimelineMark]
     let nowFraction: Double?
     let accessibilityTitle: String
+
+    /// The stretches between blocks, as fractions of the visible span.
+    var idleSpans: [ClosedRange<Double>] {
+        var spans: [ClosedRange<Double>] = []
+        var end = 0.0
+        for block in blocks.sorted(by: { $0.startFraction < $1.startFraction }) {
+            if block.startFraction > end { spans.append(end...block.startFraction) }
+            end = max(end, block.endFraction)
+        }
+        if end < 1 { spans.append(end...1) }
+        return spans
+    }
 }
 
 /// One row of the Projects section. Rows are keyed by project id: two folders with the same name are two rows.
@@ -227,6 +244,12 @@ struct WorkdayStripDay: Equatable, Sendable, Identifiable {
     var id: Int { dayOffset }
 }
 
+/// The right side of a front page row: a quiet detail before the value.
+struct WorkdayTopicSummary: Equatable, Sendable {
+    let detail: String?
+    var value: String?
+}
+
 struct WorkdayDayPresentation: Equatable, Sendable {
     let focusTitle: String
     /// `of 8h 25m active` when density lowered the headline below the active time; otherwise `nil`.
@@ -235,24 +258,35 @@ struct WorkdayDayPresentation: Equatable, Sendable {
     let focusNote: String?
     /// Every density level, trickle to peak, with the day's minutes; empty when the day has no graded time.
     let densityLegend: [WorkdayDensityLegendItem]
-    /// What the levels were measured against, under the legend; `nil` when the legend is hidden.
+    /// What the levels were measured against, under the scale; `nil` when the scale is hidden.
     let densityBaselineTitle: String?
+    /// The Pace page's headline: the level that took most of the day, or what is known without grades.
+    let paceTitle: String
     let tokenTitle: String
+    /// `1.63B`; `tokenTitle` has the exact count.
+    let compactTokenTitle: String
     let apiValueTitle: String
+    /// `apiValueTitle`, or `—` when the currency has no approved rate.
+    let compactAPIValueTitle: String
     let pricingWarning: String?
     let timeline: WorkdayTimeline
-    let taskTitle: String
-    let toolCallTitle: String
+    /// The day's tasks and tool calls; `nil` until an adapter has ever counted one.
+    let taskCountTitle: String?
+    let toolCallCountTitle: String?
     let lines: WorkdayLinesPresentation
     let blockCountTitle: String
-    let longestBlockTitle: String
+    /// `nil` when the day has no blocks.
+    let longestBlockTitle: String?
     let projects: WorkdayProjectsPresentation
+    let projectsSummary: WorkdayTopicSummary
+    /// The tasks half of the Output row, `38 tasks`; `nil` when they were never counted.
+    let outputSummary: String?
     /// `nil` when no model has tokens that day in the selected scope.
     let models: WorkdayModelsPresentation?
     let emptyMessage: String?
 }
 
-/// The LINES cell: lines added and removed in the user's commits that day, from git. The agent edit counters
+/// Lines on the Output row and page: lines added and removed in the user's commits that day, from git. The agent edit counters
 /// stay in the ledger but are not shown: they count a rewritten file as all added and miss overwrites.
 struct WorkdayLinesPresentation: Equatable, Sendable {
     /// `nil` shows `—`: off, still reading, or git unavailable.
@@ -327,7 +361,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
     let canSelectNextDay: Bool
     let content: Content
     let week: [WorkdayStripDay]
-    /// The Insights tab for the seven days ending with the selected day; `nil` until its history loads.
+    /// The Insights stats for the seven days ending with the selected day; `nil` until its history loads.
     let insights: WorkdayInsightsPresentation?
 
     static func contentKind(state: AppPublishedState, startupError: String? = nil) -> ContentKind {
@@ -437,6 +471,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let scopeLabel = state.selectedTokenScope == .all ? "tokens" : "\(state.selectedTokenScope.rawValue) tokens"
         let currency = state.selectedDisplayCurrency
         let apiValueTitle: String
+        var isAPIValueKnown = true
         if let breakdown,
            let converted = CurrencyConverter.convert(
                usd: breakdown.knownAPIEquivalentUSD,
@@ -448,6 +483,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             apiValueTitle = "≈ \(ValueFormatter.currency(0, currency: currency))"
         } else {
             apiValueTitle = "\(currency.rawValue) estimate unavailable"
+            isAPIValueKnown = false
         }
 
         let activity = point?.agentActivity?.totals ?? .zero
@@ -456,6 +492,14 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         let blockCount = workDay?.focusSessionCount ?? blocks.count
         let isEmptyDay = tokens == 0 && activeMinutes == 0
         let projectSplit = projectSplit(state: state, blocks: blocks, day: DateInterval(start: dayStart, end: dayEnd))
+
+        let projects = projectsSection(
+            state: state,
+            split: projectSplit,
+            dayTokens: tokens,
+            scopeLabel: scopeLabel,
+            isEmptyDay: isEmptyDay
+        )
 
         return WorkdayDayPresentation(
             focusTitle: focusTitle,
@@ -467,8 +511,15 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             focusNote: focusNote,
             densityLegend: isGraded ? densityLegend(density) : [],
             densityBaselineTitle: isGraded ? workDay?.densityBaseline.map(densityBaselineTitle) : nil,
+            paceTitle: paceTitle(
+                main: isGraded ? mainDensity(density) : nil,
+                activeMinutes: activeMinutes,
+                isBeforeCoverage: isBeforeCoverage
+            ),
             tokenTitle: "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)",
+            compactTokenTitle: ValueFormatter.compactTokens(tokens),
             apiValueTitle: apiValueTitle,
+            compactAPIValueTitle: isAPIValueKnown ? apiValueTitle : "—",
             pricingWarning: pricingWarning(breakdown: breakdown, presentation: state.presentation),
             timeline: timeline(
                 blocks: blocks,
@@ -487,19 +538,16 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                     }
                 }
             ),
-            taskTitle: state.agentActivityCounted ? ValueFormatter.exactTokens(activity.tasks) : "—",
-            toolCallTitle: !state.agentActivityCounted ? Self.activityNotCountedCaption : activity.toolCalls == 1
-                ? "1 tool call" : "\(ValueFormatter.exactTokens(activity.toolCalls)) tool calls",
+            taskCountTitle: state.agentActivityCounted ? ValueFormatter.exactTokens(activity.tasks) : nil,
+            toolCallCountTitle: state.agentActivityCounted ? ValueFormatter.exactTokens(activity.toolCalls) : nil,
             lines: WorkdayLinesPresentation.make(state.gitLines, dayStart: dayStart, calendar: calendar),
             blockCountTitle: "\(blockCount)",
-            longestBlockTitle: blockCount == 0 ? "no blocks" : "longest \(ValueFormatter.duration(minutes: longest))",
-            projects: projectsSection(
-                state: state,
-                split: projectSplit,
-                dayTokens: tokens,
-                scopeLabel: scopeLabel,
-                isEmptyDay: isEmptyDay
-            ),
+            longestBlockTitle: blockCount == 0 ? nil : ValueFormatter.duration(minutes: longest),
+            projects: projects,
+            projectsSummary: projectsSummary(projects, isEmptyDay: isEmptyDay),
+            outputSummary: state.agentActivityCounted
+                ? (activity.tasks == 1 ? "1 task" : "\(ValueFormatter.exactTokens(activity.tasks)) tasks")
+                : nil,
             models: WorkdayModelsPresentation.make(
                 models: breakdown?.models ?? [],
                 scopeLabel: scopeLabel,
@@ -537,6 +585,23 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
                 hasMinutes: density[tier] > 0
             )
         }
+    }
+
+    /// The level with the most time; between equals, the denser one.
+    static func mainDensity(_ density: WorkDensityMinutes) -> WorkdayMainDensity? {
+        guard let tier = WorkDensityTier.allCases.reversed().max(by: { density[$0] < density[$1] }),
+              density[tier] > 0 else { return nil }
+        return WorkdayMainDensity(
+            tier: tier,
+            title: "\(ValueFormatter.duration(minutes: density[tier])) at \(densityTitle(tier).lowercased()) pace"
+        )
+    }
+
+    static func paceTitle(main: WorkdayMainDensity?, activeMinutes: Int, isBeforeCoverage: Bool) -> String {
+        if isBeforeCoverage { return "Not timed" }
+        if let main { return main.title }
+        // Focus from before tool calls were counted has a length but no level.
+        return activeMinutes > 0 ? "\(ValueFormatter.duration(minutes: activeMinutes)) of focus" : "No focus"
     }
 
     static func densityBaselineTitle(_ baseline: WorkDensityBaseline) -> String {
@@ -700,6 +765,16 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
         return .rows(trailingTitle: "focus, \(scopeLabel)", rows: rows)
     }
 
+    /// The project that took most of the day, or why there is none.
+    static func projectsSummary(_ projects: WorkdayProjectsPresentation, isEmptyDay: Bool) -> WorkdayTopicSummary {
+        switch projects {
+        case .offer: WorkdayTopicSummary(detail: "Off")
+        case .hidden: WorkdayTopicSummary(detail: isEmptyDay ? "None" : "Loading…")
+        case .empty: WorkdayTopicSummary(detail: "None")
+        case let .rows(_, rows): WorkdayTopicSummary(detail: rows.first?.name, value: rows.first?.focusTitle)
+        }
+    }
+
     private static func row(
         id: String,
         name: String,
@@ -778,8 +853,7 @@ struct WorkdayPopoverPresentation: Equatable, Sendable {
             guard span > 0 else { return 0 }
             return min(max(date.timeIntervalSince(spanStart) / span, 0), 1)
         }
-        let step = startsEarly ? 6 : 3
-        let marks = stride(from: startHour, through: 24, by: step).map { hour -> WorkdayTimelineMark in
+        let marks = stride(from: startHour, through: 24, by: 6).map { hour -> WorkdayTimelineMark in
             let date = hour == 24 ? dayEnd : (calendar.date(byAdding: .hour, value: hour, to: dayStart) ?? dayEnd)
             return WorkdayTimelineMark(label: String(format: "%02d", hour), fraction: fraction(date))
         }

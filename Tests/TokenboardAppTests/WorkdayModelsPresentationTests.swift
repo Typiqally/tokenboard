@@ -75,7 +75,6 @@ final class WorkdayModelsPresentationTests: XCTestCase {
             model("claude-haiku-5-5", 7_817_118, usd: "2.50"),
         ]))
 
-        XCTAssertEqual(models.caption, "tokens, estimate")
         XCTAssertEqual(models.rows.map(\.name), ["Opus 5.5", "GPT-6.3 Astra", "Opus 5.6", "Haiku 5.5"])
         XCTAssertEqual(models.rows.map(\.shareTitle), ["69%", "23%", "6%", "2%"])
         XCTAssertEqual(models.rows.map(\.tokenTitle), ["214M", "71.9M", "18.4M", "7.82M"])
@@ -169,7 +168,6 @@ final class WorkdayModelsPresentationTests: XCTestCase {
 
     func testCaptionAndSpeechNameTheTokenScope() throws {
         let models = try XCTUnwrap(make([model("gpt-5", 100, usd: "1")], scopeLabel: "output tokens"))
-        XCTAssertEqual(models.caption, "output tokens, estimate")
         XCTAssertTrue(models.rows[0].accessibilityTitle.contains("100 output tokens"))
     }
 
@@ -194,13 +192,6 @@ final class WorkdayModelsPresentationTests: XCTestCase {
         }
         XCTAssertEqual(try day(0).models?.rows.map(\.name), ["Opus 5.5"])
         XCTAssertNil(try day(1).models, "yesterday has no model detail in the fixture")
-    }
-
-    func testModelsLeadUntilProjectsAreTrackedAndAChoiceIsKept() {
-        XCTAssertEqual(DaySplitTab.shown(choice: nil, projects: .offer(title: "")), .models)
-        XCTAssertEqual(DaySplitTab.shown(choice: nil, projects: .rows(trailingTitle: "", rows: [])), .projects)
-        XCTAssertEqual(DaySplitTab.shown(choice: .projects, projects: .offer(title: "")), .projects)
-        XCTAssertEqual(DaySplitTab.shown(choice: .models, projects: .rows(trailingTitle: "", rows: [])), .models)
     }
 
     // MARK: Fixtures
