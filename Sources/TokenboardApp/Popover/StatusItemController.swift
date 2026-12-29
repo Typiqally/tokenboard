@@ -104,10 +104,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             visibility: visibility,
             showSettingsMenu: { [weak self] anchor in self?.showSettingsMenu(from: anchor) }
         )))
-        stateObservation = model.$state.sink { [weak self] state in
-            self?.updateStatus(for: state)
-        }
-        updateStatus(for: model.state)
+        // Both publish the current value at once, then every change: the dial fills against the daily limit.
+        stateObservation = model.$state.combineLatest(model.workload.$settings.map(\.dailyLimitMinutes).removeDuplicates())
+            .sink { [weak self] state, dailyLimitMinutes in
+                self?.apply(StatusItemPresentation.make(state: state, now: Date(), dailyLimitMinutes: dailyLimitMinutes))
+            }
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
         model.alerts.onShowRelease = { NSWorkspace.shared.open(GitHubClient.releasePage(for: $0)) }
         Task { await model.prepareNotifications() }
@@ -164,16 +165,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         clickAwayDismissal.popoverDidClose()
     }
 
-    private func updateStatus(for state: AppPublishedState) {
-        apply(StatusItemPresentation.make(state: state, now: Date()))
-    }
-
     private func apply(_ presentation: StatusItemPresentation) {
         guard let button = statusItem.button else { return }
         let image: NSImage?
         switch presentation.symbol {
-        case .dial:
-            image = TokenboardMark.menuBarImage()
+        case let .dial(progress):
+            image = TokenboardMark.menuBarImage(progress: progress)
         case let .system(name):
             image = NSImage(systemSymbolName: name, accessibilityDescription: presentation.accessibilityLabel)
             image?.isTemplate = true
@@ -181,6 +178,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         button.title = presentation.title
         button.image = image
         button.imagePosition = presentation.title.isEmpty ? .imageOnly : .imageLeading
+        button.toolTip = presentation.toolTip
         button.setAccessibilityLabel(presentation.accessibilityLabel)
     }
 

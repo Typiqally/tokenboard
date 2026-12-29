@@ -102,6 +102,8 @@ give that prompt to an agent. Never invent or guess model prices.
 | **Output** | Prompts that got a response, and lines added and removed in your own git commits. Click for tool calls and repositories. |
 | **This week** | Your week's load. Click for each day, your usual week and limit, and **Insights**: the last seven days against your typical, from tokens per hour to deep stretches and peak hours. |
 
+The ring in the menu bar fills up with your day: it is full when today's focus reaches your daily limit (8 hours unless you change it in ⚙︎ → Workload).
+
 **The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
 
 ## How is focus time estimated?

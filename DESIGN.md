@@ -11,6 +11,7 @@ The approved direction is **B — Workday** (design session `work-performance`, 
 ### Menu bar
 
 - Shows the Tokenboard dial (an 18 × 18 pt template glyph) and one value chosen in ⚙︎ → Menu Bar Shows: today's **estimated focus** (default), **tokens**, or **API equivalent**.
+- The dial fills clockwise from twelve o'clock with today's estimated focus against the daily limit in ⚙︎ → Workload (8 hours unless changed), whichever value stands beside it. It is a closed ring only at the limit, and stays full past it. Its tooltip says both numbers. Unknown focus leaves it empty.
 - Shows an hourglass instead of `0` while the first local records are still being parsed, and a warning triangle with `Unavailable` on failure.
 - Uses a real `0m` / `0` only after an import has completed with no activity today.
 
@@ -67,7 +68,7 @@ While a database restore or recovery action is in progress, preference items are
 | Secondary value | 13 pt secondary label |
 | Separation | Space first, then one hairline; no cards, no boxes, no tinted banners |
 | Rows and buttons | No fill at rest; a soft fill on hover and press |
-| Mark | Dial: a ring at 18–35% ink with a three-quarter arc from twelve o'clock clockwise to nine, round caps. Full-colour tile `#F4F3EF` with `#1D1F24` ink for the app icon and Discord. |
+| Mark | Dial: a ring at 18–35% ink with an arc from twelve o'clock clockwise, round caps. The brand mark's arc is three quarters; the menu bar's follows the day. Full-colour tile `#F4F3EF` with `#1D1F24` ink for the app icon and Discord. |
 | Colour | Meaning only: lines added/removed, selection, project identity, a model maker's own logo, warnings |
 | Separators in text | A comma, a colon, brackets or a new sentence. Never the middle dot. |
 

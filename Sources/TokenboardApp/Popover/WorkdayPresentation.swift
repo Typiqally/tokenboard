@@ -53,15 +53,19 @@ struct RefreshPresentation: Equatable, Sendable {
 /// The menu bar item: the Tokenboard dial and one value.
 struct StatusItemPresentation: Equatable, Sendable {
     enum Symbol: Equatable, Sendable {
-        case dial
+        /// The day's focus as a share of the daily limit, 0 to 1.
+        case dial(progress: Double)
         case system(String)
     }
 
     let title: String
     let symbol: Symbol
     let accessibilityLabel: String
+    /// What the dial stands for; `nil` without a dial.
+    var toolTip: String?
 
-    static func make(state: AppPublishedState, now: Date) -> StatusItemPresentation {
+    /// - Parameter dailyLimitMinutes: what fills the dial, whichever value stands beside it.
+    static func make(state: AppPublishedState, now: Date, dailyLimitMinutes: Int) -> StatusItemPresentation {
         switch WorkdayPopoverPresentation.contentKind(state: state) {
         case .failed:
             return StatusItemPresentation(
@@ -78,26 +82,39 @@ struct StatusItemPresentation: Equatable, Sendable {
                     : "Tokenboard is loading usage"
             )
         case .ready:
+            let minutes = todayFocusMinutes(state: state, now: now)
+            let symbol = Symbol.dial(progress: dialProgress(focusMinutes: minutes, dailyLimitMinutes: dailyLimitMinutes))
+            let toolTip = minutes.map {
+                "\(ValueFormatter.duration(minutes: $0)) of focus today. The ring is full at your "
+                    + "\(WorkloadPresentation.hours(dailyLimitMinutes)) limit."
+            }
             switch state.menuBarValue {
             case .focusTime:
-                let minutes = todayFocusMinutes(state: state, now: now)
                 let title = minutes.map { ValueFormatter.duration(minutes: $0) } ?? "—"
                 return StatusItemPresentation(
                     title: title,
-                    symbol: .dial,
+                    symbol: symbol,
                     accessibilityLabel: minutes.map {
                         "Tokenboard, \(WorkdayPopoverPresentation.spokenDuration($0)) estimated focus today"
-                    } ?? "Tokenboard, focus time unavailable"
+                    } ?? "Tokenboard, focus time unavailable",
+                    toolTip: toolTip
                 )
             case .tokens, .apiValue:
                 let title = state.presentation?.statusTitle ?? "0"
                 return StatusItemPresentation(
                     title: title,
-                    symbol: .dial,
-                    accessibilityLabel: "Tokenboard, \(title) today, \(TokenScopePresentation.title(state.selectedTokenScope))"
+                    symbol: symbol,
+                    accessibilityLabel: "Tokenboard, \(title) today, \(TokenScopePresentation.title(state.selectedTokenScope))",
+                    toolTip: toolTip
                 )
             }
         }
+    }
+
+    /// Empty while today's focus is unknown, full once it reaches the limit.
+    static func dialProgress(focusMinutes: Int?, dailyLimitMinutes: Int) -> Double {
+        guard let focusMinutes, dailyLimitMinutes > 0 else { return 0 }
+        return min(max(Double(focusMinutes) / Double(dailyLimitMinutes), 0), 1)
     }
 
     /// Estimated focus is derived from activity slices, which every token scope shares.

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import TokenboardApp
 import TokenboardCore
@@ -306,13 +307,13 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             detail: "Your day appears as soon as local records are parsed."
         ))
         XCTAssertEqual(loading.week, [])
-        XCTAssertEqual(StatusItemPresentation.make(state: importing, now: now).symbol, .system("hourglass"))
+        XCTAssertEqual(StatusItemPresentation.make(state: importing, now: now, dailyLimitMinutes: 480).symbol, .system("hourglass"))
 
         var broken = try Self.readyState()
         broken.health = broken.health.replacing(database: .recoveryRequired(message: "Ledger is damaged."))
         let failed = WorkdayPopoverPresentation.make(state: broken, dayOffset: 0, now: now, calendar: Self.calendar)
         XCTAssertEqual(failed.content, .failed(message: "Ledger is damaged.", offersRecovery: true))
-        XCTAssertEqual(StatusItemPresentation.make(state: broken, now: now).title, "Unavailable")
+        XCTAssertEqual(StatusItemPresentation.make(state: broken, now: now, dailyLimitMinutes: 480).title, "Unavailable")
     }
 
     func testUnpricedTokensRaiseAWarningAndScopedTokensSayWhichScope() throws {
@@ -328,16 +329,17 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
     func testMenuBarShowsTodaysFocusTokensOrAPIValueWithTheDial() throws {
         var state = try Self.readyState()
         state.menuBarValue = .focusTime
-        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now), StatusItemPresentation(
+        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now, dailyLimitMinutes: 480), StatusItemPresentation(
             title: "2h 40m",
-            symbol: .dial,
-            accessibilityLabel: "Tokenboard, 2 hours 40 minutes estimated focus today"
+            symbol: .dial(progress: 1.0 / 3),
+            accessibilityLabel: "Tokenboard, 2 hours 40 minutes estimated focus today",
+            toolTip: "2h 40m of focus today. The ring is full at your 8h limit."
         ))
         state.menuBarValue = .tokens
-        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now).title, "413M")
+        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now, dailyLimitMinutes: 480).title, "413M")
         state.menuBarValue = .apiValue
         state.presentation = MenuPresentation(summary: Self.summary, displayMetric: .apiValue)
-        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now).title, "$98.40")
+        XCTAssertEqual(StatusItemPresentation.make(state: state, now: now, dailyLimitMinutes: 480).title, "$98.40")
     }
 
     // MARK: - Projects
@@ -582,10 +584,38 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
     }
 
     func testMenuBarGlyphIsAnEighteenPointTemplate() {
-        let image = TokenboardMark.menuBarImage()
+        let image = TokenboardMark.menuBarImage(progress: 0.5)
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
         XCTAssertNotNil(TokenboardMark.pngData(pixels: 128))
+    }
+
+    func testTheDialFillsWithTodaysFocusWhicheverValueStandsBesideIt() throws {
+        var state = try Self.readyState()
+        for value in MenuBarValue.allCases {
+            state.menuBarValue = value
+            let item = StatusItemPresentation.make(state: state, now: now, dailyLimitMinutes: 320)
+            XCTAssertEqual(item.symbol, .dial(progress: 0.5), "160 of 320 minutes beside \(value)")
+        }
+        func progress(_ focus: Int?, limit: Int = 480) -> Double {
+            StatusItemPresentation.dialProgress(focusMinutes: focus, dailyLimitMinutes: limit)
+        }
+        XCTAssertEqual(progress(nil), 0, "unknown focus never looks like work")
+        XCTAssertEqual(progress(0), 0)
+        XCTAssertEqual(progress(480), 1)
+        XCTAssertEqual(progress(900), 1, "past the limit it stays full")
+        XCTAssertEqual(progress(60, limit: 0), 0)
+    }
+
+    func testOnlyAFullDialIsAClosedRing() {
+        func degrees(_ progress: Double) -> CGFloat {
+            TokenboardMark.arcDegrees(progress: progress, radius: 6.5, lineWidth: 2.2)
+        }
+        XCTAssertEqual(degrees(0), 0)
+        XCTAssertEqual(degrees(0.25), 90)
+        XCTAssertEqual(degrees(TokenboardMark.brandProgress), 270)
+        XCTAssertLessThan(degrees(0.99), 340, "the round caps would close it")
+        XCTAssertEqual(degrees(1), 360)
     }
 
     func testTheProjectsRowNamesTheLeadingProjectOrWhyThereIsNone() {
@@ -600,6 +630,27 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(summary(.hidden), WorkdayTopicSummary(detail: "Loading…"))
         XCTAssertEqual(summary(.hidden, empty: true), WorkdayTopicSummary(detail: "None"))
         XCTAssertEqual(summary(.empty(message: "")), WorkdayTopicSummary(detail: "None"))
+    }
+
+    /// Opt-in: the menu bar dial from empty to past full, on a light and a dark bar, eight times its size.
+    func testRenderMenuBarDialForDesignReview() throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render the dial")
+        }
+        let steps = [0, 0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1]
+        let row = { (scheme: ColorScheme) in
+            HStack(spacing: 6) {
+                ForEach(steps, id: \.self) { Image(nsImage: TokenboardMark.menuBarImage(progress: $0)) }
+            }
+            .padding(6)
+            .foregroundStyle(scheme == .dark ? .white : .black)
+            .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.92))
+        }
+        let renderer = ImageRenderer(content: VStack(spacing: 0) { row(.dark); row(.light) })
+        renderer.scale = 8
+        let image = try XCTUnwrap(renderer.cgImage)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: directory).appending(path: "dial.png"))
     }
 
     // MARK: - Fixtures

@@ -37,7 +37,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 
 ## Primary Surfaces
 
-- **Menu bar:** the dial and one value — today's estimated focus (default), tokens, or API equivalent.
+- **Menu bar:** the dial, filling up as today's focus nears the daily limit, and one value — today's estimated focus (default), tokens, or API equivalent.
 - **Popover:** one local day, chosen with `‹ ›` or the bars of This week: the answer first, then a row per topic that opens its page. See [DESIGN.md](DESIGN.md).
 - **⚙︎ menu:** Menu Bar Shows, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
 - **Onboarding window:** first-run folder grants, the online check choices, and the explicit historical import.
