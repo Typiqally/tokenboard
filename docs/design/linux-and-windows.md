@@ -1,12 +1,12 @@
 # Linux and Windows
 
-Written 22 December 2026, after porting the core to Linux.
+Written 22 December 2026, after porting the core to Linux. Updated 29 December 2026, after moving the app logic out of the Mac app.
 
 ## Recommendation
 
 Stay in Swift and write the logic once. Keep the macOS interface as it is and write at most one more interface, for Linux and Windows together. Do them in this order:
 
-1. Move the app's shared logic out of `TokenboardApp` (see below). Both later steps need it.
+1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Try one view in SwiftCrossUI on Linux and measure it. Decide on the toolkit from that result.
 3. Build the Linux app.
 4. Port the core to Windows, then add the Windows shell.
@@ -14,7 +14,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 | Part | Lines | Written |
 |---|---|---|
 | `TokenboardCore` | about 23,500 | once |
-| App logic and text formatting | up to 6,600 | once, after it moves to a shared target |
+| `TokenboardAppLogic`: app model, presentation text, alerts, Discord | about 7,100 | once |
 | Views | about 1,500 | SwiftUI for macOS, once more for Linux and Windows |
 | Tray, menus, notifications, launch at login | about 1,400 | per system |
 
@@ -24,7 +24,8 @@ Tauri, Slint and similar toolkits would mean rewriting or wrapping the Swift cod
 
 - `TokenboardCore` builds and its tests pass, apart from the checks of the macOS app bundle.
 - `tokenboard today` imports the log folders it is given and prints today's tokens, API-equivalent cost and models. It takes Claude Code and Codex folders; the core reads the other tools on Linux too, but the command has no option for them yet.
-- Platform differences are in `Sources/TokenboardCore/Platform`. The file guarantees are the same as on macOS: no symbolic link is followed in any part of a log's path, and a file is never replaced by a rename that should be exclusive. If the filesystem cannot promise that, the operation fails.
+- `TokenboardAppLogic` builds and its tests pass: importing, settings, alerts, the workload guard, everything the popover and menus say, and sharing on Discord over its local socket.
+- Platform differences are in the `Platform` folders of both. The file guarantees are the same as on macOS: no symbolic link is followed in any part of a log's path, and a file is never replaced by a rename that should be exclusive. If the filesystem cannot promise that, the operation fails.
 
 Measured in a container on an Apple silicon Mac, with 40,000 synthetic records in 8 files: the import took 2.5 s with 37 MB peak memory, and a later read took 39 ms with 34 MB. The stripped program is 4.6 MB plus the Swift libraries, or 60 MB with them built in; most of that is Foundation's language data.
 
@@ -39,7 +40,7 @@ Measured in a container on an Apple silicon Mac, with 40,000 synthetic records i
 
 ## Linux tray app
 
-**Shared logic first.** The app model, presentation text, alerts and Discord code do not draw anything, but use Combine, `os.Logger` or `UserDefaults`. Combine does not exist on Linux; Observation does. This changes macOS code, so it needs the full macOS suite and no visible change.
+**Shared logic.** `AppModel` publishes its state through Observation, and `observeState` for what is drawn another way, such as a tray icon. The app hands it what only the system can do: a folder picker, the clipboard, showing files, notifications, the screen lock and a way to remember access to a folder. `Sources/TokenboardApp/MacAppModel.swift` does that for macOS. Linux still needs its own versions, and a data folder: use the one `tokenboard today` uses.
 
 **Toolkit.** SwiftCrossUI is the candidate: views much like SwiftUI, on GTK 4 for Linux and WinUI for Windows. It is not proven for this. It has no tray support, no accessibility modifiers were found, and it has open reports of memory growth ([#818](https://github.com/moreSwift/swift-cross-ui/issues/818)) and a GTK leak ([#790](https://github.com/moreSwift/swift-cross-ui/issues/790)), which matter in a program that runs for weeks. Build the day view and leave it running with live updates. Accept it only if memory stays flat, idle CPU stays under the macOS gate, and a screen reader can read it. Otherwise write GTK directly with Adwaita for Swift, and a separate Windows interface.
 
