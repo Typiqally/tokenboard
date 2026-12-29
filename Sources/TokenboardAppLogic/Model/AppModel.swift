@@ -88,6 +88,7 @@ package final class AppModel {
     package let notifications: NotificationHub
     package let workload: WorkloadGuardController
     package let alerts: AlertController
+    package let online: OnlineCheckController
     /// `nil` in builds and tests without git line counting; the LINES cell then reads as off.
     package let gitLines: (any AppGitLineReading)?
     var gitLinesReadTask: Task<Void, Never>?
@@ -149,6 +150,8 @@ package final class AppModel {
         notifications: NotificationHub,
         screenLock: any ScreenLockMonitoring,
         gitLines: (any AppGitLineReading)? = nil,
+        onlineChecks: (any OnlineCheckFetching)? = nil,
+        currentVersion: ReleaseVersion? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = ViewingCalendar.current(),
         discovery: any LogDiscovering = LogDiscovery(),
@@ -194,6 +197,12 @@ package final class AppModel {
             screenLock: screenLock
         )
         alerts = AlertController(preferences: preferences, notifications: notifications)
+        online = OnlineCheckController(
+            preferences: preferences,
+            fetcher: onlineChecks,
+            currentVersion: currentVersion,
+            now: now
+        ) { try await pricingInbox.installPublishedCatalog($0, now: $1) }
         self.gitLines = gitLines
         gitLineCountingEnabled = gitLines != nil && preferences.gitLineCountingEnabled
         discordPresenceEnabled = preferences.discordPresenceEnabled
@@ -213,12 +222,27 @@ package final class AppModel {
             await self?.refreshSettings()
             await self?.copyAgentPrompt()
         }
+        online.onNewVersion = { [alerts] in alerts.reportNewVersion($0) }
     }
 
     /// Runs `observer` now and after every published state, for what is drawn without SwiftUI, such as the menu bar.
     package func observeState(_ observer: @escaping @MainActor (AppPublishedState) -> Void) {
         stateObservers.append(observer)
         observer(state)
+    }
+
+    /// Runs `observer` now and whenever this part of the published state becomes a different value.
+    package func observeChanges<Value: Equatable>(
+        of part: @escaping @MainActor (AppPublishedState) -> Value,
+        _ observer: @escaping @MainActor (Value) -> Void
+    ) {
+        var last: Value?
+        observeState { state in
+            let value = part(state)
+            guard value != last else { return }
+            last = value
+            observer(value)
+        }
     }
 
     package func hasActiveGrant(for provider: Provider) -> Bool {
@@ -254,6 +278,8 @@ package final class AppModel {
             return
         }
         preferences.historicalImportApproved = true
+        // The first-run window shows what goes online next to this action.
+        online.acknowledgeDisclosure()
         var next = state
         next.historicalImportApproved = true
         next.onboardingRequired = false
@@ -660,6 +686,8 @@ package final class AppModel {
         next.onboardingRequired = false
         state = next
 
+        // First: the import may take a while to stop, and no request may start in the meantime.
+        await online.stop()
         await coordinator.stop()
         await startup?.value
         await currentActivity?.value

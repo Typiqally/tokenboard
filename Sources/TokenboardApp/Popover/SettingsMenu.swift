@@ -57,6 +57,7 @@ final class SettingsMenuBuilder: NSObject {
         pricingItems.append(.separator())
         pricingItems.append(item("Copy Pricing Update Prompt", .copyPricingPrompt, enabled: !state.isLocked))
         menu.addItem(submenu("Pricing", items: pricingItems))
+        menu.addItem(onlineChecksSubmenu(state.online))
 
         var sourceItems: [NSMenuItem] = []
         for source in state.sources where source.isInUse {
@@ -115,6 +116,9 @@ final class SettingsMenuBuilder: NSObject {
 
         if state.needsDatabaseRecovery {
             menu.addItem(item("Database Recovery…", .openDatabaseRecovery))
+        }
+        if let version = state.online.newVersion {
+            menu.addItem(item("Get Tokenboard \(version)…", .online(.showRelease(version))))
         }
         menu.addItem(item("About Tokenboard", .about))
         let quit = item("Quit Tokenboard", .quit)

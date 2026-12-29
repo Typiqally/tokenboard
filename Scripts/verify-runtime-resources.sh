@@ -50,6 +50,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A request lasts well under a second, so this runs from launch on, not once at the end.
+require_no_network_socket() {
+  local network_sockets
+  if network_sockets=$(/usr/sbin/lsof -nP -a -p "$probe_pid" -i 2>/dev/null) \
+      && [[ -n "$network_sockets" ]]; then
+    print -u2 "isolated Tokenboard process opened a network socket"
+    exit 1
+  fi
+}
+
 /usr/bin/ditto "$app_path" "$probe_app"
 /bin/mkdir -p "$probe_home"
 probe_home=${probe_home:A}
@@ -67,7 +77,10 @@ CFFIXED_USER_HOME="$probe_home" HOME="$probe_home" "$probe_executable" \
   -discordPresenceEnabled NO \
   >"$probe_root/stdout" 2>"$probe_root/stderr" &
 probe_pid=$!
-/bin/sleep 5
+for _ in {1..50}; do
+  require_no_network_socket
+  /bin/sleep 0.1
+done
 if ! /bin/kill -0 "$probe_pid" 2>/dev/null; then
   /bin/cat "$probe_root/stderr" >&2
   print -u2 "isolated Tokenboard process exited during warmup"
@@ -98,15 +111,11 @@ for (( sample = 1; sample <= sample_seconds; sample++ )); do
     print -u2 "unexpected Tokenboard child process: $child_pid"
     exit 1
   fi
+  require_no_network_socket
   /bin/ps -p "$probe_pid" -o %cpu=,rss= >> "$sample_file"
   /bin/sleep 1
 done
 
-if network_sockets=$(/usr/sbin/lsof -nP -a -p "$probe_pid" -i 2>/dev/null) \
-    && [[ -n "$network_sockets" ]]; then
-  print -u2 "isolated Tokenboard process opened a network socket"
-  exit 1
-fi
 file_descriptor_count=$(/usr/sbin/lsof -nP -p "$probe_pid" 2>/dev/null | /usr/bin/wc -l | /usr/bin/tr -d ' ')
 thread_count=$(/bin/ps -M -p "$probe_pid" | /usr/bin/wc -l | /usr/bin/tr -d ' ')
 if (( file_descriptor_count > maximum_file_descriptors )); then

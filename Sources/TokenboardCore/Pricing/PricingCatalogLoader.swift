@@ -9,10 +9,14 @@ public enum PricingCatalogLoadingError: Error, Equatable, Sendable {
 }
 
 public struct PricingCatalogLoader: Sendable {
+    static let maximumBytes = 1_048_576
+
     public init() {}
 
-    public func load(_ data: Data) throws -> PricingCatalog {
-        guard data.count <= 1_048_576 else {
+    /// - Parameter leavingOutUnknownProviders: drops models listed under a tool this version does not know or has no
+    ///   price source for, so a list written for a newer version stays readable. Everything else stays as strict.
+    public func load(_ data: Data, leavingOutUnknownProviders: Bool = false) throws -> PricingCatalog {
+        guard data.count <= Self.maximumBytes else {
             throw PricingCatalogLoadingError.documentTooLarge
         }
         var scanner = StrictJSONScanner(data: data, maximumContainerDepth: 16)
@@ -24,13 +28,20 @@ public struct PricingCatalogLoader: Sendable {
         } catch {
             throw PricingCatalogLoadingError.invalidJSON
         }
-        try validateKeys(in: object)
-
-        do {
+        guard leavingOutUnknownProviders,
+              var catalog = object as? [String: Any],
+              let models = catalog["models"] as? [Any] else {
+            try validateKeys(in: object)
             return try JSONDecoder().decode(PricingCatalog.self, from: data)
-        } catch {
-            throw error
         }
+        catalog["models"] = models.filter { !isOfUnknownProvider($0) }
+        try validateKeys(in: catalog)
+        return try JSONDecoder().decode(PricingCatalog.self, from: JSONSerialization.data(withJSONObject: catalog))
+    }
+
+    private func isOfUnknownProvider(_ model: Any) -> Bool {
+        guard let name = (model as? [String: Any])?["provider"] as? String else { return false }
+        return Provider(rawValue: name)?.pricingSource == nil
     }
 
     private func validateKeys(in root: Any) throws {

@@ -3,6 +3,12 @@ import TokenboardCore
 
 @MainActor
 extension AppModel {
+    /// Set up before Tokenboard could go online, and not asked yet.
+    package var needsOnlineCheckNotice: Bool {
+        online.needsDisclosure && preferences.historicalImportApproved && !state.onboardingRequired
+            && state.lifecycle == .ready
+    }
+
     package func refreshSettings() async {
         await runSettingsOperation { [weak self] in
             await self?.performRefreshSettings(statusMessage: nil)
@@ -39,7 +45,7 @@ extension AppModel {
             guard pasteboard.replace(with: prompt) else {
                 throw AppSettingsError.pasteboardWriteFailed
             }
-            setSettingsStatus("Prompt copied. Tokenboard made no network request")
+            setSettingsStatus("Prompt copied")
         } catch {
             setSettingsStatus("Prompt copy failed: \(Self.errorDescription(error))")
         }

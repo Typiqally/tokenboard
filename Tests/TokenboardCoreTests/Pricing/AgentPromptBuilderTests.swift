@@ -19,6 +19,7 @@ final class AgentPromptBuilderTests: XCTestCase {
         XCTAssertTrue(prompt.contains("platform.claude.com"))
         XCTAssertTrue(prompt.contains("www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"))
         XCTAssertTrue(prompt.contains("origin kind official_research"))
+        XCTAssertTrue(prompt.contains("Set generatedAt to the current UTC time"))
         XCTAssertTrue(prompt.contains("Do not use mirrors"))
         XCTAssertFalse(prompt.contains("You may use public web sources"))
         XCTAssertTrue(prompt.contains("atomically replace the active catalog"))

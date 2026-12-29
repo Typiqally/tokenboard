@@ -3,6 +3,7 @@ import Foundation
 import XCTest
 @testable import TokenboardApp
 @testable import TokenboardAppLogic
+import TokenboardAppLogicTestSupport
 import TokenboardCore
 
 /// Alerts in the app: delivery through the shared hub, copy, the ⚙︎ → Notifications submenu and stored choices.
@@ -255,7 +256,7 @@ final class AlertAppTests: XCTestCase {
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Break & Workload Reminders", "Tracking Problems", "New Unpriced Models", "Weekly Insight",
-            "API Equivalent Above",
+            "New Versions", "API Equivalent Above",
         ])
         XCTAssertEqual(menu.item(withTitle: "Break & Workload Reminders")?.state, .on)
         XCTAssertEqual(menu.item(withTitle: "Weekly Insight")?.state, .off)

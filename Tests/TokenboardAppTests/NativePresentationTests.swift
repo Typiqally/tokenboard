@@ -238,7 +238,7 @@ final class NativePresentationTests: XCTestCase {
     /// With a less common tool granted the list opens in full, and Start Historical Import is a scroll away.
     /// Opt-in: set TOKENBOARD_ONBOARDING_SNAPSHOT_DIR to an existing directory to look at it.
     func testOnboardingScrollsToStartWithEveryToolShown() throws {
-        let setup = try makeModel()
+        let setup = try makeModel(onlineChecks: FakeGitHub())
         defer { setup.cleanup() }
         try grant(.pi, to: setup.model)
         let controller = OnboardingWindowController(model: setup.model)
@@ -280,7 +280,7 @@ final class NativePresentationTests: XCTestCase {
         let menu = builder.makeMenu(state)
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Log Folders", "Workload",
+            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders", "Workload",
             "Notifications", "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
@@ -401,6 +401,28 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(ModelLogoView.image(for: .openAI)?.isTemplate, true, "follows the label colour")
         XCTAssertEqual(ModelLogoView.image(for: .claude)?.isTemplate, false, "keeps its brand colour")
         XCTAssertNil(ModelLogoView.image(for: .other))
+    }
+
+    func testOnlineChecksMenuShowsTheChoicesAndSendsCommands() throws {
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let item = builder.onlineChecksSubmenu(OnlineChecksMenuState(
+            settings: OnlineCheckSettings(updatesPrices: true, checksForNewVersions: false),
+            canChange: true, canCheckNow: true, status: "Not checked yet"
+        ))
+        let menu = try XCTUnwrap(item.submenu)
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
+            "About once a day, from Tokenboard’s GitHub page", "Sends nothing about you or your usage",
+            "Update Prices", "Check for New Versions", "Not checked yet", "Check Now",
+        ])
+        XCTAssertEqual(menu.item(withTitle: "Update Prices")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Check for New Versions")?.state, .off)
+        for title in ["Update Prices", "Check for New Versions", "Check Now"] {
+            let item = try XCTUnwrap(menu.item(withTitle: title))
+            _ = (item.target as? NSObject)?.perform(item.action, with: item)
+        }
+        XCTAssertEqual(commands, [.online(.togglePrices), .online(.toggleNewVersions), .online(.checkNow)])
+        withExtendedLifetime(builder) {}
     }
 
     func testEveryProjectColourSlotHasAColour() {
@@ -545,7 +567,8 @@ final class NativePresentationTests: XCTestCase {
     }
 
     private func makeModel(
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        onlineChecks: (any OnlineCheckFetching)? = nil
     ) throws -> (model: AppModel, preferences: AppPreferences, cleanup: () -> Void) {
         let suite = "NativePresentationTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -561,6 +584,7 @@ final class NativePresentationTests: XCTestCase {
             applicationPaths: ApplicationPaths(
                 root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)
             ),
+            onlineChecks: onlineChecks,
             calendar: calendar
         )
         return (model, preferences, { defaults.removePersistentDomain(forName: suite) })
@@ -653,6 +677,8 @@ private actor PresentationCoordinator: AppIngestionCoordinating {
 }
 
 private actor PresentationInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     func start() {}
     func quiesce() {}
     func stop() {}

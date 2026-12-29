@@ -42,6 +42,10 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if model.online.isAvailable {
+                OnlineChecksSection(online: model.online)
+            }
+
             HStack {
                 Spacer()
                 Button("Start Historical Import") {
@@ -85,5 +89,32 @@ struct OnboardingView: View {
         guard model.hasActiveGrant(for: provider) else { return "Usually ~/\(provider.defaultLogDirectory)" }
         let count = model.sourceFileCounts[provider, default: 0]
         return count == 1 ? "1 log found" : "\(count) logs found"
+    }
+}
+
+/// What goes online, with the choice, before Start Historical Import allows it.
+private struct OnlineChecksSection: View {
+    let online: OnlineCheckController
+
+    var body: some View {
+        Section {
+            Toggle("Update model prices", isOn: choice(\.updatesPrices))
+            Toggle("Check for new versions", isOn: choice(\.checksForNewVersions))
+        } header: {
+            Text("Online checks")
+        } footer: {
+            Text(OnlineCheckDisclosure.message)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func choice(_ check: WritableKeyPath<OnlineCheckSettings, Bool>) -> Binding<Bool> {
+        Binding {
+            online.settings[keyPath: check]
+        } set: { isOn in
+            var next = online.settings
+            next[keyPath: check] = isOn
+            Task { await online.update(next) }
+        }
     }
 }

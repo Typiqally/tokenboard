@@ -9,8 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
     private var onboardingController: OnboardingWindowController?
     private var recoveryController: DatabaseRecoveryWindowController?
-    /// What the onboarding window was last told; `nil` before the first state.
-    private var isOnboardingShown: Bool?
     private var discordObservations: Set<AnyCancellable> = []
     private var calendarObservations: Set<AnyCancellable> = []
     private var terminationPending = false
@@ -54,7 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 bundledCatalogData: bundledCatalogData,
                 applicationPaths: paths,
                 discordPresence: discordPresence,
-                gitLines: gitLines
+                gitLines: gitLines,
+                onlineChecks: GitHubClient(),
+                currentVersion: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+                    .flatMap(ReleaseVersion.init)
             )
             self.model = model
             statusItemController = StatusItemController(model: model)
@@ -65,8 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.onOpenDatabaseRecovery = { [weak recoveryController] in
                 recoveryController?.show()
             }
-            model.observeState { [weak self] state in
-                self?.updateOnboarding(isRequired: state.onboardingRequired)
+            // Only a change reaches the window, so one the user closed stays closed.
+            model.observeChanges(of: \.onboardingRequired) { [weak onboardingController] in
+                onboardingController?.update(isRequired: $0)
             }
             observeDiscordLifecycle(model: model)
             observeCalendarChanges(model: model)
@@ -74,13 +76,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             statusItemController = StatusItemController(startupError: error)
         }
-    }
-
-    /// Only a change reaches the window, so a window the user closed stays closed.
-    private func updateOnboarding(isRequired: Bool) {
-        guard isRequired != isOnboardingShown else { return }
-        isOnboardingShown = isRequired
-        onboardingController?.update(isRequired: isRequired)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

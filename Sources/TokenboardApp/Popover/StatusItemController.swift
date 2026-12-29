@@ -69,6 +69,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: AppModel?
     private let activateApplication: () -> Void
     private let launchAtLogin: LaunchAtLoginController
+    private var isShowingOnlineCheckNotice = false
     private lazy var menuBuilder = SettingsMenuBuilder { [weak self] command in
         self?.perform(command)
     }
@@ -106,6 +107,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             self?.updateStatus(for: state)
         }
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
+        model.alerts.onShowRelease = { NSWorkspace.shared.open(GitHubClient.releasePage(for: $0)) }
         Task { await model.prepareNotifications() }
     }
 
@@ -148,6 +150,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         clickAwayDismissal.popoverDidShow()
         // One permission read per open: the cheapest moment that follows a visit to System Settings.
         if let model { Task { await model.refreshNotificationPermission() } }
+        if let model, model.needsOnlineCheckNotice {
+            // Once the popover is up, and not from a task: a modal inside one would hold up every other task.
+            perform(#selector(showOnlineCheckNotice), with: nil, afterDelay: 0)
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -240,6 +246,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         case .openNotificationSettings:
             popover.performClose(nil)
             NSWorkspace.shared.open(NotificationHub.systemSettingsURL)
+        case let .online(command):
+            perform(command, model)
         case .about:
             popover.performClose(nil)
             NSApplication.shared.activate()
@@ -247,6 +255,47 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         case .quit:
             NSApplication.shared.terminate(nil)
         }
+    }
+
+    private func perform(_ command: OnlineCheckMenuCommand, _ model: AppModel) {
+        var settings = model.online.settings
+        switch command {
+        case .togglePrices: settings.updatesPrices.toggle()
+        case .toggleNewVersions: settings.checksForNewVersions.toggle()
+        case .checkNow:
+            Task { await model.online.checkOnRequest() }
+            return
+        case let .showRelease(version):
+            popover.performClose(nil)
+            NSWorkspace.shared.open(GitHubClient.releasePage(for: version))
+            return
+        }
+        Task { await model.online.update(settings) }
+    }
+
+    /// Asks once before anything goes online. Someone new reads the same words in the first-run window; this is for
+    /// people who set Tokenboard up when it never went online. Shown when they open the popover, so it never
+    /// interrupts other work and is never left waiting on an unattended Mac.
+    @objc private func showOnlineCheckNotice() {
+        guard let model, model.needsOnlineCheckNotice, !isShowingOnlineCheckNotice else { return }
+        isShowingOnlineCheckNotice = true
+        defer { isShowingOnlineCheckNotice = false }
+        let alert = NSAlert()
+        alert.messageText = OnlineCheckDisclosure.title
+        alert.informativeText = OnlineCheckDisclosure.message
+        alert.icon = TokenboardMark.tileImage(pixels: 128)
+        alert.addButton(withTitle: OnlineCheckDisclosure.allow)
+        alert.addButton(withTitle: OnlineCheckDisclosure.stayOffline)
+        NSApplication.shared.activate()
+        switch alert.runModal() {
+        // A check already turned off, in the first-run window or before the notice changed, stays off.
+        case .alertFirstButtonReturn:
+            model.online.acknowledgeDisclosure(model.online.settings.isOffline ? .default : nil)
+        case .alertSecondButtonReturn: model.online.acknowledgeDisclosure(.offline)
+        default: return
+        }
+        // The notice may have taken the popover's place.
+        showPopover()
     }
 
     private func toggleDiscord(_ model: AppModel) {

@@ -39,6 +39,7 @@ package struct SettingsMenuState: Equatable {
     package var gitLineCounting = false
     package var gitLineCountingAvailable = false
     package var densityColors = DensityColorScheme.default
+    package var online = OnlineChecksMenuState()
 
     @MainActor
     package static func make(model: AppModel, launchAtLogin: Bool) -> SettingsMenuState {
@@ -92,7 +93,8 @@ package struct SettingsMenuState: Equatable {
             notifications: NotificationsMenuState.make(model),
             gitLineCounting: model.gitLineCountingEnabled,
             gitLineCountingAvailable: model.gitLines != nil,
-            densityColors: model.state.densityColorScheme
+            densityColors: model.state.densityColorScheme,
+            online: OnlineChecksMenuState.make(model.online, now: model.now(), calendar: model.calendar)
         )
     }
 
@@ -129,6 +131,7 @@ package enum SettingsMenuCommand: Equatable {
     case workload(WorkloadMenuCommand)
     case alerts(AlertMenuCommand)
     case openNotificationSettings
+    case online(OnlineCheckMenuCommand)
     case about
     case quit
 }

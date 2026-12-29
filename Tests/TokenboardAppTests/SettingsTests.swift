@@ -591,7 +591,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(prompt.contains("Pricing/Inbox"))
         XCTAssertFalse(prompt.contains("review the candidate"))
         XCTAssertTrue(prompt.contains("codex / gpt-preview"))
-        XCTAssertEqual(setup.model.settingsState.statusMessage, "Prompt copied. Tokenboard made no network request")
+        XCTAssertEqual(setup.model.settingsState.statusMessage, "Prompt copied")
     }
 
     func testChangeReconfiguresOnlyTheSelectedProvider() async throws {
@@ -1201,6 +1201,8 @@ private actor SettingsCompletionFlag {
 }
 
 private actor SettingsInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     private let recorder: SettingsRecorder
     private var starts = 0
     private let catalogStatus: PricingCatalogStatus?

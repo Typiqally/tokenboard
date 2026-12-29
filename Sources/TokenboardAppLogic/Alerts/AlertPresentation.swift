@@ -6,6 +6,7 @@ extension AlertKind {
     package var notificationActionTitle: String? {
         switch self {
         case .unpricedModel: "Copy Pricing Prompt"
+        case .newVersion: "Show Release"
         case .trackingStopped, .weeklyInsight, .spendThreshold: nil
         }
     }
@@ -17,6 +18,7 @@ extension AlertKind {
         case .unpricedModel: "New Unpriced Models"
         case .weeklyInsight: "Weekly Insight"
         case .spendThreshold: "API Equivalent Above"
+        case .newVersion: "New Versions"
         }
     }
 }
@@ -63,6 +65,12 @@ package enum AlertPresentation {
                 "API equivalent passed \(thresholdTitle(threshold)) today",
                 "Today's usage is \(isPartial ? "at least " : "")≈ \(value) at API prices. "
                     + "An estimate, not a bill\(isPartial ? "; some usage has no price" : "")."
+            )
+        case let .newVersion(version):
+            return (
+                "alert.version",
+                "Tokenboard \(version) is available",
+                "Download it from its release page, or run brew upgrade --cask tokenboard."
             )
         }
     }

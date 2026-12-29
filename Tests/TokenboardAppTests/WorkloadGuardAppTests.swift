@@ -671,33 +671,6 @@ final class GuardClock: @unchecked Sendable {
 }
 
 @MainActor
-final class FakeNotifier: Notifying {
-    var grants = true
-    var accepts = true
-    var currentPermission: NotificationPermission = .allowed
-    var authorizationRequests = 0
-    var delivered: [NotificationContent] = []
-    var responseHandler: (@MainActor (NotificationResponse) -> Void)?
-
-    func requestAuthorization() async -> Bool {
-        authorizationRequests += 1
-        currentPermission = grants ? .allowed : .denied
-        return grants
-    }
-
-    func permission() async -> NotificationPermission { currentPermission }
-
-    func setResponseHandler(_ handler: @escaping @MainActor (NotificationResponse) -> Void) {
-        responseHandler = handler
-    }
-
-    func deliver(_ content: NotificationContent) async -> Bool {
-        delivered.append(content)
-        return accepts
-    }
-}
-
-@MainActor
 final class FakeScreenLock: ScreenLockMonitoring {
     var isLocked = false
     var isStarted = false
@@ -726,7 +699,7 @@ final class GuardHarness {
     let controller: WorkloadGuardController
     let model: AppModel
 
-    init(scenario: GuardScenario, notificationsOn: Bool = false) throws {
+    init(scenario: GuardScenario, notificationsOn: Bool = false, onlineChecks: (any OnlineCheckFetching)? = nil) throws {
         self.scenario = scenario
         clock = GuardClock(scenario.now)
         suite = "GuardHarness.\(UUID().uuidString)"
@@ -755,6 +728,7 @@ final class GuardHarness {
             preferences: preferences,
             bundledCatalogData: Data(),
             applicationPaths: ApplicationPaths(root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)),
+            onlineChecks: onlineChecks,
             now: { clock.now },
             calendar: GuardScenario.calendar
         )
@@ -810,6 +784,8 @@ private actor GuardCoordinator: AppIngestionCoordinating {
 }
 
 private actor GuardInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     func start() {}
     func quiesce() {}
     func stop() {}

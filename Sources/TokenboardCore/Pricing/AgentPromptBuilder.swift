@@ -35,7 +35,7 @@ public struct AgentPromptBuilder: Sendable {
 
         Research policy: Use only official first-party sources. \(hostPolicy) Fetch exchange rates only from https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml. Do not use mirrors, search-result summaries, aggregators, secondary sources, archives, or lookalike subdomains. Record the official HTTPS provenance URL on every model-rate period and the exact ECB URL on the exchange-rate snapshot. Never invent a rate, date, model mapping, or source; leave uncertain periods absent.
 
-        Put the complete model-pricing ledger and one current exchange-rate snapshot in a schemaVersion 2 catalog. Use origin kind official_research. Exchange rates must use USD as their base and contain exactly USD, EUR, JPY, GBP, and CNY as units of target currency per 1 USD, with USD equal to 1. ECB publishes units per EUR, so derive every USD cross-rate from one ECB reference date and do not combine dates.
+        Put the complete model-pricing ledger and one current exchange-rate snapshot in a schemaVersion 2 catalog. Use origin kind official_research. Set generatedAt to the current UTC time, never a date in the future, and give catalogID a new name: Tokenboard uses that time to decide between this catalog and the published price list. Exchange rates must use USD as their base and contain exactly USD, EUR, JPY, GBP, and CNY as units of target currency per 1 USD, with USD equal to 1. ECB publishes units per EUR, so derive every USD cross-rate from one ECB reference date and do not combine dates.
 
         \(coverageSection)
 

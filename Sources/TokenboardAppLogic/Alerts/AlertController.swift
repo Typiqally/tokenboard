@@ -46,6 +46,7 @@ package final class AlertController {
     private var lastObservation: AlertObservation?
     /// Runs when the user presses an alert's action button.
     package var onCopyPricingPrompt: (@MainActor () async -> Void)?
+    package var onShowRelease: (@MainActor (ReleaseVersion) -> Void)?
 
     package init(preferences: AppPreferences, notifications: NotificationHub) {
         self.preferences = preferences
@@ -58,6 +59,7 @@ package final class AlertController {
     package func performAction(for kind: AlertKind) async {
         switch kind {
         case .unpricedModel: await onCopyPricingPrompt?()
+        case .newVersion: if let version = memory.announcedVersion { onShowRelease?(version) }
         case .trackingStopped, .weeklyInsight, .spendThreshold: notifications.onOpen?()
         }
     }
@@ -84,6 +86,13 @@ package final class AlertController {
         if let alert = spend(observation, announce: true) { due.append(alert) }
         if memory != before { preferences.alertMemory = memory }
         deliver(due.filter { settings.isEnabled($0.kind) })
+    }
+
+    /// A check found a newer version. Like the other alerts it is judged only once macOS is known to deliver.
+    func reportNewVersion(_ version: ReleaseVersion) {
+        guard notifications.canDeliver, let alert = AlertPolicy.newVersion(version, memory: &memory) else { return }
+        preferences.alertMemory = memory
+        if settings.isEnabled(.newVersion) { deliver([alert]) }
     }
 
     /// Computes last week's report only in the one observation a week where it is due.
@@ -135,6 +144,7 @@ package final class AlertController {
             case .unpricedModel: next.unpricedModels.toggle()
             case .weeklyInsight: next.weeklyInsights.toggle()
             case .spendThreshold: next.spendThreshold = nil
+            case .newVersion: next.newVersions.toggle()
             }
         case let .spendThreshold(threshold):
             next.spendThreshold = threshold

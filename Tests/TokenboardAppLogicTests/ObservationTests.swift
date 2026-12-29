@@ -20,6 +20,23 @@ final class ObservationTests: XCTestCase {
         XCTAssertEqual(model.menuBarValue, .apiValue)
     }
 
+    func testAPartOfTheStateIsHeardAtOnceAndThenOnlyWhenItChanges() throws {
+        let model = try makeModel()
+        var heard: [Bool] = []
+        model.observeChanges(of: \.onboardingRequired) { heard.append($0) }
+        XCTAssertEqual(heard.count, 1)
+        let first = try XCTUnwrap(heard.first)
+
+        model.select(menuBarValue: .tokens)
+        XCTAssertEqual(heard, [first], "another change must not reopen a window the user closed")
+        for required in [!first, !first, first] {
+            var next = model.state
+            next.onboardingRequired = required
+            model.commitState(next)
+        }
+        XCTAssertEqual(heard, [first, !first, first])
+    }
+
     func testAViewThatReadStateIsInvalidatedByTheNextOne() throws {
         let model = try makeModel()
         XCTAssertTrue(invalidates { _ = model.state.menuBarValue } when: { model.select(menuBarValue: .tokens) })

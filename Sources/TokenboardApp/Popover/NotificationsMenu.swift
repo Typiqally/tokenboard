@@ -4,7 +4,7 @@ import TokenboardCore
 
 extension SettingsMenuBuilder {
     /// Notifications ▸ Break & Workload Reminders, Tracking Problems, New Unpriced Models, Weekly Insight,
-    /// API Equivalent Above ▸.
+    /// New Versions, API Equivalent Above ▸.
     func notificationsSubmenu(_ state: NotificationsMenuState) -> NSMenuItem {
         func toggle(_ title: String, _ command: SettingsMenuCommand, on: Bool) -> NSMenuItem {
             let option = item(title, command, checked: on, enabled: state.available || on)
@@ -27,6 +27,7 @@ extension SettingsMenuBuilder {
             toggle(AlertKind.trackingStopped.menuTitle, .alerts(.toggle(.trackingStopped)), on: state.alerts.trackingProblems),
             toggle(AlertKind.unpricedModel.menuTitle, .alerts(.toggle(.unpricedModel)), on: state.alerts.unpricedModels),
             toggle(AlertKind.weeklyInsight.menuTitle, .alerts(.toggle(.weeklyInsight)), on: state.alerts.weeklyInsights),
+            toggle(AlertKind.newVersion.menuTitle, .alerts(.toggle(.newVersion)), on: state.alerts.newVersions),
             submenu(
                 AlertKind.spendThreshold.menuTitle,
                 detail: current.map(AlertPresentation.thresholdTitle) ?? "Off",

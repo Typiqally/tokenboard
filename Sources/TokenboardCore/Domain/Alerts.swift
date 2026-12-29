@@ -10,6 +10,8 @@ public enum AlertKind: String, CaseIterable, Codable, Sendable {
     case weeklyInsight
     /// Today's API equivalent passed the user's threshold.
     case spendThreshold
+    /// GitHub lists a newer version of Tokenboard.
+    case newVersion
 }
 
 /// A daily API-equivalent threshold, kept in the currency it was chosen in so the amount the user picked never drifts
@@ -42,6 +44,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
     public var weeklyInsights: Bool
     /// `nil` is off.
     public var spendThreshold: SpendThreshold?
+    public var newVersions: Bool
 
     public static let `default` = AlertSettings()
 
@@ -49,12 +52,14 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         trackingProblems: Bool = true,
         unpricedModels: Bool = true,
         weeklyInsights: Bool = true,
-        spendThreshold: SpendThreshold? = nil
+        spendThreshold: SpendThreshold? = nil,
+        newVersions: Bool = true
     ) {
         self.trackingProblems = trackingProblems
         self.unpricedModels = unpricedModels
         self.weeklyInsights = weeklyInsights
         self.spendThreshold = spendThreshold
+        self.newVersions = newVersions
     }
 
     public init(from decoder: Decoder) throws {
@@ -64,6 +69,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         unpricedModels = try container.decodeIfPresent(Bool.self, forKey: .unpricedModels) ?? defaults.unpricedModels
         weeklyInsights = try container.decodeIfPresent(Bool.self, forKey: .weeklyInsights) ?? defaults.weeklyInsights
         spendThreshold = try container.decodeIfPresent(SpendThreshold.self, forKey: .spendThreshold)
+        newVersions = try container.decodeIfPresent(Bool.self, forKey: .newVersions) ?? defaults.newVersions
     }
 
     public func isEnabled(_ kind: AlertKind) -> Bool {
@@ -72,6 +78,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         case .unpricedModel: unpricedModels
         case .weeklyInsight: weeklyInsights
         case .spendThreshold: spendThreshold != nil
+        case .newVersion: newVersions
         }
     }
 
@@ -128,6 +135,7 @@ public enum DueAlert: Equatable, Sendable {
     /// `amount` is in the threshold's currency. `isPartial` when some of today's tokens have no price, so the real
     /// API equivalent is higher.
     case spendThreshold(SpendThreshold, amount: Decimal, isPartial: Bool)
+    case newVersion(ReleaseVersion)
 
     public var kind: AlertKind {
         switch self {
@@ -135,6 +143,7 @@ public enum DueAlert: Equatable, Sendable {
         case .unpricedModels: .unpricedModel
         case .weeklyInsight: .weeklyInsight
         case .spendThreshold: .spendThreshold
+        case .newVersion: .newVersion
         }
     }
 }
@@ -159,6 +168,8 @@ public struct AlertMemory: Codable, Equatable, Sendable {
     /// Local day (`LocalDay.value`) and threshold the spend alert last fired for.
     public var spendDay: String?
     public var spendThreshold: SpendThreshold?
+    /// The last version reported.
+    public var announcedVersion: ReleaseVersion?
 
     public init() {}
 }
@@ -295,5 +306,15 @@ public enum AlertPolicy {
         memory.spendDay = day.value
         memory.spendThreshold = threshold
         return announce ? .spendThreshold(threshold, amount: amount, isPartial: unpricedTokens > 0) : nil
+    }
+
+    // MARK: New versions
+
+    /// Reports each version once. The caller passes only versions newer than the running one; a tag published by
+    /// mistake and withdrawn must not silence the real ones after it.
+    public static func newVersion(_ version: ReleaseVersion, memory: inout AlertMemory) -> DueAlert? {
+        guard memory.announcedVersion != version else { return nil }
+        memory.announcedVersion = version
+        return .newVersion(version)
     }
 }
