@@ -1,21 +1,21 @@
 # Linux and Windows
 
-Written 22 December 2026, after porting the core to Linux. Updated 29 December 2026, after moving the app logic out of the Mac app.
+Written 22 December 2026, after porting the core to Linux. Updated 30 December 2026, after moving the app logic out of the Mac app and trying one view on Linux.
 
 ## Recommendation
 
-Stay in Swift and write the logic once. Keep the macOS interface as it is and write at most one more interface, for Linux and Windows together. Do them in this order:
+Stay in Swift and write the logic once. Keep the macOS interface as it is and write a thin one for each other system: GTK 4 on Linux, and later a native one on Windows. Do them in this order:
 
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
-2. Try one view in SwiftCrossUI on Linux and measure it. Decide on the toolkit from that result.
-3. Build the Linux app.
+2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
+3. Build the Linux app in GTK 4.
 4. Port the core to Windows, then add the Windows shell.
 
 | Part | Lines | Written |
 |---|---|---|
 | `TokenboardCore` | about 23,500 | once |
 | `TokenboardAppLogic`: app model, presentation text, alerts, Discord | about 7,100 | once |
-| Views | about 1,500 | SwiftUI for macOS, once more for Linux and Windows |
+| Views | about 1,500 | per system |
 | Tray, menus, notifications, launch at login | about 1,400 | per system |
 
 Tauri, Slint and similar toolkits would mean rewriting or wrapping the Swift code to avoid writing about 3,000 lines of interface twice.
@@ -42,13 +42,34 @@ Measured in a container on an Apple silicon Mac, with 40,000 synthetic records i
 
 **Shared logic.** `AppModel` publishes its state through Observation, and `observeState` for what is drawn another way, such as a tray icon. The app hands it what only the system can do: a folder picker, the clipboard, showing files, notifications, the screen lock and a way to remember access to a folder. `Sources/TokenboardApp/MacAppModel.swift` does that for macOS. The online checks work the same way: the shared code decides when to check, and the Mac app's `GitHubClient` makes the request. It reads the answer in pieces, which Foundation on Linux cannot do, so Linux needs its own. Linux still needs its own versions, and a data folder: use the one `tokenboard today` uses.
 
-**Toolkit.** SwiftCrossUI is the candidate: views much like SwiftUI, on GTK 4 for Linux and WinUI for Windows. It is not proven for this. It has no tray support, no accessibility modifiers were found, and it has open reports of memory growth ([#818](https://github.com/moreSwift/swift-cross-ui/issues/818)) and a GTK leak ([#790](https://github.com/moreSwift/swift-cross-ui/issues/790)), which matter in a program that runs for weeks. Build the day view and leave it running with live updates. Accept it only if memory stays flat, idle CPU stays under the macOS gate, and a screen reader can read it. Otherwise write GTK directly with Adwaita for Swift, and a separate Windows interface.
+**Toolkit.** GTK 4, called directly from Swift. See [the trial](#the-toolkit-trial).
 
 **Tray.** Implement `org.freedesktop.StatusNotifierItem` over D-Bus. KDE shows it as is. GNOME needs the AppIndicator extension, which Ubuntu includes. Without it there is no icon, so the app also needs a normal launcher.
 
 **No popover beside the icon.** Wayland does not let an app place its own window. Expect a small normal window, with the main number in the tray menu. This differs from macOS, so it needs a mockup round first.
 
 **Packaging.** Start with a `.deb` and a tarball with the Swift libraries built in. Flatpak isolates apps from the home folder, so reading `~/.claude` would need an explicit permission.
+
+### The toolkit trial
+
+The same day view, over the shared `AppModel` and synthetic days, written once in SwiftCrossUI 0.11.0 and once in GTK 4 directly. Release builds with Swift 6.4 in an arm64 Ubuntu 24.04 container, software rendering, 10 minutes each:
+
+| | SwiftCrossUI | GTK 4 directly |
+|---|---|---|
+| Average CPU at idle | 0.75% | 0.13% |
+| Wake-ups a second at idle | 20 | 1 |
+| Private memory at idle | 40.9 to 43.0 MB, still rising | 37.0 MB, flat |
+| Private memory, 5 updates a second | 45 to 131 MB, still rising | 38.8 to 39.0 MB |
+| Average CPU, 5 updates a second | 44% | 2.2% |
+| Screen reader | reads the text; a chart cannot be given a description | reads the text and both charts' descriptions |
+| Packages needed beyond our own | 13 | none |
+| Code for the view | 175 lines | 140 lines |
+
+The bar was flat memory, idle CPU under the macOS gate of 1%, and a view a screen reader can read. SwiftCrossUI meets only the second. Its known leaks ([#818](https://github.com/moreSwift/swift-cross-ui/issues/818), [#790](https://github.com/moreSwift/swift-cross-ui/issues/790)) fit what was measured: about 35 KB for each update. It also polls Swift's main queue every 50 ms. Version 0.11.0 did not resolve as published, because two of its Android packages clash.
+
+For the GTK app, run Swift's main actor from GTK's loop: watch the descriptor from `_dispatch_get_main_queue_handle_4CF` and call `_dispatch_main_queue_callback_4CF` when it becomes readable. Read the descriptor first, or the loop spins at 80% CPU. These two functions are what Foundation's own run loop uses, but they are not a documented interface, so test them with each new Swift version.
+
+Not measured: a real desktop with a graphics card, a tray icon, and Orca itself. The screen reader result is the accessibility tree that Orca reads.
 
 ## What Windows needs beyond this
 
@@ -66,4 +87,4 @@ Swift itself supports Windows. The core does not build there yet, because it rel
 
 The first row is the largest. About 100 lines in six files call POSIX directly, and the recovery code depends on their exact guarantees. Move those calls behind a small folder type first, on macOS and Linux with their tests, then write the Windows version. Do not start by adding `#if os(Windows)` to the recovery code.
 
-The interface adds a notification-area icon and, if SwiftCrossUI is used, a fix for its open crash with Windows accessibility tools ([#787](https://github.com/moreSwift/swift-cross-ui/issues/787)).
+The interface adds a notification-area icon and native views. GTK also runs on Windows, but it does not look native there and has to be shipped with the app; decide when the core builds.
