@@ -46,9 +46,10 @@ final class WorkdayRidgeTests: XCTestCase {
 
     private func block(_ start: Double, _ end: Double, _ levels: [(end: Double, tier: WorkDensityTier)]) -> WorkdayTimelineBlock {
         var from = 0.0
-        return WorkdayTimelineBlock(startFraction: start, endFraction: end, title: "", projectIndex: nil, density: levels.map {
-            defer { from = $0.end }
-            return WorkdayDensityRun(startFraction: from, endFraction: $0.end, tier: $0.tier)
-        })
+        let density = levels.map { level in
+            defer { from = level.end }
+            return WorkdayDensityRun(startFraction: from, endFraction: level.end, tier: level.tier)
+        }
+        return WorkdayTimelineBlock(startFraction: start, endFraction: end, title: "", projectIndex: nil, density: density)
     }
 }
