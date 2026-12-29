@@ -147,9 +147,6 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         XCTAssertEqual(today.timeline.blocks[0].endFraction, 20.0 / 1440, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[1].startFraction, (8 * 60 + 40) / 1440.0, accuracy: 0.0001)
         XCTAssertEqual(today.timeline.blocks[1].title, "08:40–11:00, 2h 20m")
-        XCTAssertEqual(today.timeline.idleSpans.count, 2, "between the blocks and after the last; none before midnight's")
-        XCTAssertEqual(today.timeline.idleSpans.first?.upperBound, today.timeline.blocks[1].startFraction)
-        XCTAssertEqual(today.timeline.idleSpans.last?.upperBound, 1)
         XCTAssertEqual(try XCTUnwrap(today.timeline.nowFraction), (14 * 60 + 32) / 1440.0, accuracy: 0.0001)
 
         let yesterday = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(

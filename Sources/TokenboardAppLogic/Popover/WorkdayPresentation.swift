@@ -210,18 +210,6 @@ package struct WorkdayTimeline: Equatable, Sendable {
     package let marks: [WorkdayTimelineMark]
     package let nowFraction: Double?
     package let accessibilityTitle: String
-
-    /// The stretches between blocks, as fractions of the visible span.
-    package var idleSpans: [ClosedRange<Double>] {
-        var spans: [ClosedRange<Double>] = []
-        var end = 0.0
-        for block in blocks.sorted(by: { $0.startFraction < $1.startFraction }) {
-            if block.startFraction > end { spans.append(end...block.startFraction) }
-            end = max(end, block.endFraction)
-        }
-        if end < 1 { spans.append(end...1) }
-        return spans
-    }
 }
 
 /// One row of the Projects section. Rows are keyed by project id: two folders with the same name are two rows.

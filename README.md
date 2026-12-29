@@ -28,7 +28,7 @@
 </p>
 
 <table align="center"><tr>
-<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-today-light.png"><img src="docs/design/popover-today-dark.png" width="350" alt="Tokenboard's popover for today with synthetic data: 5h 36m estimated focus of 6h 30m active, a timeline of two focus blocks coloured by work density, a break suggested in 53 minutes, and four rows: usage of 312M tokens worth about $76.80 at API prices, the leading project, 38 tasks with +1.36K and −508 lines, and a week of 15h 40m."></picture></td>
+<td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-today-light.png"><img src="docs/design/popover-today-dark.png" width="350" alt="Tokenboard's popover for today with synthetic data: 5h 36m estimated focus of 6h 30m active, a timeline where two focus blocks rise like ridges, higher and brighter where work was denser, a break suggested in 53 minutes, and four rows: usage of 312M tokens worth about $76.80 at API prices, the leading project, 38 tasks with +1.36K and −508 lines, and a week of 15h 40m."></picture></td>
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-week-light.png"><img src="docs/design/popover-week-dark.png" width="350" alt="Tokenboard's This week page with synthetic data: 15h 40m of work against a usual 34 hours and a 48 hour limit, a bar per day, and insights against the user's typical week, such as 14 deep stretches up 40% and peak hours 13 to 17."></picture></td>
 </tr></table>
 
@@ -96,7 +96,7 @@ give that prompt to an agent. Never invent or guess model prices.
 | Section | What it tells you |
 | --- | --- |
 | **Estimated focus** | Focus time for the day, graded by work density. |
-| **Timeline** | Your focus blocks from morning to midnight, coloured from trickle to peak, with a "now" marker. Click it for **Pace**: time at each level, your day against your typical one, and your longest block. |
+| **Timeline** | Your focus blocks from morning to midnight as ridges that climb and change colour from trickle to peak, with a "now" marker. Click it for **Pace**: time at each level, your day against your typical one, and your longest block. |
 | **Usage** | Tokens and their API-equivalent cost. Click for the exact count and the split per model. |
 | **Projects** (opt-in) | The project that took most of your focus. Click for the day's top three with their tokens. |
 | **Output** | Prompts that got a response, and lines added and removed in your own git commits. Click for tool calls and repositories. |

@@ -429,7 +429,7 @@ struct WorkdayTimelineView: View {
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let marker = timeline.nowFraction.map { min(width - 2, width * CGFloat($0)) }
-                ZStack(alignment: .leading) {
+                ZStack(alignment: .bottomLeading) {
                     track(width: width)
                         .mask(alignment: .leading) { markerGap(at: marker) }
                     if let marker {
@@ -440,9 +440,9 @@ struct WorkdayTimelineView: View {
                     }
                 }
             }
-            .frame(height: WorkdayPopoverMetrics.timelineHeight + 8)
-            // The marker reaches 4 pt past the blocks on both sides without moving the layout.
-            .padding(.vertical, -4)
+            .frame(height: WorkdayPopoverMetrics.timelineHeight + 4)
+            // The marker reaches 4 pt above the highest ridge without moving the layout.
+            .padding(.top, -4)
             GeometryReader { proxy in
                 ForEach(Array(timeline.marks.enumerated()), id: \.offset) { index, mark in
                     hourLabel(mark, index: index, width: proxy.size.width)
@@ -475,17 +475,15 @@ struct WorkdayTimelineView: View {
             .offset(x: width * mark.fraction - shift)
     }
 
-    /// The blocks, joined by a thin line through the time without focus.
+    /// The blocks as ridges on the hour line.
     private func track(width: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            ForEach(Array(timeline.idleSpans.enumerated()), id: \.offset) { _, span in
-                Rectangle()
-                    .fill(Color(nsColor: .labelColor).opacity(0.14))
-                    .frame(width: width * (span.upperBound - span.lowerBound), height: 2)
-                    .offset(x: width * span.lowerBound)
-            }
+        ZStack(alignment: .bottomLeading) {
+            Capsule()
+                .fill(Color(nsColor: .labelColor).opacity(0.14))
+                .frame(width: width, height: 1.5)
             ForEach(Array(timeline.blocks.enumerated()), id: \.offset) { _, block in
-                RoundedRectangle(cornerRadius: 9)
+                let ridge = WorkdayRidge(block: block, width: width)
+                RidgeShape(ridge: ridge)
                     .fill(block.density.isEmpty
                         ? AnyShapeStyle(WorkdayProjectPalette.color(block.projectIndex))
                         : AnyShapeStyle(LinearGradient(
@@ -493,16 +491,13 @@ struct WorkdayTimelineView: View {
                             startPoint: .leading,
                             endPoint: .trailing
                         )))
-                    .frame(
-                        width: max(3, width * (block.endFraction - block.startFraction)),
-                        height: WorkdayPopoverMetrics.timelineHeight
-                    )
-                    .offset(x: width * block.startFraction)
+                    .frame(width: ridge.end - ridge.start, height: WorkdayPopoverMetrics.timelineHeight)
+                    .contentShape(Rectangle())
+                    .offset(x: ridge.start)
                     .help(block.title)
             }
         }
-        .frame(width: width, alignment: .leading)
-        .frame(maxHeight: .infinity)
+        .frame(width: width, height: WorkdayPopoverMetrics.timelineHeight, alignment: .bottomLeading)
     }
 
     /// Everything but 2 pt on both sides of the now marker, so it stands apart from a block that is still running.
@@ -517,6 +512,20 @@ struct WorkdayTimelineView: View {
         } else {
             Rectangle()
         }
+    }
+}
+
+/// A ridge standing on the bottom edge of its frame, which spans the block.
+private struct RidgeShape: Shape {
+    let ridge: WorkdayRidge
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addLines(ridge.points.map { point in
+            CGPoint(x: rect.minX + point.x - ridge.start, y: rect.maxY - rect.height * point.height)
+        })
+        path.closeSubpath()
+        return path
     }
 }
 
