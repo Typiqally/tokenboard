@@ -1,4 +1,5 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 extension AlertKind {

@@ -2,7 +2,7 @@ import Foundation
 import TokenboardCore
 
 @MainActor
-final class AppPreferences {
+package final class AppPreferences {
     private enum Key {
         static let selectedTokenScope = "selectedTokenScope"
         static let menuBarValue = "menuBarValue"
@@ -32,16 +32,16 @@ final class AppPreferences {
         ]
     }
 
-    let defaults: UserDefaults
+    package let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         for key in Key.removedKeys {
             defaults.removeObject(forKey: key)
         }
     }
 
-    var selectedTokenScope: UsageTokenScope {
+    package var selectedTokenScope: UsageTokenScope {
         get {
             defaults.string(forKey: Key.selectedTokenScope)
                 .flatMap(UsageTokenScope.init(rawValue:)) ?? .all
@@ -49,7 +49,7 @@ final class AppPreferences {
         set { defaults.set(newValue.rawValue, forKey: Key.selectedTokenScope) }
     }
 
-    var menuBarValue: MenuBarValue {
+    package var menuBarValue: MenuBarValue {
         get {
             if let stored = defaults.string(forKey: Key.menuBarValue)
                 .flatMap(MenuBarValue.init(rawValue:)) {
@@ -67,14 +67,14 @@ final class AppPreferences {
         }
     }
 
-    var densityColorScheme: DensityColorScheme {
+    package var densityColorScheme: DensityColorScheme {
         get {
             defaults.string(forKey: Key.densityColorScheme).flatMap(DensityColorScheme.init(rawValue:)) ?? .default
         }
         set { defaults.set(newValue.rawValue, forKey: Key.densityColorScheme) }
     }
 
-    var selectedDisplayCurrency: DisplayCurrency {
+    package var selectedDisplayCurrency: DisplayCurrency {
         get {
             defaults.string(forKey: Key.selectedDisplayCurrency)
                 .flatMap(DisplayCurrency.init(rawValue:)) ?? .usd
@@ -82,27 +82,27 @@ final class AppPreferences {
         set { defaults.set(newValue.rawValue, forKey: Key.selectedDisplayCurrency) }
     }
 
-    var historicalImportApproved: Bool {
+    package var historicalImportApproved: Bool {
         get { defaults.bool(forKey: Key.historicalImportApproved) }
         set { defaults.set(newValue, forKey: Key.historicalImportApproved) }
     }
 
-    var discordPresenceEnabled: Bool {
+    package var discordPresenceEnabled: Bool {
         get { defaults.bool(forKey: Key.discordPresenceEnabled) }
         set { defaults.set(newValue, forKey: Key.discordPresenceEnabled) }
     }
 
-    var projectTrackingEnabled: Bool {
+    package var projectTrackingEnabled: Bool {
         get { defaults.bool(forKey: Key.projectTrackingEnabled) }
         set { defaults.set(newValue, forKey: Key.projectTrackingEnabled) }
     }
 
-    var gitLineCountingEnabled: Bool {
+    package var gitLineCountingEnabled: Bool {
         get { defaults.object(forKey: Key.gitLineCountingEnabled) == nil || defaults.bool(forKey: Key.gitLineCountingEnabled) }
         set { defaults.set(newValue, forKey: Key.gitLineCountingEnabled) }
     }
 
-    var discordPresenceConsentVersion: Int {
+    package var discordPresenceConsentVersion: Int {
         get { defaults.integer(forKey: Key.discordPresenceConsentVersion) }
         set { defaults.set(newValue, forKey: Key.discordPresenceConsentVersion) }
     }

@@ -1,6 +1,7 @@
 import Foundation
 import TokenboardCore
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 
 /// A believable, fully synthetic working week for the README screenshots: a personal density baseline, focus on
 /// every weekday, git lines in three repositories and the Insights history. No real logs, paths or projects.

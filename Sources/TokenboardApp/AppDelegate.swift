@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor

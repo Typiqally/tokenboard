@@ -1,7 +1,8 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The app is AppKit and SwiftUI, so it exists only on macOS. Linux replaces two things macOS provides: CryptoKit, with
+// TokenboardCore reads and counts; TokenboardAppLogic is everything an app does with that short of drawing it. Both
+// build on macOS and Linux. The app itself is AppKit and SwiftUI, so it exists only on macOS. Linux replaces two things macOS provides: CryptoKit, with
 // Apple's swift-crypto, and a few calls glibc hides from Swift, with a C shim. macOS builds have no dependencies.
 #if os(Linux)
 let dependencies: [Package.Dependency] = [
@@ -11,6 +12,7 @@ let platformCoreDependencies: [Target.Dependency] = [
     "CLinuxSupport",
     .product(name: "Crypto", package: "swift-crypto")
 ]
+let platformAppLogicDependencies: [Target.Dependency] = ["CLinuxSupport"]
 let platformProducts: [Product] = [
     .executable(name: "tokenboard", targets: ["TokenboardCLI"])
 ]
@@ -22,12 +24,16 @@ let platformTargets: [Target] = [
 #else
 let dependencies: [Package.Dependency] = []
 let platformCoreDependencies: [Target.Dependency] = []
+let platformAppLogicDependencies: [Target.Dependency] = []
 let platformProducts: [Product] = [
     .executable(name: "TokenboardApp", targets: ["TokenboardApp"])
 ]
 let platformTargets: [Target] = [
-    .executableTarget(name: "TokenboardApp", dependencies: ["TokenboardCore"]),
-    .testTarget(name: "TokenboardAppTests", dependencies: ["TokenboardApp", "TokenboardCore"])
+    .executableTarget(name: "TokenboardApp", dependencies: ["TokenboardAppLogic", "TokenboardCore"]),
+    .testTarget(
+        name: "TokenboardAppTests",
+        dependencies: ["TokenboardApp", "TokenboardAppLogic", "TokenboardCore"]
+    )
 ]
 #endif
 
@@ -41,6 +47,8 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "TokenboardCore", dependencies: ["CSQLite"] + platformCoreDependencies),
-        .testTarget(name: "TokenboardCoreTests", dependencies: ["TokenboardCore"])
+        .testTarget(name: "TokenboardCoreTests", dependencies: ["TokenboardCore"]),
+        .target(name: "TokenboardAppLogic", dependencies: ["TokenboardCore"] + platformAppLogicDependencies),
+        .testTarget(name: "TokenboardAppLogicTests", dependencies: ["TokenboardAppLogic", "TokenboardCore"])
     ] + platformTargets
 )

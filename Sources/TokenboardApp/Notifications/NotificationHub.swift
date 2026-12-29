@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OSLog
+import TokenboardAppLogic
 import TokenboardCore
 import UserNotifications
 

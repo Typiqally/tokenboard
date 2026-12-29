@@ -1,7 +1,6 @@
-import Darwin
 import Foundation
 import XCTest
-@testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -298,43 +297,24 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
             withIntermediateDirectories: false
         )
 
-        listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        listener = LocalSocket.open()
         guard listener >= 0 else { throw DiscordIPCTestError.socketFailure }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = socketPath.utf8CString.map { UInt8(bitPattern: $0) }
-        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
-            Darwin.close(listener)
-            throw DiscordIPCTestError.socketFailure
-        }
-        withUnsafeMutableBytes(of: &address.sun_path) { destination in
-            destination.copyBytes(from: bytes)
-        }
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        let didBind = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(
-                    listener,
-                    $0,
-                    socklen_t(MemoryLayout<sockaddr_un>.size)
-                ) == 0
-            }
-        }
-        guard didBind, Darwin.listen(listener, 1) == 0 else {
-            Darwin.close(listener)
+        let descriptor = listener
+        let didBind = LocalSocket.withAddress(socketPath) { bind(descriptor, $0, $1) == 0 } ?? false
+        guard didBind, listen(listener, 1) == 0 else {
+            LocalSocket.close(listener)
             throw DiscordIPCTestError.socketFailure
         }
     }
 
     func captureExchange() async throws -> DiscordIPCExchange {
         try await Task.detached(priority: .utility) { [listener] in
-            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-            guard Darwin.poll(&ready, 1, 5_000) > 0 else {
+            guard LocalSocket.waitUntilReadable(listener, timeoutMilliseconds: 5_000) else {
                 throw DiscordIPCTestError.timeout
             }
-            let connection = Darwin.accept(listener, nil, nil)
+            let connection = accept(listener, nil, nil)
             guard connection >= 0 else { throw DiscordIPCTestError.socketFailure }
-            defer { Darwin.close(connection) }
+            defer { LocalSocket.close(connection) }
 
             let handshake = try Self.readFrame(from: connection)
             guard handshake.opcode == .handshake else {
@@ -371,8 +351,7 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
     }
 
     func close() {
-        _ = Darwin.shutdown(listener, SHUT_RDWR)
-        Darwin.close(listener)
+        LocalSocket.shutdownAndClose(listener)
         try? FileManager.default.removeItem(atPath: directory)
     }
 
@@ -400,16 +379,10 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         try result.withUnsafeMutableBytes { bytes in
             guard let address = bytes.baseAddress else { return }
             while offset < count {
-                var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-                guard Darwin.poll(&ready, 1, 5_000) > 0 else {
+                guard LocalSocket.waitUntilReadable(descriptor, timeoutMilliseconds: 5_000) else {
                     throw DiscordIPCTestError.timeout
                 }
-                let received = Darwin.recv(
-                    descriptor,
-                    address.advanced(by: offset),
-                    count - offset,
-                    0
-                )
+                let received = LocalSocket.receive(descriptor, address.advanced(by: offset), count - offset)
                 guard received > 0 else { throw DiscordIPCTestError.socketFailure }
                 offset += received
             }
@@ -422,7 +395,7 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
             guard var address = bytes.baseAddress else { return }
             var remaining = bytes.count
             while remaining > 0 {
-                let sent = Darwin.send(descriptor, address, remaining, 0)
+                let sent = LocalSocket.send(descriptor, address, remaining)
                 guard sent > 0 else { throw DiscordIPCTestError.socketFailure }
                 remaining -= sent
                 address = address.advanced(by: sent)

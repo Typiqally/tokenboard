@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -22,5 +23,14 @@ final class SourceGrantControllerTests: XCTestCase {
             ),
             home.appending(path: ".codex/sessions", directoryHint: .isDirectory)
         )
+    }
+
+    /// The access itself needs a sandboxed app, so this holds what is asked for: read-only, and kept across launches.
+    func testBookmarksAreSecurityScopedAndReadOnly() {
+        XCTAssertEqual(
+            SecurityScopedBookmarkAccess.creationOptions,
+            [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
+        )
+        XCTAssertEqual(SecurityScopedBookmarkAccess.resolutionOptions, [.withSecurityScope])
     }
 }

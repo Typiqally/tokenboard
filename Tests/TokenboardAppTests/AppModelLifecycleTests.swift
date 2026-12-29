@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -1953,7 +1954,7 @@ private final class BlockingDiscoveryGate: @unchecked Sendable {
     }
 }
 
-private final class LifecycleBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
+private final class LifecycleBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
     private let recorder: ReplacementRecorder?
     var roots: [Data: URL] = [:]
     private var starts = 0
@@ -1962,11 +1963,8 @@ private final class LifecycleBookmarkAccess: SecurityScopedBookmarkAccessing, @u
 
     init(recorder: ReplacementRecorder?) { self.recorder = recorder }
 
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data([9]) }
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) throws -> ResolvedSourceBookmark {
+    func makeBookmark(for url: URL) -> Data { Data([9]) }
+    func resolveBookmark(_ data: Data) throws -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(url: roots[data]!, isStale: false)
     }
     func startAccessing(_ url: URL) -> Bool { starts += 1; return true }

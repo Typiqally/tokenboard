@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 /// The real ledger, scanner, coordinator, service and `/usr/bin/git` behind the app's protocols, so a no-op

@@ -1,4 +1,5 @@
 import AppKit
+import TokenboardAppLogic
 import TokenboardCore
 
 /// What ⚙︎ → Workload shows. Whether reminders are delivered is chosen under ⚙︎ → Notifications.

@@ -1,4 +1,5 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 enum OnboardingCopy {

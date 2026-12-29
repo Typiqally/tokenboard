@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -1360,7 +1361,7 @@ private actor RuntimePricingInbox: AppPricingInboxWatching {
     func exportCurrentSnapshot() {}
 }
 
-private final class RuntimeBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
+private final class RuntimeBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
     private let recorder: OrderedRecorder
     var roots: [Data: URL] = [:]
     private(set) var startCount = 0
@@ -1368,11 +1369,8 @@ private final class RuntimeBookmarkAccess: SecurityScopedBookmarkAccessing, @unc
 
     init(recorder: OrderedRecorder) { self.recorder = recorder }
 
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data([9]) }
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) throws -> ResolvedSourceBookmark {
+    func makeBookmark(for url: URL) -> Data { Data([9]) }
+    func resolveBookmark(_ data: Data) throws -> ResolvedSourceBookmark {
         let provider = data == Data([1]) ? Provider.claudeCode : .codex
         recorder.append("grant.resolve.\(provider.rawValue)")
         return ResolvedSourceBookmark(url: roots[data]!, isStale: false)

@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor

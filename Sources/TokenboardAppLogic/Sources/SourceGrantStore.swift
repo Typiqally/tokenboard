@@ -1,67 +1,39 @@
 import Foundation
 import TokenboardCore
 
-enum SourceGrantError: Error, Equatable {
+package enum SourceGrantError: Error, Equatable {
     case accessDenied
     case staleBookmark
 }
 
-struct ResolvedSourceBookmark: Equatable, Sendable {
-    let url: URL
-    let isStale: Bool
+package struct ResolvedSourceBookmark: Equatable, Sendable {
+    package let url: URL
+    package let isStale: Bool
+
+    package init(url: URL, isStale: Bool) {
+        self.url = url
+        self.isStale = isStale
+    }
 }
 
-protocol SecurityScopedBookmarkAccessing: Sendable {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) throws -> Data
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) throws -> ResolvedSourceBookmark
+/// Remembers read-only access to a folder the user chose, across launches. A sandboxed Mac app needs a
+/// security-scoped bookmark for that; elsewhere the path is enough.
+package protocol SourceBookmarkAccessing: Sendable {
+    func makeBookmark(for url: URL) throws -> Data
+    func resolveBookmark(_ data: Data) throws -> ResolvedSourceBookmark
     func startAccessing(_ url: URL) -> Bool
     func stopAccessing(_ url: URL)
 }
 
-private struct FoundationSecurityScopedBookmarkAccess: SecurityScopedBookmarkAccessing {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) throws -> Data {
-        try url.bookmarkData(
-            options: options,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-    }
-
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) throws -> ResolvedSourceBookmark {
-        var isStale = false
-        let url = try URL(
-            resolvingBookmarkData: data,
-            options: options,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
-        return ResolvedSourceBookmark(url: url, isStale: isStale)
-    }
-
-    func startAccessing(_ url: URL) -> Bool {
-        url.startAccessingSecurityScopedResource()
-    }
-
-    func stopAccessing(_ url: URL) {
-        url.stopAccessingSecurityScopedResource()
-    }
-}
-
 @MainActor
-final class ActiveSourceGrant {
-    let root: URL
-    private let access: any SecurityScopedBookmarkAccessing
+package final class ActiveSourceGrant {
+    package let root: URL
+    private let access: any SourceBookmarkAccessing
     private var isAccessing = false
 
-    init(
+    package init(
         root: URL,
-        access: any SecurityScopedBookmarkAccessing = FoundationSecurityScopedBookmarkAccess()
+        access: any SourceBookmarkAccessing
     ) throws {
         self.root = root
         self.access = access
@@ -77,7 +49,7 @@ final class ActiveSourceGrant {
         }
     }
 
-    func close() {
+    package func close() {
         guard isAccessing else { return }
         access.stopAccessing(root)
         isAccessing = false
@@ -85,9 +57,9 @@ final class ActiveSourceGrant {
 }
 
 @MainActor
-final class PreparedSourceGrant {
-    let provider: Provider
-    let root: URL
+package final class PreparedSourceGrant {
+    package let provider: Provider
+    package let root: URL
     fileprivate let bookmarkData: Data
     private var activeGrant: ActiveSourceGrant?
 
@@ -103,7 +75,7 @@ final class PreparedSourceGrant {
         self.activeGrant = activeGrant
     }
 
-    func close() {
+    package func close() {
         activeGrant?.close()
         activeGrant = nil
     }
@@ -116,21 +88,21 @@ final class PreparedSourceGrant {
 }
 
 @MainActor
-final class SourceGrantStore {
+package final class SourceGrantStore {
     private let defaults: UserDefaults
-    private let bookmarkAccess: any SecurityScopedBookmarkAccessing
+    private let bookmarkAccess: any SourceBookmarkAccessing
 
-    init(
+    package init(
         defaults: UserDefaults = .standard,
-        bookmarkAccess: any SecurityScopedBookmarkAccessing = FoundationSecurityScopedBookmarkAccess()
+        bookmarkAccess: any SourceBookmarkAccessing
     ) {
         self.defaults = defaults
         self.bookmarkAccess = bookmarkAccess
     }
 
-    func grant(for provider: Provider) throws -> URL? {
+    package func grant(for provider: Provider) throws -> URL? {
         guard let data = defaults.data(forKey: bookmarkKey(for: provider)) else { return nil }
-        let resolved = try bookmarkAccess.resolveBookmark(data, options: .withSecurityScope)
+        let resolved = try bookmarkAccess.resolveBookmark(data)
         let url = resolved.url.standardizedFileURL
         if resolved.isStale {
             let didAccess = bookmarkAccess.startAccessing(url)
@@ -143,20 +115,14 @@ final class SourceGrantStore {
         return url
     }
 
-    func save(url: URL, for provider: Provider) throws {
-        let data = try bookmarkAccess.makeBookmark(
-            for: url,
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
-        )
+    package func save(url: URL, for provider: Provider) throws {
+        let data = try bookmarkAccess.makeBookmark(for: url)
         defaults.set(data, forKey: bookmarkKey(for: provider))
     }
 
-    func prepareGrant(url: URL, for provider: Provider) throws -> PreparedSourceGrant {
+    package func prepareGrant(url: URL, for provider: Provider) throws -> PreparedSourceGrant {
         let root = url.standardizedFileURL
-        let bookmarkData = try bookmarkAccess.makeBookmark(
-            for: root,
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
-        )
+        let bookmarkData = try bookmarkAccess.makeBookmark(for: root)
         let activeGrant = try ActiveSourceGrant(root: root, access: bookmarkAccess)
         return PreparedSourceGrant(
             provider: provider,
@@ -166,22 +132,22 @@ final class SourceGrantStore {
         )
     }
 
-    func activate(_ prepared: PreparedSourceGrant, for provider: Provider) -> ActiveSourceGrant {
+    package func activate(_ prepared: PreparedSourceGrant, for provider: Provider) -> ActiveSourceGrant {
         precondition(prepared.provider == provider, "prepared grant provider mismatch")
         return prepared.takeActiveGrant()
     }
 
-    func commitBookmark(_ prepared: PreparedSourceGrant, for provider: Provider) {
+    package func commitBookmark(_ prepared: PreparedSourceGrant, for provider: Provider) {
         precondition(prepared.provider == provider, "prepared grant provider mismatch")
         defaults.set(prepared.bookmarkData, forKey: bookmarkKey(for: provider))
     }
 
-    func openGrant(for provider: Provider) throws -> ActiveSourceGrant? {
+    package func openGrant(for provider: Provider) throws -> ActiveSourceGrant? {
         guard let root = try grant(for: provider) else { return nil }
         return try ActiveSourceGrant(root: root, access: bookmarkAccess)
     }
 
-    func revoke(_ provider: Provider) {
+    package func revoke(_ provider: Provider) {
         defaults.removeObject(forKey: bookmarkKey(for: provider))
     }
 

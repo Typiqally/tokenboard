@@ -1,4 +1,5 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 /// How long ago the last successful local scan finished.

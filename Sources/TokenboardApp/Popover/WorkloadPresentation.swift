@@ -1,4 +1,5 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 /// The pace meter under the hero: the selected day's estimated focus against the user's typical band.

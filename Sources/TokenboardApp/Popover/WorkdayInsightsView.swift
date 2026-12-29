@@ -1,4 +1,5 @@
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 /// The Insights tab: three rows of paired stats, each with a five-window mini chart and its change against the

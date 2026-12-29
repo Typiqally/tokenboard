@@ -1,5 +1,5 @@
 import XCTest
-@testable import TokenboardApp
+@testable import TokenboardAppLogic
 
 @MainActor
 final class DiscordPresenceConcurrencyTests: XCTestCase {

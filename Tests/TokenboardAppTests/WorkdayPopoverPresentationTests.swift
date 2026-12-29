@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor

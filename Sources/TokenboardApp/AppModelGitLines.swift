@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TokenboardAppLogic
 import TokenboardCore
 
 /// Lines from git: when they are read, and turning the setting on and off.

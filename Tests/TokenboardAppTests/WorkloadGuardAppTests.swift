@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 /// The workload guard in the app: preferences, presentation copy, the ⚙︎ submenu, notifications and the five
@@ -816,9 +817,9 @@ private actor GuardInbox: AppPricingInboxWatching {
     func exportCurrentSnapshot() {}
 }
 
-private final class GuardBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data() }
-    func resolveBookmark(_ data: Data, options: URL.BookmarkResolutionOptions) -> ResolvedSourceBookmark {
+private final class GuardBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
+    func makeBookmark(for url: URL) -> Data { Data() }
+    func resolveBookmark(_ data: Data) -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(url: URL(fileURLWithPath: "/tmp"), isStale: false)
     }
     func startAccessing(_ url: URL) -> Bool { true }

@@ -3,6 +3,7 @@ import SwiftUI
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
@@ -641,12 +642,9 @@ private actor PresentationInbox: AppPricingInboxWatching {
     func exportCurrentSnapshot() {}
 }
 
-private final class PresentationBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
-    func makeBookmark(for url: URL, options: URL.BookmarkCreationOptions) -> Data { Data() }
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) -> ResolvedSourceBookmark {
+private final class PresentationBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
+    func makeBookmark(for url: URL) -> Data { Data() }
+    func resolveBookmark(_ data: Data) -> ResolvedSourceBookmark {
         ResolvedSourceBookmark(url: URL(fileURLWithPath: "/tmp"), isStale: false)
     }
     func startAccessing(_ url: URL) -> Bool { true }

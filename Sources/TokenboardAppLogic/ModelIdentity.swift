@@ -3,7 +3,7 @@ import TokenboardCore
 
 /// Who makes a model, which decides its logo. Derived from the model identifier rather than from the provider that
 /// logged it: a coding agent can run another vendor's model.
-enum ModelMaker: Hashable, Sendable {
+package enum ModelMaker: Hashable, Sendable {
     case claude
     case openAI
     case other
@@ -12,16 +12,16 @@ enum ModelMaker: Hashable, Sendable {
 /// A readable name for a logged model identifier: `claude-haiku-4-5-20251001` reads `Haiku 4.5`, `gpt-6.3-astra`
 /// reads `GPT-6.3 Astra`. Works from the vendors' naming patterns, so a new release needs no update here; an
 /// identifier that fits none is shown as it is rather than guessed.
-struct ModelIdentity: Hashable, Sendable {
-    static let unidentifiedName = "Unidentified model"
+package struct ModelIdentity: Hashable, Sendable {
+    package static let unidentifiedName = "Unidentified model"
 
     /// Beside its logo, a Claude model goes by its family: `Opus 5.5`.
-    let name: String
+    package let name: String
     /// The full name where no logo shows it: `Claude Opus 5.5`.
-    let spokenName: String
-    let maker: ModelMaker
+    package let spokenName: String
+    package let maker: ModelMaker
 
-    init(observedModelID id: String) {
+    package init(observedModelID id: String) {
         if ModelIdentifierPolicy.isOpaqueUnknown(id) {
             self.init(name: Self.unidentifiedName, maker: .other)
             return

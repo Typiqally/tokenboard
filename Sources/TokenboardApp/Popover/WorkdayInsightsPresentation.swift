@@ -1,4 +1,5 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 /// One stat on the Insights tab: this window's value, a five-window mini chart and the change against the typical.

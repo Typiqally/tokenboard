@@ -1,27 +1,26 @@
-import Combine
 import Foundation
 import TokenboardCore
 
-struct DiscordPresenceButton: Equatable, Sendable {
-    let label: String
-    let url: String
+package struct DiscordPresenceButton: Equatable, Sendable {
+    package let label: String
+    package let url: String
 }
 
-struct DiscordPresenceActivity: Equatable, Sendable {
-    let details: String
-    let state: String
-    let largeImageKey: String
-    let largeImageText: String
-    let buttons: [DiscordPresenceButton]
+package struct DiscordPresenceActivity: Equatable, Sendable {
+    package let details: String
+    package let state: String
+    package let largeImageKey: String
+    package let largeImageText: String
+    package let buttons: [DiscordPresenceButton]
 }
 
-enum DiscordPresencePresentation {
-    static let consentVersion = 4
+package enum DiscordPresencePresentation {
+    package static let consentVersion = 4
     /// The Rich Presence asset key of the Tokenboard mark uploaded to the Discord application.
-    static let largeImageKey = "tokenboard"
-    static let disclosure = "Discord may show this activity on your profile, in friend lists, and in server member lists. Tokenboard publishes today's estimated focus time, task count, and token total with the Tokenboard mark. It never publishes project names, prompts, or file paths. Tokenboard publishes only this preview and a static link to its public GitHub repository through the local Discord desktop client."
+    package static let largeImageKey = "tokenboard"
+    package static let disclosure = "Discord may show this activity on your profile, in friend lists, and in server member lists. Tokenboard publishes today's estimated focus time, task count, and token total with the Tokenboard mark. It never publishes project names, prompts, or file paths. Tokenboard publishes only this preview and a static link to its public GitHub repository through the local Discord desktop client."
 
-    static func activity(
+    package static func activity(
         tokenTotal: Int64,
         estimatedFocusMinutes: Int?,
         taskCount: Int64 = 0
@@ -55,16 +54,16 @@ enum DiscordPresencePresentation {
         )
     }
 
-    static func accessibilityPreview(_ activity: DiscordPresenceActivity) -> String {
+    package static func accessibilityPreview(_ activity: DiscordPresenceActivity) -> String {
         let action = activity.buttons.first.map { " Action: \($0.label)." } ?? ""
         return "Playing Tokenboard. \(activity.details). \(activity.state).\(action)"
     }
 }
 
-struct DiscordApplicationConfiguration: Equatable, Sendable {
-    let applicationID: String
+package struct DiscordApplicationConfiguration: Equatable, Sendable {
+    package let applicationID: String
 
-    init?(applicationID: String) {
+    package init?(applicationID: String) {
         guard (17...20).contains(applicationID.count),
               applicationID.utf8.allSatisfy({ (48...57).contains($0) }),
               applicationID != String(repeating: "0", count: applicationID.count) else {
@@ -73,7 +72,7 @@ struct DiscordApplicationConfiguration: Equatable, Sendable {
         self.applicationID = applicationID
     }
 
-    static func load(from bundle: Bundle = .main) -> DiscordApplicationConfiguration? {
+    package static func load(from bundle: Bundle = .main) -> DiscordApplicationConfiguration? {
         guard let value = bundle.object(
             forInfoDictionaryKey: "TokenboardDiscordApplicationID"
         ) as? String else { return nil }
@@ -81,7 +80,7 @@ struct DiscordApplicationConfiguration: Equatable, Sendable {
     }
 }
 
-enum DiscordPresenceStatus: Equatable, Sendable {
+package enum DiscordPresenceStatus: Equatable, Sendable {
     case disabled
     case connecting
     case connected
@@ -89,7 +88,7 @@ enum DiscordPresenceStatus: Equatable, Sendable {
     case failed
     case unavailable
 
-    var title: String {
+    package var title: String {
         switch self {
         case .disabled: "Off"
         case .connecting: "Connecting…"
@@ -101,7 +100,7 @@ enum DiscordPresenceStatus: Equatable, Sendable {
     }
 }
 
-enum DiscordPresenceClientError: Error, Equatable, Sendable {
+package enum DiscordPresenceClientError: Error, Equatable, Sendable {
     case discordNotRunning
     case connectionFailed
     case invalidConfiguration
@@ -109,25 +108,25 @@ enum DiscordPresenceClientError: Error, Equatable, Sendable {
     case payloadTooLarge
 }
 
-protocol DiscordPresenceClient: Sendable {
+package protocol DiscordPresenceClient: Sendable {
     func connect(applicationID: String) async throws
     func setActivity(_ activity: DiscordPresenceActivity?) async throws
     func disconnect() async
 }
 
 @MainActor
-final class DiscordPresenceCoordinator: ObservableObject {
-    @Published private(set) var status: DiscordPresenceStatus = .disabled
-    @Published private(set) var isEnabled = false
-    @Published private(set) var currentActivity: DiscordPresenceActivity?
+package final class DiscordPresenceCoordinator {
+    package private(set) var status: DiscordPresenceStatus = .disabled
+    package private(set) var isEnabled = false
+    package private(set) var currentActivity: DiscordPresenceActivity?
 
-    var isConfigured: Bool { configuration != nil }
+    package var isConfigured: Bool { configuration != nil }
 
     private let configuration: DiscordApplicationConfiguration?
     private let client: any DiscordPresenceClient
     private var publishedActivity: DiscordPresenceActivity?
 
-    init(
+    package init(
         configuration: DiscordApplicationConfiguration?,
         client: any DiscordPresenceClient
     ) {
@@ -147,7 +146,7 @@ final class DiscordPresenceCoordinator: ObservableObject {
     private var disconnectedStatus: DiscordPresenceStatus = .disabled
     private var intentRevision: UInt64 = 0
 
-    func setEnabled(_ enabled: Bool, activity: DiscordPresenceActivity) async {
+    package func setEnabled(_ enabled: Bool, activity: DiscordPresenceActivity) async {
         currentActivity = activity
         intentRevision &+= 1
         isEnabled = enabled && configuration != nil
@@ -160,13 +159,13 @@ final class DiscordPresenceCoordinator: ObservableObject {
         await synchronize()
     }
 
-    func update(_ activity: DiscordPresenceActivity) async {
+    package func update(_ activity: DiscordPresenceActivity) async {
         currentActivity = activity
         guard isEnabled, worker == nil, connected else { return }
         await synchronize()
     }
 
-    func retry() async {
+    package func retry() async {
         guard isEnabled else { return }
         intentRevision &+= 1
         disconnectRequested = true
@@ -174,7 +173,7 @@ final class DiscordPresenceCoordinator: ObservableObject {
         await synchronize()
     }
 
-    func discordBecameUnavailable() async {
+    package func discordBecameUnavailable() async {
         guard isEnabled else { return }
         intentRevision &+= 1
         disconnectRequested = true
@@ -183,7 +182,7 @@ final class DiscordPresenceCoordinator: ObservableObject {
         await synchronize()
     }
 
-    func shutdown() async {
+    package func shutdown() async {
         intentRevision &+= 1
         isEnabled = false
         shouldConnect = false
@@ -254,7 +253,7 @@ final class DiscordPresenceCoordinator: ObservableObject {
     }
 }
 
-enum DiscordIPCOpcode: UInt32, Equatable, Sendable {
+package enum DiscordIPCOpcode: UInt32, Equatable, Sendable {
     case handshake = 0
     case frame = 1
     case close = 2
@@ -262,15 +261,15 @@ enum DiscordIPCOpcode: UInt32, Equatable, Sendable {
     case pong = 4
 }
 
-struct DiscordIPCFrame: Equatable, Sendable {
-    let opcode: DiscordIPCOpcode
-    let payload: Data
+package struct DiscordIPCFrame: Equatable, Sendable {
+    package let opcode: DiscordIPCOpcode
+    package let payload: Data
 }
 
-enum DiscordIPCFrameCodec {
-    static let maximumPayloadSize = 65_536
+package enum DiscordIPCFrameCodec {
+    package static let maximumPayloadSize = 65_536
 
-    static func encode(
+    package static func encode(
         opcode: DiscordIPCOpcode,
         payload: Data
     ) throws -> Data {
@@ -284,7 +283,7 @@ enum DiscordIPCFrameCodec {
         return result
     }
 
-    static func decodeAvailableFrames(
+    package static func decodeAvailableFrames(
         from buffer: inout Data
     ) throws -> [DiscordIPCFrame] {
         var frames: [DiscordIPCFrame] = []
@@ -322,8 +321,8 @@ enum DiscordIPCFrameCodec {
     }
 }
 
-enum DiscordIPCEndpointDiscovery {
-    static func candidates(environment: [String: String]) -> [String] {
+package enum DiscordIPCEndpointDiscovery {
+    package static func candidates(environment: [String: String]) -> [String] {
         let names = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
         var roots = names.compactMap { environment[$0] }
         roots.append("/tmp")
@@ -337,15 +336,15 @@ enum DiscordIPCEndpointDiscovery {
     }
 }
 
-enum DiscordRPCMessage {
-    static func handshake(applicationID: String) throws -> Data {
+package enum DiscordRPCMessage {
+    package static func handshake(applicationID: String) throws -> Data {
         try JSONSerialization.data(
             withJSONObject: ["v": 1, "client_id": applicationID],
             options: [.sortedKeys]
         )
     }
 
-    static func activity(
+    package static func activity(
         _ activity: DiscordPresenceActivity?,
         processID: Int32,
         nonce: String

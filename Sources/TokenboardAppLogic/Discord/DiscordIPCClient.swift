@@ -1,15 +1,14 @@
-import Darwin
 import Foundation
 
-actor DiscordIPCClient: DiscordPresenceClient {
+package actor DiscordIPCClient: DiscordPresenceClient {
     private let environment: [String: String]?
     private var connection: DiscordSocketConnection?
 
-    init(environment: [String: String]? = nil) {
+    package init(environment: [String: String]? = nil) {
         self.environment = environment
     }
 
-    func connect(applicationID: String) async throws {
+    package func connect(applicationID: String) async throws {
         guard DiscordApplicationConfiguration(applicationID: applicationID) != nil else {
             throw DiscordPresenceClientError.invalidConfiguration
         }
@@ -59,7 +58,7 @@ actor DiscordIPCClient: DiscordPresenceClient {
         }
     }
 
-    func setActivity(_ activity: DiscordPresenceActivity?) async throws {
+    package func setActivity(_ activity: DiscordPresenceActivity?) async throws {
         guard let connection else { throw DiscordPresenceClientError.discordNotRunning }
         let message = try DiscordRPCMessage.activity(
             activity,
@@ -72,7 +71,7 @@ actor DiscordIPCClient: DiscordPresenceClient {
         }.value
     }
 
-    func disconnect() async {
+    package func disconnect() async {
         connection?.close()
         connection = nil
     }
@@ -96,32 +95,16 @@ private final class DiscordSocketConnection: @unchecked Sendable {
         var foundOwnedSocket = false
         for path in candidates {
             var metadata = stat()
-            guard Darwin.lstat(path, &metadata) == 0,
+            guard lstat(path, &metadata) == 0,
                   metadata.st_mode & S_IFMT == S_IFSOCK,
                   metadata.st_uid == geteuid() else { continue }
             foundOwnedSocket = true
 
-            let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+            let descriptor = LocalSocket.open()
             guard descriptor >= 0 else { continue }
-            var noSignal: Int32 = 1
-            _ = withUnsafePointer(to: &noSignal) {
-                setsockopt(
-                    descriptor,
-                    SOL_SOCKET,
-                    SO_NOSIGPIPE,
-                    $0,
-                    socklen_t(MemoryLayout<Int32>.size)
-                )
-            }
-            guard connect(descriptor: descriptor, path: path) else {
-                Darwin.close(descriptor)
-                continue
-            }
-            var peerUserID: uid_t = 0
-            var peerGroupID: gid_t = 0
-            guard getpeereid(descriptor, &peerUserID, &peerGroupID) == 0,
-                  peerUserID == geteuid() else {
-                Darwin.close(descriptor)
+            guard LocalSocket.connect(descriptor, to: path),
+                  LocalSocket.peerUserID(descriptor) == geteuid() else {
+                LocalSocket.close(descriptor)
                 continue
             }
             return DiscordSocketConnection(descriptor: descriptor)
@@ -138,7 +121,7 @@ private final class DiscordSocketConnection: @unchecked Sendable {
                 guard var pointer = rawBuffer.baseAddress else { return }
                 var remaining = rawBuffer.count
                 while remaining > 0 {
-                    let written = Darwin.send(descriptor, pointer, remaining, 0)
+                    let written = LocalSocket.send(descriptor, pointer, remaining)
                     if written < 0, errno == EINTR { continue }
                     guard written > 0 else {
                         throw DiscordPresenceClientError.connectionFailed
@@ -199,8 +182,7 @@ private final class DiscordSocketConnection: @unchecked Sendable {
                 return current
             }
             guard descriptor >= 0 else { return }
-            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
-            Darwin.close(descriptor)
+            LocalSocket.shutdownAndClose(descriptor)
         }
     }
 
@@ -215,19 +197,11 @@ private final class DiscordSocketConnection: @unchecked Sendable {
         try result.withUnsafeMutableBytes { rawBuffer in
             guard let baseAddress = rawBuffer.baseAddress else { return }
             while offset < count {
-                if let timeoutMilliseconds {
-                    var item = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-                    let pollResult = Darwin.poll(&item, 1, timeoutMilliseconds)
-                    guard pollResult > 0, item.revents & Int16(POLLIN) != 0 else {
-                        throw DiscordPresenceClientError.connectionFailed
-                    }
+                if let timeoutMilliseconds,
+                   !LocalSocket.waitUntilReadable(descriptor, timeoutMilliseconds: timeoutMilliseconds) {
+                    throw DiscordPresenceClientError.connectionFailed
                 }
-                let received = Darwin.recv(
-                    descriptor,
-                    baseAddress.advanced(by: offset),
-                    count - offset,
-                    0
-                )
+                let received = LocalSocket.receive(descriptor, baseAddress.advanced(by: offset), count - offset)
                 if received < 0, errno == EINTR { continue }
                 guard received > 0 else {
                     throw DiscordPresenceClientError.connectionFailed
@@ -242,25 +216,5 @@ private final class DiscordSocketConnection: @unchecked Sendable {
         let current = descriptorLock.withLock { descriptor }
         guard current >= 0 else { throw DiscordPresenceClientError.connectionFailed }
         return current
-    }
-
-    private static func connect(descriptor: Int32, path: String) -> Bool {
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = path.utf8CString.map { UInt8(bitPattern: $0) }
-        guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { return false }
-        withUnsafeMutableBytes(of: &address.sun_path) { destination in
-            destination.copyBytes(from: bytes)
-        }
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        return withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(
-                    descriptor,
-                    $0,
-                    socklen_t(MemoryLayout<sockaddr_un>.size)
-                ) == 0
-            }
-        }
     }
 }

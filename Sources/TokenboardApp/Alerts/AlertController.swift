@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import TokenboardAppLogic
 import TokenboardCore
 
 /// Changes from ⚙︎ → Notifications.

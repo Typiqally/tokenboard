@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor

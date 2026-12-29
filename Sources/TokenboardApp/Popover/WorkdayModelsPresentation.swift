@@ -1,4 +1,5 @@
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 /// One row of the Models list.

@@ -1,4 +1,5 @@
 import AppKit
+import TokenboardAppLogic
 import TokenboardCore
 
 /// What ⚙︎ → Notifications shows.

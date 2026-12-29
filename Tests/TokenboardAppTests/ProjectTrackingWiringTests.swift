@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 /// The real ledger, scanner and coordinator behind the app's protocols, so a no-op protocol default can never

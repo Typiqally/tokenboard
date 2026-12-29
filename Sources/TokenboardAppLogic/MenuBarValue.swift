@@ -1,12 +1,12 @@
 import TokenboardCore
 
 /// What the menu bar item shows next to the dial.
-enum MenuBarValue: String, CaseIterable, Sendable {
+package enum MenuBarValue: String, CaseIterable, Sendable {
     case focusTime = "focus_time"
     case tokens
     case apiValue = "api_value"
 
-    var title: String {
+    package var title: String {
         switch self {
         case .focusTime: "Focus Time"
         case .tokens: "Tokens"
@@ -15,7 +15,7 @@ enum MenuBarValue: String, CaseIterable, Sendable {
     }
 
     /// The token-summary metric behind the value; focus time is not a token metric.
-    var displayMetric: DisplayMetric {
+    package var displayMetric: DisplayMetric {
         self == .apiValue ? .apiValue : .tokens
     }
 }

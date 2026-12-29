@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TokenboardAppLogic
 import TokenboardCore
 
 extension WorkloadNudgeKind {

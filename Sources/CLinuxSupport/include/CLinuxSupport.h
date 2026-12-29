@@ -10,4 +10,7 @@ int tokenboard_rename_exclusively(int directory, const char *old_name, const cha
 /// `O_PATH`: a descriptor that only names a directory, and needs search permission rather than read permission.
 int tokenboard_open_path_flag(void);
 
+/// `SO_PEERCRED`: the user at the other end of a connected Unix domain socket. Returns 0, or -1 with `errno` set.
+int tokenboard_peer_user_id(int descriptor, unsigned int *user_id);
+
 #endif

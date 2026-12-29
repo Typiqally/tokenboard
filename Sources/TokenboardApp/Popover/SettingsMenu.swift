@@ -1,4 +1,5 @@
 import AppKit
+import TokenboardAppLogic
 import TokenboardCore
 
 /// Everything the ⚙︎ menu shows, derived from model state so it can be checked without AppKit.

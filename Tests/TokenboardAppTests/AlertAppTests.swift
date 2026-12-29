@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import XCTest
 @testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 /// Alerts in the app: delivery through the shared hub, copy, the ⚙︎ → Notifications submenu and stored choices.

@@ -1,11 +1,11 @@
 import Foundation
 import XCTest
-@testable import TokenboardApp
+@testable import TokenboardAppLogic
 import TokenboardCore
 
 @MainActor
 final class SourceGrantStoreTests: XCTestCase {
-    func testUsesExactBookmarkKeysAndSecurityScopedOptions() throws {
+    func testUsesExactBookmarkKeys() throws {
         let setup = makeSetup()
         defer { setup.cleanup() }
         let claude = URL(fileURLWithPath: "/tmp/claude")
@@ -18,11 +18,6 @@ final class SourceGrantStoreTests: XCTestCase {
 
         XCTAssertEqual(setup.defaults.data(forKey: "sourceBookmark.claude_code"), Data([1]))
         XCTAssertEqual(setup.defaults.data(forKey: "sourceBookmark.codex"), Data([1]))
-        XCTAssertEqual(
-            setup.access.creationOptions,
-            [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
-        )
-        XCTAssertEqual(setup.access.resolutionOptions, [.withSecurityScope])
     }
 
     func testStaleBookmarkIsRecreatedWhileScopedAccessIsHeldAndBalancesOnError() throws {
@@ -58,7 +53,7 @@ final class SourceGrantStoreTests: XCTestCase {
     }
 
     func testActiveGrantCloseAndDeinitStopAccessExactlyOnce() throws {
-        let access = FakeSecurityScopedBookmarkAccess()
+        let access = FakeSourceBookmarkAccess()
         let root = URL(fileURLWithPath: "/tmp/claude")
         var grant: ActiveSourceGrant? = try ActiveSourceGrant(root: root, access: access)
         let weakGrant = WeakBox(grant)
@@ -152,13 +147,13 @@ final class SourceGrantStoreTests: XCTestCase {
 
     private func makeSetup() -> (
         store: SourceGrantStore,
-        access: FakeSecurityScopedBookmarkAccess,
+        access: FakeSourceBookmarkAccess,
         defaults: UserDefaults,
         cleanup: () -> Void
     ) {
         let suiteName = "SourceGrantStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
-        let access = FakeSecurityScopedBookmarkAccess()
+        let access = FakeSourceBookmarkAccess()
         return (
             SourceGrantStore(defaults: defaults, bookmarkAccess: access),
             access,
@@ -172,7 +167,7 @@ private enum FakeBookmarkError: Error {
     case injected
 }
 
-private final class FakeSecurityScopedBookmarkAccess: SecurityScopedBookmarkAccessing, @unchecked Sendable {
+private final class FakeSourceBookmarkAccess: SourceBookmarkAccessing, @unchecked Sendable {
     enum Operation: Equatable {
         case make
         case resolve
@@ -187,27 +182,17 @@ private final class FakeSecurityScopedBookmarkAccess: SecurityScopedBookmarkAcce
     var startResult = true
     var makeError: Error?
     private(set) var operations: [Operation] = []
-    private(set) var creationOptions: URL.BookmarkCreationOptions?
-    private(set) var resolutionOptions: URL.BookmarkResolutionOptions?
     private(set) var startCount = 0
     private(set) var stopCount = 0
 
-    func makeBookmark(
-        for url: URL,
-        options: URL.BookmarkCreationOptions
-    ) throws -> Data {
+    func makeBookmark(for url: URL) throws -> Data {
         operations.append(.make)
-        creationOptions = options
         if let makeError { throw makeError }
         return Data([1])
     }
 
-    func resolveBookmark(
-        _ data: Data,
-        options: URL.BookmarkResolutionOptions
-    ) throws -> ResolvedSourceBookmark {
+    func resolveBookmark(_ data: Data) throws -> ResolvedSourceBookmark {
         operations.append(.resolve)
-        resolutionOptions = options
         return resolved
     }
 
