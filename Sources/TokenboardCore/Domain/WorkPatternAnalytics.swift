@@ -333,7 +333,9 @@ public struct WorkPatternCalculator: Sendable {
             throw UsageHistoryError.calendarArithmeticFailure
         }
         let effectiveStart = max(currentInterval.start, coverageHour)
-        let effectiveEnd = min(currentInterval.end, currentDayEnd)
+        // Coverage starts after `now` when the clock was set back since. Nothing is covered then, so the interval is
+        // empty rather than reversed.
+        let effectiveEnd = max(effectiveStart, min(currentInterval.end, currentDayEnd))
         let interval = DateInterval(start: effectiveStart, end: effectiveEnd)
         let focus = try focusEstimate(currentActivity, interval: interval, calendar: calendar, density: density)
         let buckets = try activityBuckets(

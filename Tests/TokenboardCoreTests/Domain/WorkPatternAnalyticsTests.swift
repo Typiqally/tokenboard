@@ -88,6 +88,24 @@ final class WorkPatternAnalyticsTests: XCTestCase {
         XCTAssertEqual(snapshot.days.first(where: { $0.focusMinuteCount > 0 })?.focusMinuteCount, 5)
     }
 
+    func testCoverageThatStartsAfterNowLeavesNothingCovered() throws {
+        // The clock was set back a week after tracking began.
+        let current = interval("2026-08-02T22:00:00Z", "2026-08-03T22:00:00Z")
+        let snapshot = try WorkPatternCalculator().make(
+            currentRows: [],
+            currentActivity: [slice("2026-08-03T07:01:00Z")],
+            previousActivity: [],
+            currentInterval: current,
+            previousInterval: interval("2026-08-01T22:00:00Z", "2026-08-02T22:00:00Z"),
+            coverageStart: date("2026-08-10T09:30:00Z"),
+            now: current.end.addingTimeInterval(-1),
+            calendar: amsterdamCalendar()
+        )
+
+        XCTAssertEqual(snapshot.totalFocusMinutes, 0)
+        XCTAssertEqual(snapshot.focusBlocks, [])
+    }
+
     func testNearbySlicesFormOneBlockWhileAnIdleGapStartsAnother() throws {
         let calendar = amsterdamCalendar()
         let current = interval("2026-08-02T22:00:00Z", "2026-08-09T22:00:00Z")
