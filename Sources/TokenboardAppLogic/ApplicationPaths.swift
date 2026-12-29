@@ -1,5 +1,6 @@
 import Foundation
 
+/// Where the ledger, its backups and the pricing inbox are kept.
 package struct ApplicationPaths {
     package let root: URL
 
@@ -7,13 +8,8 @@ package struct ApplicationPaths {
     package var backups: URL { root.appending(path: "Backups", directoryHint: .isDirectory) }
     package var pricing: URL { root.appending(path: "Pricing", directoryHint: .isDirectory) }
 
-    package static func resolve(fileManager: FileManager = .default) throws -> ApplicationPaths {
-        let root = try fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        return ApplicationPaths(root: root.standardizedFileURL)
+    /// `root` is the system's own folder for the app's data, which each app resolves.
+    package init(root: URL) {
+        self.root = root
     }
 }
