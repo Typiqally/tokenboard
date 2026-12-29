@@ -48,6 +48,35 @@ for isolated_default in \
     || fail "runtime resource gate inherits $isolated_default from its test container"
 done
 
+# What Tokenboard reads from the internet goes through one file with fixed addresses on GitHub. This catches the usual
+# ways to go online; a review has to catch the unusual ones.
+online_client="Sources/TokenboardApp/Online/GitHubClient.swift"
+network_files=$(cd "$repository_root" && /usr/bin/grep -rlE \
+  'URLSession|URLRequest|URLConnection|NWConnection|NWListener|NWPathMonitor|import (Network|WebKit|CFNetwork|FoundationNetworking)|CFSocket|CFHTTP|CFStream|AsyncImage|\.resourceBytes|AF_INET|sockaddr_in|getaddrinfo|gethostbyname' \
+  Sources | /usr/bin/sort)
+[[ "$network_files" == "$online_client" ]] \
+  || fail "network APIs are used outside $online_client: $network_files"
+# These read a web address as readily as a file; each use is known to be given a file.
+content_reads=$(cd "$repository_root" && /usr/bin/grep -rnoE '(Data|String|Array|Dictionary)\(contentsOf: *[A-Za-z.]+' Sources \
+  | /usr/bin/sed -E 's/:[0-9]+:/:/' | /usr/bin/sort)
+[[ "$content_reads" == "Sources/TokenboardApp/AppDelegate.swift:Data(contentsOf: bundledCatalogURL
+Sources/TokenboardCLI/TodayCommand.swift:Data(contentsOf: catalogURL" ]] \
+  || fail "a new contentsOf: read could go online; check that it reads a file and add it here: $content_reads"
+online_addresses=$(/usr/bin/grep -ohE 'https?://[^"]+' \
+  "$repository_root/$online_client" \
+  "$repository_root/Sources/TokenboardCore/Pricing/PublishedPricingCatalog.swift" | /usr/bin/sort -u)
+[[ "$online_addresses" == 'https://api.github.com/repos/Typiqally/tokenboard/releases/latest
+https://github.com/Typiqally/tokenboard/releases/tag/v\(version)
+https://raw.githubusercontent.com/Typiqally/tokenboard/main/Resources/tokenboard-pricing.json' ]] \
+  || fail "online checks name an unexpected address: $online_addresses"
+# The gate runs a fresh install, whose notice is unanswered: it must stay offline by itself.
+if /usr/bin/grep -q -- '-onlineChecks' "$runtime_gate"; then
+  fail "runtime resource gate must prove that a fresh install stays offline, not switch the checks off"
+fi
+if (( $(/usr/bin/grep -c -- '^ *require_no_network_socket$' "$runtime_gate") < 2 )); then
+  fail "runtime resource gate must look for sockets from launch on, not only at the end"
+fi
+
 benchmark_gate="$repository_root/Scripts/benchmark-import.sh"
 /usr/bin/grep -q -- 'xcrun xctest' "$benchmark_gate" \
   || fail "import benchmark includes SwiftPM orchestration in its timed interval"

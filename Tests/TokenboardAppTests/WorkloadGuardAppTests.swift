@@ -808,6 +808,8 @@ private actor GuardCoordinator: AppIngestionCoordinating {
 }
 
 private actor GuardInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     func start() {}
     func quiesce() {}
     func stop() {}

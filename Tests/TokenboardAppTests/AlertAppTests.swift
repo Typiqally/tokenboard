@@ -254,7 +254,7 @@ final class AlertAppTests: XCTestCase {
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Break & Workload Reminders", "Tracking Problems", "New Unpriced Models", "Weekly Insight",
-            "API Equivalent Above",
+            "New Versions", "API Equivalent Above",
         ])
         XCTAssertEqual(menu.item(withTitle: "Break & Workload Reminders")?.state, .on)
         XCTAssertEqual(menu.item(withTitle: "Weekly Insight")?.state, .off)

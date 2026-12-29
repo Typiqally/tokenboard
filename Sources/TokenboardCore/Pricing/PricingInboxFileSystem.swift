@@ -109,7 +109,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
               status.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == (S_IRUSR | S_IWUSR) else {
             throw PricingCatalogError.catalogUnavailable
         }
-        guard status.st_size >= 0, status.st_size <= 1_048_576 else {
+        guard status.st_size >= 0, status.st_size <= PricingCatalogLoader.maximumBytes else {
             throw PricingCatalogError.catalogTooLarge
         }
 

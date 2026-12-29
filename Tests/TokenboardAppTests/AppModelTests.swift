@@ -1350,6 +1350,8 @@ private actor RuntimeCoordinator: AppIngestionCoordinating {
 }
 
 private actor RuntimePricingInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     let recorder: OrderedRecorder
     init(recorder: OrderedRecorder) { self.recorder = recorder }
     func start() { recorder.append("inbox.start") }

@@ -39,6 +39,7 @@ struct SettingsMenuState: Equatable {
     var gitLineCounting = false
     var gitLineCountingAvailable = false
     var densityColors = DensityColorScheme.default
+    var online = OnlineChecksMenuState()
 
     @MainActor
     static func make(model: AppModel, launchAtLogin: Bool) -> SettingsMenuState {
@@ -92,7 +93,8 @@ struct SettingsMenuState: Equatable {
             notifications: NotificationsMenuState.make(model),
             gitLineCounting: model.gitLineCountingEnabled,
             gitLineCountingAvailable: model.gitLines != nil,
-            densityColors: model.state.densityColorScheme
+            densityColors: model.state.densityColorScheme,
+            online: OnlineChecksMenuState.make(model.online, now: model.now(), calendar: model.calendar)
         )
     }
 
@@ -129,6 +131,7 @@ enum SettingsMenuCommand: Equatable {
     case workload(WorkloadMenuCommand)
     case alerts(AlertMenuCommand)
     case openNotificationSettings
+    case online(OnlineCheckMenuCommand)
     case about
     case quit
 }
@@ -188,6 +191,7 @@ final class SettingsMenuBuilder: NSObject {
         pricingItems.append(.separator())
         pricingItems.append(item("Copy Pricing Update Prompt", .copyPricingPrompt, enabled: !state.isLocked))
         menu.addItem(submenu("Pricing", items: pricingItems))
+        menu.addItem(onlineChecksSubmenu(state.online))
 
         var sourceItems: [NSMenuItem] = []
         for source in state.sources where source.isInUse {
@@ -246,6 +250,9 @@ final class SettingsMenuBuilder: NSObject {
 
         if state.needsDatabaseRecovery {
             menu.addItem(item("Database Recovery…", .openDatabaseRecovery))
+        }
+        if let version = state.online.newVersion {
+            menu.addItem(item("Get Tokenboard \(version)…", .online(.showRelease(version))))
         }
         menu.addItem(item("About Tokenboard", .about))
         let quit = item("Quit Tokenboard", .quit)

@@ -82,6 +82,7 @@ final class AppModel: ObservableObject {
     let notifications: NotificationHub
     let workload: WorkloadGuardController
     let alerts: AlertController
+    let online: OnlineCheckController
     /// `nil` in builds and tests without git line counting; the LINES cell then reads as off.
     let gitLines: (any AppGitLineReading)?
     var gitLinesReadTask: Task<Void, Never>?
@@ -142,6 +143,8 @@ final class AppModel: ObservableObject {
         discordPresence: DiscordPresenceCoordinator? = nil,
         notifications: NotificationHub? = nil,
         gitLines: (any AppGitLineReading)? = nil,
+        onlineChecks: (any OnlineCheckFetching)? = nil,
+        currentVersion: ReleaseVersion? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = ViewingCalendar.current(),
         discovery: any LogDiscovering = LogDiscovery(),
@@ -187,6 +190,12 @@ final class AppModel: ObservableObject {
             notifications: notifications
         )
         alerts = AlertController(preferences: preferences, notifications: notifications)
+        online = OnlineCheckController(
+            preferences: preferences,
+            fetcher: onlineChecks,
+            currentVersion: currentVersion,
+            now: now
+        ) { try await pricingInbox.installPublishedCatalog($0, now: $1) }
         self.gitLines = gitLines
         gitLineCountingEnabled = gitLines != nil && preferences.gitLineCountingEnabled
         discordPresenceEnabled = preferences.discordPresenceEnabled
@@ -206,6 +215,7 @@ final class AppModel: ObservableObject {
             await self?.refreshSettings()
             await self?.copyAgentPrompt()
         }
+        online.onNewVersion = { [alerts] in alerts.reportNewVersion($0) }
     }
 
     func hasActiveGrant(for provider: Provider) -> Bool {
@@ -241,6 +251,8 @@ final class AppModel: ObservableObject {
             return
         }
         preferences.historicalImportApproved = true
+        // The first-run window shows what goes online next to this action.
+        online.acknowledgeDisclosure()
         var next = state
         next.historicalImportApproved = true
         next.onboardingRequired = false
@@ -647,6 +659,8 @@ final class AppModel: ObservableObject {
         next.onboardingRequired = false
         state = next
 
+        // First: the import may take a while to stop, and no request may start in the meantime.
+        await online.stop()
         await coordinator.stop()
         await startup?.value
         await currentActivity?.value

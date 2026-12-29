@@ -32,7 +32,7 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-insights-light.png"><img src="docs/design/popover-insights-dark.png" width="350" alt="Tokenboard's Insights tab with synthetic data: the last seven days against the user's typical week, with tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, 14 deep stretches up 40%, and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Everything stays on your Mac.
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your Mac.
 
 ## Latest release
 
@@ -79,9 +79,10 @@ the exact installed path /Applications/Tokenboard.app, then open the app and
 confirm the installed version. Do not grant access to any folders for me.
 
 When it opens, tell me to choose the log folder of each coding agent I use in
-the native onboarding screen. Explain that unknown or outdated model prices stay
-unpriced until I use the ⚙︎ menu > Pricing > Copy Pricing Update Prompt and give
-that prompt to an agent. Never invent or guess model prices.
+the native onboarding screen, and point out the Online checks choices there.
+Explain that a model without a known price stays unpriced until the price list
+has it, or until I use the ⚙︎ menu > Pricing > Copy Pricing Update Prompt and
+give that prompt to an agent. Never invent or guess model prices.
 ```
 
 </details>
@@ -101,7 +102,7 @@ that prompt to an agent. Never invent or guess model prices.
 | **This week** | Graded focus per day for the last seven days, plus your week's load against your usual week. |
 | **Insights** | The last seven days against your typical: tokens per hour, lines per million tokens, prompts per hour, tool calls per prompt, deep stretches of 90 minutes or more, and your peak hours. |
 
-**The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
+**The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
 
 ## How is focus time estimated?
 
@@ -117,17 +118,17 @@ Token totals are exact sums of what the logs record, split into input (including
 
 The **API-equivalent cost** is what those tokens would cost at standard public API list prices. It is not your bill: it cannot reflect subscriptions, discounts, credits or batch pricing. A model is priced at its maker's list price whichever tool ran it. Prices are effective-dated, so old usage keeps the price of its day; a model without a known price stays visibly unpriced instead of being guessed.
 
-Tokenboard never fetches prices itself. ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
+Prices stay current by themselves: from 0.11.0, Tokenboard reads the [price list in this repository](Resources/tokenboard-pricing.json) about once a day, checks it completely and applies it in one step. If you had prices researched yourself, the newer list decides a price both have, and models only yours has are kept. You can turn this off in ⚙︎ → Online Checks. To price a model before the list has it, ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
 
 ## Workload reminders and notifications
 
 A built-in workload guard learns your rhythm from your own history and checks it against research-based limits: a break after 50–90 minutes of continuous work, an 8-hour daily span, a 48-hour week with a fixed warning at 55 hours, and a rest day after seven working days in a row. It shows at most one nudge at a time — snooze it, call it a day, or plan a day off — with no streaks or scores. The sources are listed in [DESIGN.md](DESIGN.md#workload-guard).
 
-Optional notifications tell you when a log folder stops being read, when a new model has no price yet, when last week had something unusual, and when today's API-equivalent cost passes a threshold you set.
+Optional notifications tell you when a log folder stops being read, when a new model has no price yet, when last week had something unusual, when today's API-equivalent cost passes a threshold you set, and when a new version of Tokenboard is out.
 
 ## Is Tokenboard private?
 
-Yes. Tokenboard is one native macOS process with no account, cloud service, analytics, telemetry or remote network access.
+Yes. Tokenboard is one native macOS process with no account, cloud service, analytics or telemetry. It sends nothing about you or your usage. It goes online for [two small downloads](#does-tokenboard-go-online) only, once you allow it.
 
 ```text
 Folders you choose
@@ -182,7 +183,18 @@ Tokenboard cannot count tools that keep no exact count per response on your Mac:
 
 ### Does it need an API key or send my data anywhere?
 
-No. It reads files that are already on your Mac and makes no network requests. The only optional outside connection is Discord's local desktop client, and only after you turn it on.
+No. It reads files that are already on your Mac and never uploads them or anything taken from them. If you turn on Discord sharing, it hands the [summary described above](#discord-activity) to the Discord app on your Mac.
+
+### Does Tokenboard go online?
+
+Version 0.10.0 and earlier never do. From 0.11.0, which is not released yet, Tokenboard asks once and then reads two public files from GitHub about once a day:
+
+| What | Where | Why |
+| --- | --- | --- |
+| Model price list | [`Resources/tokenboard-pricing.json`](Resources/tokenboard-pricing.json) on `raw.githubusercontent.com` | New models and price changes appear without updating the app |
+| Newest version number | This repository's latest release on `api.github.com` | To tell you a new version is out; it is never downloaded or installed for you |
+
+The requests carry no usage data, identifier, cookie or app version. GitHub sees your IP address and the name `Tokenboard`, as any website sees who visits it. Nothing is requested before you choose, and each check has its own switch in ⚙︎ → Online Checks. With both off, Tokenboard stays offline.
 
 ### Is the cost Tokenboard shows what I actually pay?
 

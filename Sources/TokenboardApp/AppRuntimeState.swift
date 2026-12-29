@@ -197,6 +197,7 @@ protocol AppPricingInboxWatching: Sendable {
     func status() async -> PricingCatalogStatus?
     func updates() async -> AsyncStream<PricingCatalogStatus>
     func exportCurrentSnapshot() async throws
+    func installPublishedCatalog(_ data: Data, now: Date) async throws -> PublishedCatalogResult
 }
 
 protocol AppDatabaseRecovering: Sendable {

@@ -30,6 +30,8 @@ public enum PricingCatalogError: Error, Equatable, Sendable {
 
 public actor PricingInbox {
     public static let currentCatalogFilename = "current-tokenboard-pricing.json"
+    /// The last local list that did not validate, kept when a published one takes its place.
+    static let rejectedCatalogFilename = "rejected-tokenboard-pricing.json"
     public static let temporaryCatalogFilename = "current-tokenboard-pricing.json.tmp"
 
     private let ledger: any LedgerStore
@@ -44,6 +46,7 @@ public actor PricingInbox {
     private var isStarting = false
     private var isDetecting = false
     private var detectionRequested = false
+    private var detectionWaiters: [CheckedContinuation<Void, Never>] = []
     private var isQuiescing = false
     private var activeOperations = 0
     private var quiescenceWaiters: [CheckedContinuation<Void, Never>] = []
@@ -221,22 +224,67 @@ public actor PricingInbox {
         )
     }
 
+    /// Installs the price list published on GitHub, joined with what is installed here. It is written to the current
+    /// file and applied from there, the one way any list becomes active.
+    public func installPublishedCatalog(_ data: Data, now: Date) async throws -> PublishedCatalogResult {
+        guard !isQuiescing else { throw PricingCatalogError.quiescing }
+        guard started, let activeCatalog else { throw PricingCatalogError.noActiveCatalog }
+        activeOperations += 1
+        defer { finishOperation() }
+
+        let published = try PublishedPricingCatalog.load(data, now: now)
+        // The file may hold a list an agent has just written and that is not applied yet.
+        let onDisk = try fileSystem.readIfPresent(name: Self.currentCatalogFilename)
+        let installed = onDisk.flatMap { try? validate($0.data) }
+        guard let next = try PublishedPricingCatalog.combine(
+            installed: installed ?? activeCatalog,
+            published: published,
+            now: now
+        ) else {
+            // Written by an earlier check, but the ledger did not take it then.
+            if let installed, installed.canonicalJSON != activeCatalog.canonicalJSON { try await applyWrittenFile() }
+            return .alreadyCurrent
+        }
+        guard next.canonicalJSON.count <= PricingCatalogLoader.maximumBytes else {
+            throw PricingCatalogError.catalogTooLarge
+        }
+        // Someone may still want to repair it, and the ledger never saw it.
+        if let onDisk, installed == nil {
+            try fileSystem.replaceCanonical(onDisk.data, name: Self.rejectedCatalogFilename)
+        }
+        try fileSystem.replaceCanonical(next.canonicalJSON, name: Self.currentCatalogFilename)
+        try await applyWrittenFile()
+        return .installed(catalogID: next.catalogID)
+    }
+
+    private func applyWrittenFile() async throws {
+        await requestDetection()
+        if case .invalid = catalogStatus {
+            throw PricingCatalogError.fileOperationFailed("could not apply the published pricing catalog")
+        }
+    }
+
     public var currentCatalogURL: URL {
         applicationSupportDirectory
             .appending(path: "Pricing", directoryHint: .isDirectory)
             .appending(path: Self.currentCatalogFilename)
     }
 
+    /// Returns once the file as it is now has been read, also when a read was already under way.
     private func requestDetection() async {
         guard started, !isQuiescing else { return }
         if isDetecting {
             detectionRequested = true
+            await withCheckedContinuation { detectionWaiters.append($0) }
             return
         }
         isDetecting = true
         activeOperations += 1
         defer {
             isDetecting = false
+            let waiters = detectionWaiters
+            detectionWaiters.removeAll()
+            waiters.forEach { $0.resume() }
             finishOperation()
         }
         repeat {

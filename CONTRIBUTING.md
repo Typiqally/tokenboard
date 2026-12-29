@@ -1,6 +1,6 @@
 # Contributing to Tokenboard
 
-Tokenboard's main constraints are part of the product: one native macOS process, local-only operation, explicit read-only source grants, content-free persistence, and low idle resource use. A convenient implementation is not acceptable if it weakens those boundaries.
+Tokenboard's main constraints are part of the product: one native macOS process, local-only data, explicit read-only source grants, content-free persistence, and low idle resource use. A convenient implementation is not acceptable if it weakens those boundaries.
 
 ## Automated verification gate
 
@@ -22,9 +22,21 @@ Opening the app for a quick visual smoke check is useful but optional. It is nev
 
 Develop behavior test-first. Parser fixtures must be synthetic and content-free: no copied prompts, responses, tool data, project names, real paths, repository URLs, branches, or real session IDs. Use obviously synthetic stable identifiers only where parser behavior requires them. Every database migration needs an upgrade test from every prior supported schema and must demonstrate that usage and price totals are preserved unless the migration documents a deliberate semantic correction.
 
-Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. Do not add remote-network APIs, helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps); do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
+Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. The only internet access is the two disclosed downloads in `GitHubClient`; `Scripts/test-tooling-contracts.sh` fails when another file uses one of the usual network APIs, which does not replace review. Changing what is requested or sent requires raising `OnlineCheckDisclosure.version`, so every user is asked again, and updating PRIVACY.md. Do not add helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps); do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
 
 CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. The `tokenboard` asset is `Resources/Discord/tokenboard-mark-1024.png`; see `Resources/Discord/README.md` to regenerate it.
+
+## Updating prices
+
+Released versions read `Resources/tokenboard-pricing.json` from `main` about once a day, so pushing a change to it is a release to every user who allows the check. No app release is needed.
+
+1. Edit prices, aliases or exchange rates. Every price needs its official source URL and effective date; end the old rate and start a new one instead of changing the past.
+2. Set `generatedAt` to the current UTC time and give `catalogID` a new name. Apps ignore a list that is not newer than theirs, and refuse one dated more than a day ahead.
+3. Run `swift test --filter BundledCatalogTests` (its expected values change with the list) and push to `main`.
+
+To take back a mistake, publish the corrected list with a later `generatedAt`; restoring the old file alone does nothing. To withdraw a model, keep it with its aliases and an empty `rates` list: a deleted one stays in the lists of users who added prices of their own.
+
+Released versions must stay able to read the file: keep its path, schema version 2 and the source hosts they accept (`ModelVendor.swift`). A version leaves out models listed under a tool it does not know, but refuses the whole list for anything else it cannot check. A new schema or source host needs a new file, read by new versions, next to this one.
 
 ## The core on Linux
 

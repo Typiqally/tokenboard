@@ -1284,6 +1284,44 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(recoveredInboxCounts, [2, 1])
     }
 
+    // MARK: Online checks
+
+    func testSomeoneNewIsAskedInTheFirstRunWindowAndNothingGoesOnlineBeforeThat() async throws {
+        let network = FakeGitHub()
+        let setup = try makeSetup(approved: false, onlineChecks: network)
+        defer { setup.cleanup() }
+        await setup.model.start()
+        await setup.model.online.checkNow()
+        XCTAssertFalse(setup.model.needsOnlineCheckNotice, "the first-run window already says it")
+        XCTAssertEqual(network.requests, [])
+
+        await setup.model.online.update(OnlineCheckSettings(updatesPrices: true, checksForNewVersions: false))
+        XCTAssertEqual(network.requests, [], "choosing is not yet starting")
+        await setup.model.startHistoricalImport()
+        await waitUntil { setup.model.online.record.lastSuccess != nil }
+
+        XCTAssertEqual(network.requests, ["prices"])
+        XCTAssertFalse(setup.model.needsOnlineCheckNotice)
+        _ = await setup.model.shutdown()
+        await setup.model.online.checkNow()
+        XCTAssertEqual(network.requests, ["prices"], "nothing goes online after shutdown")
+    }
+
+    func testSomeoneWhoSetUpAnEarlierVersionIsAskedBeforeAnythingGoesOnline() async throws {
+        let network = FakeGitHub()
+        let setup = try makeSetup(approved: true, onlineChecks: network)
+        defer { setup.cleanup() }
+        XCTAssertFalse(setup.model.needsOnlineCheckNotice, "not while starting")
+        await setup.model.start()
+
+        XCTAssertTrue(setup.model.needsOnlineCheckNotice)
+        XCTAssertEqual(network.requests, [])
+        setup.model.online.acknowledgeDisclosure(.offline)
+        XCTAssertFalse(setup.model.needsOnlineCheckNotice)
+        XCTAssertEqual(network.requests, [])
+        _ = await setup.model.shutdown()
+    }
+
     private func makeSetup(
         approved: Bool,
         grantedProviders: Set<Provider> = Set([Provider.claudeCode, .codex]),
@@ -1310,6 +1348,7 @@ final class AppModelLifecycleTests: XCTestCase {
         catalogCommitBeforeFailure: Bool = false,
         pendingAgentActivity: [Provider: Int] = [:],
         pendingBilledResponseCorrection: [Provider: Int] = [:],
+        onlineChecks: (any OnlineCheckFetching)? = nil,
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_775_000_000) }
     ) throws -> LifecycleSetup {
         let suite = "AppModelLifecycleTests.\(UUID().uuidString)"
@@ -1365,6 +1404,8 @@ final class AppModelLifecycleTests: XCTestCase {
             applicationPaths: ApplicationPaths(
                 root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)
             ),
+            onlineChecks: onlineChecks,
+            currentVersion: ReleaseVersion("0.10.0"),
             now: now,
             calendar: Calendar(identifier: .gregorian),
             discovery: LifecycleDiscovery(
@@ -1615,6 +1656,8 @@ private actor LifecycleLedger: AppLedgerRuntime {
 }
 
 private actor LifecycleInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     private var failure: Bool
     private let failureIsOneShot: Bool
     private var starts = 0

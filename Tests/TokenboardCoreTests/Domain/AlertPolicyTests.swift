@@ -28,7 +28,7 @@ final class AlertPolicyTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AlertSettings.self, from: Data(#"{"weeklyInsights":false}"#.utf8))
         XCTAssertEqual(decoded, AlertSettings(weeklyInsights: false))
 
-        var off = AlertSettings(trackingProblems: false, unpricedModels: false, weeklyInsights: false)
+        var off = AlertSettings(trackingProblems: false, unpricedModels: false, weeklyInsights: false, newVersions: false)
         XCTAssertFalse(off.wantsNotifications)
         off.spendThreshold = SpendThreshold(amount: 0, currency: .usd)
         XCTAssertNil(off.validated().spendThreshold, "a zero threshold is off")

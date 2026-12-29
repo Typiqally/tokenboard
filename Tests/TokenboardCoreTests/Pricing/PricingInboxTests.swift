@@ -177,6 +177,106 @@ final class PricingInboxTests: XCTestCase {
         }
     }
 
+    // MARK: The list published on GitHub
+
+    private let publishedAt = ISO8601DateFormatter().date(from: "2026-12-29T12:00:00Z")!
+
+    func testAPublishedListIsWrittenAndAppliedOnce() async throws {
+        let setup = try makeSetup()
+        try await setup.catalogStore.start()
+        let data = publishedCatalogData(
+            id: "published", generatedAt: "2026-12-29T00:00:00Z", models: [publishedCatalogModel("gpt-test"), publishedCatalogModel("gpt-new")]
+        )
+
+        let first = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+        let second = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+
+        let onDisk = try PricingCatalogLoader().load(Data(contentsOf: setup.currentURL))
+        let status = await setup.catalogStore.status()
+        let applied = await setup.ledger.lastAppliedCatalogID()
+        XCTAssertEqual(first, .installed(catalogID: "published"))
+        XCTAssertEqual(second, .alreadyCurrent)
+        XCTAssertEqual(onDisk.catalogID, "published")
+        XCTAssertEqual(applied, "published")
+        XCTAssertEqual(status, .current(catalogID: "published"))
+    }
+
+    func testARefusedPublishedListChangesNothing() async throws {
+        let setup = try makeSetup()
+        try await setup.catalogStore.start()
+        let before = try Data(contentsOf: setup.currentURL)
+
+        for data in [
+            Data("<html>rate limited</html>".utf8), Data(), Data(repeating: 0x20, count: PricingCatalogLoader.maximumBytes + 1),
+            catalogData(id: "not-ours"),
+        ] {
+            do {
+                _ = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+                XCTFail("accepted \(data.count) bytes")
+            } catch {}
+        }
+
+        let status = await setup.catalogStore.status()
+        let applyCalls = await setup.ledger.applyCallCount()
+        XCTAssertEqual(try Data(contentsOf: setup.currentURL), before)
+        XCTAssertEqual(status, .current(catalogID: "bundled-test"), "a bad download is not a broken local list")
+        XCTAssertEqual(applyCalls, 0)
+    }
+
+    func testAPublishedListReplacesABrokenLocalFile() async throws {
+        let setup = try makeSetup()
+        try await setup.catalogStore.start()
+        try Data("{not-json".utf8).write(to: setup.currentURL, options: .atomic)
+        let broken = await eventually { await setup.catalogStore.status() == .invalid(.invalidCatalog) }
+        XCTAssertTrue(broken)
+
+        _ = try await setup.catalogStore.installPublishedCatalog(
+            publishedCatalogData(id: "published", generatedAt: "2026-12-29T00:00:00Z", models: [publishedCatalogModel("gpt-test")]),
+            now: publishedAt
+        )
+
+        let status = await setup.catalogStore.status()
+        XCTAssertEqual(status, .current(catalogID: "published"))
+        let kept = setup.currentURL.deletingLastPathComponent().appending(path: PricingInbox.rejectedCatalogFilename)
+        XCTAssertEqual(try Data(contentsOf: kept), Data("{not-json".utf8), "it can still be repaired")
+    }
+
+    func testAPublishedListTheLedgerRefusedIsAppliedByTheNextCheck() async throws {
+        let setup = try makeSetup()
+        try await setup.catalogStore.start()
+        await setup.ledger.failApplying(true)
+        let data = publishedCatalogData(id: "published", generatedAt: "2026-12-29T00:00:00Z", models: [publishedCatalogModel("gpt-test")])
+        for _ in 0..<2 {
+            do {
+                _ = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+                XCTFail("reported success without applying")
+            } catch {}
+        }
+
+        await setup.ledger.failApplying(false)
+        _ = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+
+        let applied = await setup.ledger.lastAppliedCatalogID()
+        let status = await setup.catalogStore.status()
+        XCTAssertEqual(applied, "published")
+        XCTAssertEqual(status, .current(catalogID: "published"))
+    }
+
+    func testAPublishedListIsRefusedBeforeStartAndAfterQuiescing() async throws {
+        let setup = try makeSetup()
+        let data = publishedCatalogData(id: "p", generatedAt: "2026-12-29T00:00:00Z", models: [publishedCatalogModel("gpt-test")])
+        do {
+            _ = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+            XCTFail("installed before start")
+        } catch { XCTAssertEqual(error as? PricingCatalogError, .noActiveCatalog) }
+        try await setup.catalogStore.start()
+        await setup.catalogStore.quiesce()
+        do {
+            _ = try await setup.catalogStore.installPublishedCatalog(data, now: publishedAt)
+            XCTFail("installed while stopping")
+        } catch { XCTAssertEqual(error as? PricingCatalogError, .quiescing) }
+    }
+
     private func makeSetup(
         latestApplied: Data? = nil,
         storedCatalogIDs: [String]? = nil,
@@ -274,13 +374,16 @@ private actor PricingCatalogTestLedger: LedgerStore {
         canonicalJSON: Data,
         origin: String,
         validationSummary: String
-    ) {
+    ) throws {
+        if failsApplying { throw PricingLedgerError.invalidImportMetadata }
         applyCalls += 1
         latestApplied = canonicalJSON
         appliedCatalogID = catalog.catalogID
         storedCatalogIDs = [catalog.catalogID]
     }
 
+    private var failsApplying = false
+    func failApplying(_ fails: Bool) { failsApplying = fails }
     func lastAppliedCatalogID() -> String? { appliedCatalogID }
     func applyCallCount() -> Int { applyCalls }
 }

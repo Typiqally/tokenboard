@@ -22,7 +22,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 
 - SaaS dashboards, analytics portals, and oversized metric cards
 - Electron or web-shaped controls that feel foreign on macOS
-- Opaque telemetry, silent network access, or background activity the user did not request
+- Opaque telemetry, undisclosed network access, or background activity the user did not request
 - Language that presents API-equivalent estimates as an actual bill, or focus estimates as hours worked
 - Gamification, streak pressure, rewards, ornamental motion, mascots, and color used without meaning
 
@@ -39,8 +39,8 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 
 - **Menu bar:** the dial and one value — today's estimated focus (default), tokens, or API equivalent.
 - **Popover:** one local day, chosen with `‹ ›` or the seven-day strip. See [DESIGN.md](DESIGN.md).
-- **⚙︎ menu:** Menu Bar Shows, Tokens, Currency, Pricing, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
-- **Onboarding window:** first-run folder grants and the explicit historical import.
+- **⚙︎ menu:** Menu Bar Shows, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
+- **Onboarding window:** first-run folder grants, the online check choices, and the explicit historical import.
 - **Database Recovery window:** shown only when the local ledger cannot be opened safely.
 
 ## Discord Activity
@@ -48,6 +48,13 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 - Off by default. The first enable shows the exact preview and the disclosure in a native alert; Cancel leaves it off. Consent is versioned (currently 4) and renewed whenever the disclosure changes.
 - Publish one narrow daily summary: `Playing Tokenboard`, `Focused 5h 40m today`, `46 tasks, 413M tokens`, the fixed `tokenboard` mark asset, and one static `View on GitHub` action. Never include provider, model, project, path, conversation, cost, timestamps, party data, or secrets.
 - Connect only to the running desktop client's documented local IPC socket. Retry when Discord launches or the Mac wakes; update after local refreshes and calendar changes; clear on disable or clean shutdown.
+
+## Online Checks
+
+- Read exactly two public files from the project's GitHub: the model price list and the newest version number. Publishing a new price list on `main` is the only remote update there is.
+- Ask before the first request, with the exact effect, and again whenever what is requested or sent changes. Each check can be turned off; with both off the app is offline.
+- Send nothing about the user or their usage. Never download or install an app update; only say that there is one.
+- Prices a user had researched are never thrown away: the newer list decides a price for the time it covers, and what only the other has is kept.
 
 ## Currency Conversion
 
@@ -57,7 +64,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 - Keep token pricing and API-equivalent calculations canonically denominated in USD.
 - Convert only the final known USD value for display. Do not apply historical daily FX conversion.
 - Persist one preferred display currency locally. Default to USD so existing behavior is unchanged.
-- Use the latest approved local exchange-rate snapshot until the user approves a replacement. Do not expire rates automatically or fetch them in the app.
+- Use the installed exchange-rate snapshot until a price list with another one is installed, from the online check or from the user. Do not expire rates automatically or fetch them from anywhere else.
 
 ### Pricing Candidate
 
@@ -82,7 +89,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 - Use Decimal for model pricing, FX rates, and conversion. Do not use binary floating point for monetary calculations.
 - Format USD, EUR, GBP, and CNY with two fractional digits and JPY with none.
 - Preserve the approximation marker for every API-equivalent value in any currency.
-- Keep remote-network APIs absent. Agents perform any explicitly requested research and write only the local candidate file for Tokenboard validation and approval.
+- The app does no pricing research. It reads the published list (see Online Checks); agents perform any explicitly requested research and write only the local candidate file. Both pass the same validation.
 
 ### Verification
 

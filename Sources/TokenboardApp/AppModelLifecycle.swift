@@ -107,6 +107,7 @@ extension AppModel {
                 || resolved.grants.isEmpty
             commitState(next)
             startPricingUpdateConsumer(pricingUpdates, generation: generation)
+            online.start()
         } catch {
             guard accepts(generation) else { return }
             readyGeneration = nil

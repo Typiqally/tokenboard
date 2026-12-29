@@ -52,7 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 bundledCatalogData: bundledCatalogData,
                 applicationPaths: paths,
                 discordPresence: discordPresence,
-                gitLines: gitLines
+                gitLines: gitLines,
+                onlineChecks: GitHubClient(),
+                currentVersion: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+                    .flatMap(ReleaseVersion.init)
             )
             self.model = model
             statusItemController = StatusItemController(model: model)

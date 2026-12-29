@@ -132,17 +132,24 @@ Sources: HSE, *Display screen equipment (DSE) workstation FAQ — breaks*; Albul
 
 ## Alerts
 
-Besides workload reminders, Tokenboard notifies about four things, each chosen in ⚙︎ → Notifications. Every alert reports a change once and never repeats it on launch; a kind that is off is still observed silently, so turning it on never replays old news. Alerts ride on the state the app already publishes (ingestion results and the snapshot refresh): no timer, query or helper is added, so with the popover closed an alert arrives within about five minutes of the change while logs grow.
+Besides workload reminders, Tokenboard notifies about five things, each chosen in ⚙︎ → Notifications. Every alert reports a change once and never repeats it on launch; a kind that is off is still observed silently, so turning it on never replays old news. Alerts ride on the state the app already publishes (ingestion results and the snapshot refresh): no timer, query or helper is added, so with the popover closed an alert arrives within about five minutes of the change while logs grow.
 
 - **Tracking Problems** (on): a whole source stopped being read — stale folder access, a missing folder, a failed import, or a database that needs recovery. Not a single paused or skipped log (truncated, replaced, oversized, unsafe or unidentifiable log, unknown formats), where the provider's other logs keep importing and the popover's status names it; not a failed summary query or an invalid pricing update. Judged only once sources are resolved. One per source on the change into a problem or to a different problem; a source that recovers and fails again with the same problem within six hours stays quiet. Folder problems point to ⚙︎ → Log Folders.
 - **New Unpriced Models** (on): models in today's usage never seen without a price before, together in one notification with a **Copy Pricing Prompt** button. The first look only remembers what is there (it is already listed under Pricing). Up to 500 models are remembered.
 - **Weekly Insight** (on): once per local week, from 06:00 on its first day, the Insights note for the week that just finished — only when that week had something unusual. Never two within six days, so travelling cannot send it twice. Waits while git lines are still loading.
 - **API Equivalent Above** (off): once per local day and threshold when today's known API equivalent in all token categories reaches the threshold in the threshold's own currency; no rate, no alert. Copy says `≈`, `at least` when some usage has no price, and “an estimate, not a bill”. Choosing a threshold already passed today records it without notifying.
+- **New Versions** (on): once per newer version, after an online check found it, with a **Show Release** button. Nothing is reported while Check for New Versions is off.
 - **Implementation.** `AlertPolicy` (core) is pure over the observed health, unpriced models, today's spend and insight report, and an `AlertMemory`; `AlertController` observes each committed state, stores `alerts.settings.v1` and `alerts.memory.v1`, and delivers through `NotificationHub`, the single owner of the notification center, its categories, macOS permission and response routing. Clicking an alert opens the popover.
+
+## Online checks
+
+- **Surfaces.** ⚙︎ → Online Checks: two lines saying what happens, Update Prices, Check for New Versions, the last result, Check Now; badge `Off` when both are off. `Get Tokenboard 0.11.0…` appears above About only while a newer version is known. The first-run window carries the same choices and words. An existing setup gets one native alert when the popover opens (never at launch, where nobody may be there to answer), with Allow and Stay Offline.
+- **Implementation.** `GitHubClient` is the only code that uses the internet: fixed addresses, one short-lived session per request, 1 MiB, one minute, no cookies or identifiers. `OnlineCheckController` owns the choices, the notice and one sleeping task until the next check is due (`OnlineCheckRecord`, pure: daily, one hour after a failure and doubling). `PublishedPricingCatalog` (core, pure) checks the list and joins it with the installed one; `PricingInbox.installPublishedCatalog` writes it to the current file, the one way any list becomes active.
+- **Load.** Two requests per user per day. GitHub allows 60 release lookups an hour per IP address, so only a network with more than about a thousand users behind one address would see some fail and retry later. The price list comes from GitHub's CDN. Each installed list stays in the ledger's import history (about 50 KB each, so a list a week is about 2.5 MB a year); prune that history before publishing much more often.
 
 ## Guardrails
 
-- Do not add remote network access, telemetry, accounts, or cloud sync. Discord support is limited to the documented same-user local IPC socket.
+- Do not add telemetry, accounts, cloud sync, or network access beyond the two online checks above. Discord support is limited to the documented same-user local IPC socket.
 - Do not add windows for preferences; durable preferences belong in the ⚙︎ menu.
 - Do not add decorative cards, gradients, animation, mascots, or accent colours without semantic purpose.
 - Do not hide scope, pricing coverage, loading, empty, or failure states for visual cleanliness.

@@ -236,7 +236,7 @@ final class NativePresentationTests: XCTestCase {
     /// With a less common tool granted the list opens in full, and Start Historical Import is a scroll away.
     /// Opt-in: set TOKENBOARD_ONBOARDING_SNAPSHOT_DIR to an existing directory to look at it.
     func testOnboardingScrollsToStartWithEveryToolShown() throws {
-        let setup = try makeModel()
+        let setup = try makeModel(onlineChecks: FakeGitHub())
         defer { setup.cleanup() }
         try grant(.pi, to: setup.model)
         let controller = OnboardingWindowController(model: setup.model)
@@ -278,7 +278,7 @@ final class NativePresentationTests: XCTestCase {
         let menu = builder.makeMenu(state)
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Log Folders", "Workload",
+            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders", "Workload",
             "Notifications", "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
@@ -525,7 +525,8 @@ final class NativePresentationTests: XCTestCase {
     }
 
     private func makeModel(
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        onlineChecks: (any OnlineCheckFetching)? = nil
     ) throws -> (model: AppModel, preferences: AppPreferences, cleanup: () -> Void) {
         let suite = "NativePresentationTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -541,6 +542,7 @@ final class NativePresentationTests: XCTestCase {
             applicationPaths: ApplicationPaths(
                 root: URL(fileURLWithPath: "/tmp/\(suite)-support", isDirectory: true)
             ),
+            onlineChecks: onlineChecks,
             calendar: calendar
         )
         return (model, preferences, { defaults.removePersistentDomain(forName: suite) })
@@ -633,6 +635,8 @@ private actor PresentationCoordinator: AppIngestionCoordinating {
 }
 
 private actor PresentationInbox: AppPricingInboxWatching {
+    func installPublishedCatalog(_ data: Data, now: Date) -> PublishedCatalogResult { .alreadyCurrent }
+
     func start() {}
     func quiesce() {}
     func stop() {}

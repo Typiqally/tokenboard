@@ -187,8 +187,8 @@ for binary_architecture in "${binary_architectures[@]}"; do
 done
 
 if /usr/bin/nm -u "$executable" | /usr/bin/grep -Eq \
-    'NSURLSession|_nw_connection|CFHTTP|CFHost|CFSocket'; then
-    print -u2 "Remote-network-capable API import found"
+    'NSURLConnection|NSURLDownload|_nw_connection|_nw_listener|CFHTTP|CFHost|CFSocket|CFStreamCreatePair|WKWebView|_getaddrinfo'; then
+    print -u2 "Network API other than the one GitHubClient uses found"
     exit 73
 fi
 
