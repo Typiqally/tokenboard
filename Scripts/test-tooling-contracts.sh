@@ -93,12 +93,83 @@ generated_icons="$test_root/linux-icons"
 expect_status 64 "$repository_root/Scripts/package-linux.sh" not-a-version
 expect_status 65 "$repository_root/Scripts/package-linux.sh" 0.0.1 "$test_root/linux-package"
 
+# An idle app that macOS squeezes for other programs must pass, and a leak must fail, also when it starts after a dip
+# or is compressed so that resident memory falls. Columns: CPU percent, resident KiB, footprint bytes.
+expect_idle_samples() {
+  local expected_status=$1
+  print -rl -- "${@:2}" > "$test_root/idle-samples"
+  expect_status "$expected_status" /usr/bin/awk -v maximum_average_cpu=1.0 -v maximum_sample_cpu=5.0 \
+    -v maximum_rss=262144 -v maximum_growth=32768 \
+    -f "$repository_root/Scripts/summarize-idle-samples.awk" "$test_root/idle-samples"
+}
+expect_idle_samples 0 '0.0 108720 37000000' '0.3 77984 36000000' '0.0 36160 33000000' '0.0 38512 33000000'
+expect_idle_samples 1 '0.0 108720 37000000' '0.0 108720 55000000' '0.0 108720 75000000'
+expect_idle_samples 1 '0.0 108720 60000000' '0.0 77984 30000000' '0.0 77984 65000000'
+expect_idle_samples 1 '0.0 108720 37000000' '0.0 60000 75000000'
+expect_idle_samples 1 '0.0 262145 37000000'
+expect_idle_samples 1 '5.1 108720 37000000' '0.0 108720 37000000' '0.0 108720 37000000' '0.0 108720 37000000' \
+  '0.0 108720 37000000' '0.0 108720 37000000'
+expect_idle_samples 1 '1.5 108720 37000000'
+expect_idle_samples 2 '0.0 108720'
+expect_idle_samples 2 ''
+
 benchmark_gate="$repository_root/Scripts/benchmark-import.sh"
 /usr/bin/grep -q -- 'xcrun xctest' "$benchmark_gate" \
   || fail "import benchmark includes SwiftPM orchestration in its timed interval"
 if /usr/bin/grep -q -- 'swift test --skip-build' "$benchmark_gate"; then
   fail "import benchmark includes SwiftPM orchestration in its timed interval"
 fi
+
+# The gate measures the importer's own work: a busy machine must not fail it, and real extra work must. A stand-in for
+# the benchmark uses a known amount of processor time, so this needs no build and holds on any machine.
+stub_root="$test_root/benchmark-stub"
+/bin/mkdir -p "$stub_root/bin" "$stub_root/developer/usr/bin" "$stub_root/products/TokenboardCoreTests.xctest"
+/bin/cat > "$stub_root/bin/swift" <<'STUB'
+#!/bin/zsh
+if [[ "$*" == "build --show-bin-path" ]]; then print -r -- "$STUB_ROOT/products"; fi
+STUB
+/bin/cat > "$stub_root/developer/usr/bin/xcrun" <<'STUB'
+#!/bin/zsh
+print run >> "$STUB_ROOT/runs"
+run_count=$(/usr/bin/wc -l < "$STUB_ROOT/runs")
+print "Executed $STUB_TESTS_RUN test, with 0 failures (0 unexpected)"
+if (( run_count <= STUB_WAITING_RUNS )); then exec /bin/sleep 1; fi
+if (( run_count <= STUB_WORKING_RUNS )); then exec /usr/bin/perl -e '1 while (times)[0] < 1'; fi
+STUB
+/bin/chmod 0700 "$stub_root/bin/swift" "$stub_root/developer/usr/bin/xcrun"
+expect_benchmark() {
+  local expected_status=$1 expected_runs=$2
+  shift 2
+  /bin/rm -f -- "$stub_root/runs"
+  expect_status "$expected_status" /usr/bin/env \
+    PATH="$stub_root/bin:$PATH" DEVELOPER_DIR="$stub_root/developer" STUB_ROOT="$stub_root" \
+    STUB_WAITING_RUNS=0 STUB_WORKING_RUNS=0 STUB_TESTS_RUN=1 TOKENBOARD_BENCHMARK_MAX_CPU_SECONDS=0.5 "$@" "$benchmark_gate"
+  local observed_runs=$(( $(/usr/bin/wc -l < "$stub_root/runs") ))
+  (( observed_runs == expected_runs )) \
+    || fail "import benchmark ran $observed_runs times instead of $expected_runs for $*"
+}
+expect_benchmark 0 1 STUB_WAITING_RUNS=1
+expect_benchmark 0 2 STUB_WORKING_RUNS=1
+expect_benchmark 1 3 STUB_WORKING_RUNS=3
+/usr/bin/grep -q -- 'exceeded 0.5s CPU in every run' "$test_root/stderr" \
+  || fail "import benchmark failed without naming the exceeded limit"
+expect_benchmark 1 1 TOKENBOARD_BENCHMARK_MAX_RSS_BYTES=1
+/usr/bin/grep -q -- 'exceeded 1 bytes RSS' "$test_root/stderr" \
+  || fail "import benchmark no longer enforces its memory limit"
+expect_benchmark 65 1 STUB_TESTS_RUN=0
+
+# A push to a branch with a pull request must not test the same change twice, and a newer push replaces the older run.
+# A run on main is never replaced: its group is its own.
+ci_workflow="$repository_root/.github/workflows/ci.yml"
+ci_rules=$(/usr/bin/sed -n '/^on:/,/^permissions:/{/^ *#/d;/^$/d;p;}' "$ci_workflow")
+[[ "$ci_rules" == 'on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+permissions:' ]] || fail "CI no longer runs once per change: $ci_rules"
 
 claude_root="$test_root/claude"
 codex_root="$test_root/codex"

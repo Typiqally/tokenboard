@@ -16,7 +16,9 @@ Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
 git diff --check
 ```
 
-These commands are the release-quality gate and are owned by automation. The import benchmark enforces a 10-second and 512-MiB ceiling for a synthetic 5,100-file import. The runtime gate launches an isolated copy of the built app under a separate bundle identifier and enforces idle CPU, peak and growth RSS, file-descriptor, thread, child-process, network-socket, and shutdown limits. Thresholds can be tightened through the documented environment variables in each script, but a release must not weaken them to obtain a pass.
+These commands are the release-quality gate and are owned by automation. The import benchmark enforces a ceiling of 8 seconds of processor time and 512 MiB for a synthetic 5,100-file import. It counts processor time because time on the clock depends on what else the machine is doing, and passes when one of three runs is within the limit. It does not notice time spent only waiting, such as for the disk; the elapsed time it prints does. The runtime gate launches an isolated copy of the built app under a separate bundle identifier and enforces idle CPU, peak resident memory, footprint growth, file-descriptor, thread, child-process, network-socket, and shutdown limits. Growth is read from the footprint, the memory the app itself holds, because macOS takes resident memory back from an idle app when other programs need it. Thresholds can be tightened through the documented environment variables in each script, but a release must not weaken them to obtain a pass.
+
+CI runs once per change: for every push to a pull request, drafts included, and for every push to `main`. A newer push to a pull request cancels the run before it; runs on `main` always finish. A branch without a pull request is not tested, so open a draft to have it tested.
 
 Opening the app for a quick visual smoke check is useful but optional. It is never evidence for performance, resource, security, or release acceptance, and the user is not responsible for those gates.
 
@@ -68,7 +70,7 @@ TOKENBOARD_RESOURCE_SAMPLE_SECONDS=300 \
   Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
 ```
 
-The gate's separately identified app copy and private Application Support directory are the native evidence for idle CPU, stable resident memory, process count, network sockets, file descriptors, threads, shutdown, and separation from the real Tokenboard ledger. `swift test` supplies deterministic synthetic coverage for FSEvents and metadata reconciliation, incremental import and deletion retention, history-refresh coalescing, Discord preview payloads, real Unix-socket IPC framing, clear-on-disable, unavailable status, and Retry. `Scripts/benchmark-import.sh` supplies the recorded synthetic initial-import time and peak resident memory.
+The gate's separately identified app copy and private Application Support directory are the native evidence for idle CPU, stable memory, process count, network sockets, file descriptors, threads, shutdown, and separation from the real Tokenboard ledger. `swift test` supplies deterministic synthetic coverage for FSEvents and metadata reconciliation, incremental import and deletion retention, history-refresh coalescing, Discord preview payloads, real Unix-socket IPC framing, clear-on-disable, unavailable status, and Retry. `Scripts/benchmark-import.sh` supplies the recorded synthetic initial-import processor time and peak resident memory.
 
 Release notes must identify the agent as the performer, the tested commit, the isolated app identity/data boundary, the import benchmark measurements, the five-minute runtime measurements, and the pass/fail result for the synthetic incremental/deletion and Discord acceptance tests. A visual UI smoke check remains optional and cannot replace or weaken these gates.
 

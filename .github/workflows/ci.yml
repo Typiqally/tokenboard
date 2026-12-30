@@ -1,8 +1,17 @@
 name: CI
 
+# One run per change: a branch is tested through its pull request (a draft counts), and main after every push. Without
+# the branch filter, a push to a branch with a pull request would test the same change twice.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer push to a pull request replaces the run it makes pointless. Runs on main each get a group of their own: in a
+# shared one, GitHub would cancel a run that still waits for a machine, even with cancel-in-progress off.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

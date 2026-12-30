@@ -335,6 +335,8 @@ package struct WorkdayLinesPresentation: Equatable, Sendable {
     package static let loadingCaption = "Reading git…"
     package static let unavailableCaption = "Git unavailable"
     package static let noCommitsCaption = "No commits"
+    /// Commits that change no counted line, such as an image or a rename.
+    package static let noChangesCaption = "None changed"
 
     package static func make(_ state: GitLinesLoadState, dayStart: Date, calendar: Calendar) -> WorkdayLinesPresentation {
         switch state {
@@ -353,11 +355,12 @@ package struct WorkdayLinesPresentation: Equatable, Sendable {
             }
             let repositories = day.repositoryCount == 1 ? "1 repo" : "\(day.repositoryCount) repos"
             let spokenRepositories = day.repositoryCount == 1 ? "1 repository" : "\(day.repositoryCount) repositories"
+            let hasChanges = day.linesAdded > 0 || day.linesRemoved > 0
             return WorkdayLinesPresentation(
                 addedTitle: added,
                 removedTitle: removed,
-                hasChanges: day.linesAdded > 0 || day.linesRemoved > 0,
-                caption: "in \(repositories)",
+                hasChanges: hasChanges,
+                caption: hasChanges ? "in \(repositories)" : noChangesCaption,
                 accessibilityLabel: """
                 Lines, \(ValueFormatter.exactTokens(day.linesAdded)) added, \
                 \(ValueFormatter.exactTokens(day.linesRemoved)) removed in \(spokenRepositories)
