@@ -59,7 +59,7 @@ Resources/Linux/                the launcher entry and the icons, drawn by Scrip
 
 **Packaging.** `Scripts/package-linux.sh <version>` makes a `.deb` of 19 MB and a `.tar.gz` that unpacks into `~/.local`. They need GTK 4.14 and glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 40. Flatpak isolates apps from the home folder, so reading `~/.claude` would need an explicit permission.
 
-**Checks.** `Scripts/test-linux.sh` runs every test with a virtual screen, the real window included. `Scripts/verify-linux-package.sh` starts an installed copy in an empty home and fails over 1% CPU, 40 MB private memory, 24 threads or any network connection.
+**Checks.** `Scripts/test-linux.sh` runs every test with a virtual screen, the real window included. `Scripts/verify-linux-package.sh` starts an installed copy in an empty home and fails over 1% CPU, 40 MB private memory, 24 threads, any network connection or any program it starts.
 
 ### What is left
 
