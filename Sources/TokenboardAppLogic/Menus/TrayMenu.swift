@@ -87,6 +87,11 @@ package struct TrayToolTip: Equatable, Sendable {
     package let title: String
     package let body: String
 
+    package init(title: String, body: String) {
+        self.title = title
+        self.body = body
+    }
+
     package static func make(_ presentation: WorkdayPopoverPresentation, value: MenuBarValue) -> TrayToolTip {
         switch presentation.content {
         case let .loading(title, detail): return TrayToolTip(title: title, body: detail)

@@ -1,16 +1,14 @@
 import Foundation
-import TokenboardAppLogicTestSupport
+import TokenboardAppLogic
 import TokenboardCore
-@testable import TokenboardApp
-@testable import TokenboardAppLogic
 
 /// A believable, fully synthetic working week for the README screenshots: a personal density baseline, focus on
 /// every weekday, git lines in three repositories and the Insights history. No real logs, paths or projects.
 @MainActor
-enum ReadmeScreenshotFixture {
-    static let calendar = WorkdayFixtures.calendar
+package enum ReadmeScreenshotFixture {
+    package static let calendar = WorkdayFixtures.calendar
     /// Tuesday 1 December 2026, 16:42 in Amsterdam, with a block still running.
-    static let now = WorkdayFixtures.date("2026-12-01T15:42:00Z")
+    package static let now = WorkdayFixtures.date("2026-12-01T15:42:00Z")
 
     /// Focus blocks of the visible week, as local `day hh:mm` pairs (Amsterdam is UTC+1 in this season).
     private static let blocks: [(day: String, start: String, end: String, provider: Provider)] = [
@@ -39,13 +37,13 @@ enum ReadmeScreenshotFixture {
     ]
 
     /// Today's models; they add up to today's tokens and estimate.
-    static let todayModels: [ModelUsageBreakdown] = [
+    package static let todayModels: [ModelUsageBreakdown] = [
         model(.claudeCode, "claude-opus-5-5", 218_306_118, usd: "61.40"),
         model(.codex, "gpt-6.3-astra", 71_920_455, usd: "12.90"),
         model(.claudeCode, "claude-haiku-5-5", 22_221_330, usd: "2.50"),
     ]
 
-    static func model(
+    package static func model(
         _ provider: Provider, _ id: String, _ tokens: Int64, usd: String, unpriced: Int64 = 0
     ) -> ModelUsageBreakdown {
         ModelUsageBreakdown(
@@ -83,7 +81,7 @@ enum ReadmeScreenshotFixture {
     }
 
     /// The visible week after three weeks of weekday work, for the pace, the week's load and the break line.
-    static func workloadHistory() throws -> WorkloadHistory {
+    package static func workloadHistory() throws -> WorkloadHistory {
         let interval = try WorkloadHistory.interval(endingAt: now, calendar: calendar)
         var spans = blocks.map { (local($0.day, $0.start), min(local($0.day, $0.end), now)) }
         for dayOffset in 7...27 {
@@ -108,7 +106,7 @@ enum ReadmeScreenshotFixture {
         )
     }
 
-    static func state(
+    package static func state(
         todayModels: [ModelUsageBreakdown] = todayModels,
         tracksProjects: Bool = true
     ) throws -> AppPublishedState {

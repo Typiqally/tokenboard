@@ -108,7 +108,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         model.observeState { [weak self] _ in self?.updateStatus() }
         model.workload.observeSettings { [weak self] _ in self?.updateStatus() }
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
-        model.alerts.onShowRelease = { NSWorkspace.shared.open(GitHubClient.releasePage(for: $0)) }
+        model.alerts.onShowRelease = { NSWorkspace.shared.open(PublishedRelease.page(for: $0)) }
         Task { await model.prepareNotifications() }
     }
 
@@ -293,7 +293,7 @@ extension StatusItemController: SettingsCommandHost {
     }
 
     func openReleasePage(for version: ReleaseVersion) {
-        NSWorkspace.shared.open(GitHubClient.releasePage(for: version))
+        NSWorkspace.shared.open(PublishedRelease.page(for: version))
     }
 
     func showAbout() {

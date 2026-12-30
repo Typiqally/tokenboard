@@ -24,18 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let paths = try ApplicationPaths.resolve()
-            let bundledCatalogURL = try bundledCatalogURL()
-            let bundledCatalogData = try Data(contentsOf: bundledCatalogURL)
-            let ledger = try SQLiteLedger(databaseURL: paths.ledger, backupDirectory: paths.backups)
-            let gitLines = GitLineService(counter: GitLineCounter(), store: ledger)
-            let scanner = IncrementalScanner(ledger: ledger, projectDetail: ledger, repositoryDiscovery: gitLines)
-            let coordinator = IngestionCoordinator(scanner: scanner)
-            let pricingInbox = PricingInbox(
-                ledger: ledger,
-                applicationSupportDirectory: paths.root,
-                bundledCatalogData: bundledCatalogData
-            )
+            let services = try AppServices(paths: .resolve(), bundledCatalog: bundledCatalogURL())
             let preferences = AppPreferences()
             let grantStore = SourceGrantStore()
             let discordPresence = DiscordPresenceCoordinator(
@@ -43,16 +32,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 client: DiscordIPCClient()
             )
             let model = AppModel(
-                ledger: ledger,
-                queryService: UsageQueryService(ledger: ledger),
-                coordinator: coordinator,
-                pricingInbox: pricingInbox,
+                ledger: services.ledger,
+                queryService: services.queryService,
+                coordinator: services.coordinator,
+                pricingInbox: services.pricingInbox,
                 grantStore: grantStore,
                 preferences: preferences,
-                bundledCatalogData: bundledCatalogData,
-                applicationPaths: paths,
+                bundledCatalogData: services.bundledCatalogData,
+                applicationPaths: services.paths,
                 discordPresence: discordPresence,
-                gitLines: gitLines,
+                gitLines: services.gitLines,
                 onlineChecks: GitHubClient(),
                 currentVersion: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
                     .flatMap(ReleaseVersion.init)

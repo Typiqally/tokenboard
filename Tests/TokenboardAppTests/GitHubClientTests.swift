@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import TokenboardApp
+import TokenboardAppLogic
 import TokenboardCore
 
 /// The one piece of code that uses the internet, against a stand-in for the network.
@@ -14,7 +15,7 @@ final class GitHubClientTests: XCTestCase {
 
     func testRequestsGoToTheTwoFixedAddressesAndCarryNothingAboutTheUser() async throws {
         StubNetwork.respond = { url in
-            url == GitHubClient.latestReleaseURL ? .init(body: Data(#"{"tag_name":"v0.11.0"}"#.utf8)) : .init(body: Data("list".utf8))
+            url == PublishedRelease.url ? .init(body: Data(#"{"tag_name":"v0.11.0"}"#.utf8)) : .init(body: Data("list".utf8))
         }
         let list = try await client.pricingCatalog()
         let version = try await client.latestRelease()
@@ -77,7 +78,7 @@ final class GitHubClientTests: XCTestCase {
     }
 
     func testRedirectsAreFollowedOnlyOnTheSameHostOverHTTPS() {
-        let original = GitHubClient.latestReleaseURL
+        let original = PublishedRelease.url
         XCTAssertTrue(SameHostRedirects.allows(URL(string: "https://api.github.com/repositories/1/releases/latest"), from: original))
         for next in [
             "http://api.github.com/x", "https://github.com/x", "https://api.github.com.evil.example/x",
@@ -91,7 +92,7 @@ final class GitHubClientTests: XCTestCase {
 
     func testTheReleasePageComesFromTheVersionAlone() throws {
         XCTAssertEqual(
-            GitHubClient.releasePage(for: try XCTUnwrap(ReleaseVersion("0.11.0"))).absoluteString,
+            PublishedRelease.page(for: try XCTUnwrap(ReleaseVersion("0.11.0"))).absoluteString,
             "https://github.com/Typiqally/tokenboard/releases/tag/v0.11.0"
         )
     }
