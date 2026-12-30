@@ -255,6 +255,11 @@ package final class AppModel {
         activeGrants[provider] != nil
     }
 
+    /// Also one that did not open at this start, such as a folder on a disk that is not connected; it would at the next.
+    package func hasGrant(for provider: Provider) -> Bool {
+        hasActiveGrant(for: provider) || grantStore.hasGrant(for: provider)
+    }
+
     func commitState(_ next: AppPublishedState) {
         state = next
         observeAlerts(next)
