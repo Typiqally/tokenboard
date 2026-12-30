@@ -10,20 +10,23 @@ final class DatabaseRecoveryWindowController: NSWindowController, NSWindowDelega
     init(model: AppModel) {
         self.model = model
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 180),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 220),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: true
         )
-        window.title = "Database Recovery"
+        window.title = DatabaseRecoveryPresentation.windowTitle
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
-        window.contentViewController = NSHostingController(
+        let hostingController = NSHostingController(
             rootView: DatabaseRecoveryView(model: model)
                 .padding(20)
-                .frame(width: 440, alignment: .topLeading)
+                .frame(width: 360, alignment: .topLeading)
         )
+        // What it says grows and shrinks with each step.
+        hostingController.sizingOptions = .preferredContentSize
+        window.contentViewController = hostingController
     }
 
     @available(*, unavailable)

@@ -103,7 +103,14 @@ final class LinuxApp {
             localDataRevealer: FileRevealer(bus: sessionBus)
         )
         gtk_window_set_default_icon_name(BuildInfo.bundleIdentifier)
-        let window = MainWindow(application: application, model: model) { [unowned self] in makeSettings() }
+        let window = MainWindow(
+            application: application,
+            model: model,
+            firstRun: FirstRun(model: model, home: UserDirectories.home(environment: environment)),
+            recover: { [weak self] in self?.recover($0) },
+            makeSettings: { [unowned self] in makeSettings() }
+        )
+        model.onOpenDatabaseRecovery = { [weak window] in window?.show() }
         dialogs.parent = window.widget
         window.onShow = { [weak self] in self?.windowDidShow() }
 
@@ -201,6 +208,18 @@ final class LinuxApp {
         return SettingsPopover(entries) { [weak self] command in
             guard let self else { return }
             SettingsCommandRouter(model: model, host: self).perform(command)
+        }
+    }
+
+    private func recover(_ action: DatabaseRecoveryPresentation.Action) {
+        guard let model = running?.model else { return }
+        switch action {
+        case let .restore(backup):
+            confirm(DatabaseRecoveryPresentation.confirmation(for: backup)) { Task { await model.restoreBackup(backup) } }
+        case .retryPreservation:
+            Task { await model.retryDatabasePreservation() }
+        case .quit:
+            quit()
         }
     }
 

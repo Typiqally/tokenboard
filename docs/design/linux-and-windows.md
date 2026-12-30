@@ -8,7 +8,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
-3. Built: the Linux app in GTK 4, installed from one file. Before a release it needs its first-run screen, its database recovery window and a try on real desktops; see [what is left](#what-is-left).
+3. Built: the Linux app in GTK 4, installed from one file. The first-run and recovery screens are shared with macOS. Before a release it needs a try on real desktops; see [what is left](#what-is-left).
 4. Done: the core and the app logic build on Windows. Next is the Windows app; see [Windows](#windows).
 
 | Part | Lines | Written |
@@ -63,8 +63,6 @@ Resources/Linux/                the launcher entry and the icons, drawn by Scrip
 
 ### What is left
 
-- The first-run screen, where the log folders are chosen and reading them is allowed. Until it exists a fresh install keeps saying it is importing and reads nothing, so there is no Linux release yet.
-- The database recovery window.
 - A try on real GNOME and KDE desktops, with a graphics card, a scaled screen and Orca. So far a stand-in tray read the icon, its menu and its tooltip over D-Bus.
 - Discord as a Flatpak or Snap is found when its folder exists at the app's start, and otherwise when the computer next wakes.
 

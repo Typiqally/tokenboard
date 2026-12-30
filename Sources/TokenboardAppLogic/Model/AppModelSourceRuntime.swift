@@ -50,6 +50,8 @@ extension AppModel {
             } catch {
                 return
             }
+        case let .use(provider, url):
+            await launchReplacement(provider: provider, url: url, sourceMutationID: mutationID)
         case let .revoke(provider):
             await runRevocation(
                 provider: provider,

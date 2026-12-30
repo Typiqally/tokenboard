@@ -128,6 +128,36 @@ extension Widget {
         connect(self, signal, action)
     }
 
+    /// When one of the widget's properties becomes another value.
+    func onNotify(_ property: String, _ action: @escaping @MainActor () -> Void) {
+        let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, _, data in Callback.run(data) }
+        tb_connect(self, "notify::\(property)", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) {
+            data, _ in Callback.release(data)
+        }
+    }
+
+    /// After the desktop gave a window its size and its contents were laid out in it. The window has to be realized.
+    func onLayout(_ action: @escaping @MainActor () -> Void) {
+        guard let surface = gtk_native_get_surface(OpaquePointer(self)) else { return }
+        let handler: @convention(c) (gpointer?, gint, gint, gpointer?) -> Void = { _, _, _, data in Callback.run(data) }
+        tb_connect(
+            UnsafeMutableRawPointer(surface), "layout", unsafeBitCast(handler, to: GCallback.self),
+            Callback(action).retained
+        ) { data, _ in Callback.release(data) }
+    }
+
+    /// For something that is not a button. The keyboard needs its own way to the same action.
+    func onClick(_ action: @escaping @MainActor () -> Void) {
+        let click = gtk_gesture_click_new()!
+        let handler: @convention(c) (gpointer?, gint, gdouble, gdouble, gpointer?) -> Void = { _, _, _, _, data in
+            Callback.run(data)
+        }
+        tb_connect(
+            UnsafeMutableRawPointer(click), "released", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained
+        ) { data, _ in Callback.release(data) }
+        gtk_widget_add_controller(self, click)
+    }
+
     /// Draws again everything below, for new colours.
     func redraw() {
         gtk_widget_queue_draw(self)

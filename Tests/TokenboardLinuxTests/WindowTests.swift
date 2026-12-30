@@ -15,6 +15,9 @@ final class WindowTests: XCTestCase {
     private var application: UnsafeMutablePointer<GtkApplication>!
     private var model: AppModel!
     private var window: MainWindow!
+    private var home: URL!
+    private var firstRun: FirstRun!
+    private var recoveryActions: [DatabaseRecoveryPresentation.Action] = []
 
     override func setUp() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -39,7 +42,7 @@ final class WindowTests: XCTestCase {
             grantStore: SourceGrantStore(defaults: defaults, bookmarkAccess: PathAccess()),
             preferences: AppPreferences(defaults: defaults), bundledCatalogData: services.bundledCatalogData,
             applicationPaths: services.paths, notifications: NotificationHub(makeNotifier: { nil }),
-            screenLock: SessionLockMonitor(bus: nil), now: { now },
+            screenLock: SessionLockMonitor(bus: nil), onlineChecks: FakeGitHub(), now: { now },
             calendar: ReadmeScreenshotFixture.calendar, sourcePicker: Dialogs(), pasteboard: DisplayClipboard(),
             localDataRevealer: FileRevealer(bus: nil)
         )
@@ -49,7 +52,12 @@ final class WindowTests: XCTestCase {
         )
         application = gtk_application_new("com.tokenboard.test", G_APPLICATION_NON_UNIQUE)
         g_application_register(tb_application(application), nil, nil)
-        window = MainWindow(application: application, model: model, now: { now }) { [model] in
+        home = folder.appending(path: "home")
+        firstRun = FirstRun(model: model, home: home)
+        window = MainWindow(
+            application: application, model: model, firstRun: firstRun, now: { now },
+            recover: { [unowned self] in recoveryActions.append($0) }
+        ) { [model] in
             SettingsPopover(SettingsMenu.entries(
                 .make(model: model!, launchAtLogin: true), wording: .linux, statusValue: "Tray Shows"
             )) { _ in }
@@ -102,6 +110,27 @@ final class WindowTests: XCTestCase {
         }
     }
 
+    /// Two changes a few milliseconds apart, as while an import runs: GTK drops the second on X11.
+    func testTheWindowFitsAfterChangesInQuickSuccession() async throws {
+        let content = try XCTUnwrap(gtk_window_get_child(tb_window(window.widget)))
+        window.show()
+        for gap in [0, 1, 2, 4, 8, 16] {
+            await settle(milliseconds: 150)
+            let before = gtk_widget_get_height(content)
+            let added = [28, 60].map { height -> Widget in
+                let row = Widget.row()
+                gtk_widget_set_size_request(row, -1, gint(height))
+                return row
+            }
+            gtk_box_append(tb_box(content), added[0])
+            await settle(milliseconds: gap)
+            gtk_box_append(tb_box(content), added[1])
+            await settle(milliseconds: 250)
+            XCTAssertEqual(gtk_widget_get_height(content), before + 88, "\(gap) ms apart")
+            added.forEach { gtk_box_remove(tb_box(content), $0) }
+        }
+    }
+
     func testADayOfTheWeekOpensThatDayAndClosingReturnsToToday() async throws {
         window.show(.week)
         await settle()
@@ -141,6 +170,123 @@ final class WindowTests: XCTestCase {
         for name in names { XCTAssertNotEqual(gtk_icon_theme_has_icon(theme, name), 0, name) }
     }
 
+    // MARK: First run
+
+    func testTheFirstRunListsToolsKeepsASwitchInUseAndGivesWayToTheDay() async throws {
+        try addFolders(["claude/projects", "codex/sessions"])
+        window.show()
+        requireFirstRun()
+        await settle()
+        XCTAssertEqual(width, 360)
+        XCTAssertTrue(texts().contains("Welcome") && texts().contains("Found 2 tools"), "\(texts())")
+        XCTAssertTrue(texts().contains("~/.claude/projects"))
+        XCTAssertFalse(texts().contains("Today"), "the day waits")
+        let start = try XCTUnwrap(buttons("go").first)
+        XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), start, "Return starts")
+
+        let switches = all(window.widget).filter { String(cString: gtk_widget_get_css_name($0)) == "switch" }
+        XCTAssertEqual(switches.count, 3, "two tools and the online checks")
+        for logo in all(window.widget).filter({ String(cString: gtk_widget_get_css_name($0)) == "drawingarea" }) {
+            XCTAssertGreaterThan(gtk_widget_get_height(logo), 0)
+        }
+        let names = labels().filter { ["Claude Code", "Codex", FirstRunCopy.online].contains(text($0)) }
+        XCTAssertEqual(Set(names.map(leftEdge)).count, 1, "the names line up")
+        gtk_widget_grab_focus(switches[1])
+        gtk_switch_set_active(tb_switch(switches[1]), 0)
+        await settle()
+        XCTAssertEqual(firstRun.tools.map(\.isOn), [true, false])
+        XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), switches[1], "the switch in use stays")
+        gtk_switch_set_active(tb_switch(switches[0]), 0)
+        await settle()
+        XCTAssertFalse(start.isEnabled, "nothing to read")
+
+        var next = model.state
+        next.onboardingRequired = false
+        model.commitState(next)
+        window.update()
+        await settle()
+        XCTAssertTrue(texts().contains("Today"))
+        XCTAssertTrue(buttons("go").isEmpty)
+    }
+
+    func testAToolUsedSinceShowsUpAndALongListScrolls() async throws {
+        window.show()
+        requireFirstRun()
+        await settle()
+        XCTAssertTrue(texts().contains("No logs found yet"), "\(texts())")
+        let empty = height
+        try addFolders(["claude/projects", "codex/sessions", "gemini/tmp", "qwen/projects", "kimi/sessions",
+                        "grok/sessions", "copilot/session-state", "openclaw/agents"])
+        firstRun.look()
+        await settle()
+        XCTAssertTrue(texts().contains("Found 8 tools"), "\(texts())")
+        XCTAssertGreaterThan(height, empty)
+        XCTAssertLessThan(height, 660, "it fits a small laptop's screen")
+        XCTAssertEqual(width, 360)
+    }
+
+    func testDamagedDataTakesTheDaysPlaceAndOffersTheNextStep() async throws {
+        window.show()
+        await settle()
+        damageLedger()
+        await settle()
+        XCTAssertTrue(texts().contains("Database Recovery") && texts().contains("Your history needs repair"), "\(texts())")
+        XCTAssertFalse(texts().contains("Today"))
+        XCTAssertEqual(width, 360)
+        XCTAssertTrue(buttons("go").isEmpty, "nothing to restore yet")
+
+        try await addBackup()
+        await settle()
+        XCTAssertTrue(texts().contains("Latest backup"), "\(texts())")
+        click(try XCTUnwrap(buttons("go").first))
+        await settle()
+        let backup = try XCTUnwrap(model.settingsState.recoveryBackups.first)
+        XCTAssertEqual(recoveryActions, [.restore(backup)], "asked about first; the page itself restores nothing")
+
+        var settings = model.settingsState
+        settings.databaseRecoveryDisposition = .requiresRelaunch
+        settings.statusMessage = "Restored and verified"
+        model.commitSettingsState(settings)
+        await settle()
+        XCTAssertTrue(texts().contains("Restored and verified."), "a change of the settings alone is drawn too")
+        click(try XCTUnwrap(buttons("go").first))
+        await settle()
+        XCTAssertEqual(recoveryActions, [.restore(backup), .quit])
+    }
+
+    private func requireFirstRun() {
+        var next = model.state
+        next.lifecycle = .ready
+        next.onboardingRequired = true
+        next.isImporting = false
+        model.commitState(next)
+        window.update()
+    }
+
+    private func damageLedger() {
+        var next = model.state
+        next.health = next.health.replacing(database: .recoveryRequired(message: "damaged"))
+        model.commitState(next)
+        window.update()
+    }
+
+    private func addBackup() async throws {
+        try await model.ledger.migrate()
+        try await model.ledger.shutdown()
+        let backups = folder.appending(path: "Backups")
+        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: folder.appending(path: "ledger.sqlite"), to: backups.appending(path: "ledger-v1-100.sqlite")
+        )
+        await model.loadRecoveryBackups()
+    }
+
+    private func addFolders(_ names: [String]) throws {
+        for name in names {
+            try FileManager.default.createDirectory(at: home.appending(path: ".\(name)"), withIntermediateDirectories: true)
+        }
+    }
+
     /// Opt-in: writes every page, light and dark, to `TOKENBOARD_WINDOW_SNAPSHOT_DIR` for comparison with the mockup.
     func testRenderWindowForDesignReview() async throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_WINDOW_SNAPSHOT_DIR"] else {
@@ -165,6 +311,27 @@ final class WindowTests: XCTestCase {
             gtk_popover_popdown(tb_popover(menu))
             await settle()
         }
+        let day = model.state
+        func render(_ name: String) async throws {
+            for isDark in [false, true] {
+                window.use(isDark: isDark)
+                await settle()
+                let file = "\(name)-\(isDark ? "dark" : "light").png"
+                try save(window.widget, to: URL(fileURLWithPath: directory).appending(path: file))
+            }
+        }
+        requireFirstRun()
+        try await render("first-run-none")
+        try addFolders(["claude/projects", "codex/sessions"])
+        firstRun.look()
+        try await render("first-run-two")
+        try addFolders(["gemini/tmp", "qwen/projects", "kimi/sessions", "copilot/session-state", "local/share/goose/sessions"])
+        firstRun.look()
+        try await render("first-run-seven")
+        model.commitState(day)
+        damageLedger()
+        try await addBackup()
+        try await render("recovery")
     }
 
     // MARK: Helpers
@@ -172,7 +339,7 @@ final class WindowTests: XCTestCase {
     private var width: Int { Int(gtk_widget_get_width(window.widget)) }
     private var height: Int { Int(gtk_widget_get_height(window.widget)) }
 
-    /// Long enough for a button, which shows itself pressed for a quarter second before it counts as clicked.
+    /// Long enough for tasks and the next layout, also on a busy machine.
     private func settle(milliseconds: Int = 400) async {
         let end = ContinuousClock.now.advanced(by: .milliseconds(milliseconds))
         while ContinuousClock.now < end {
@@ -183,7 +350,7 @@ final class WindowTests: XCTestCase {
 
     private func press(_ key: Int32) { XCTAssertTrue(window.pressed(key, GdkModifierType(rawValue: 0))) }
 
-    private func click(_ button: Widget) { gtk_widget_activate(button) }
+    private func click(_ button: Widget) { tb_click(button) }
 
     private func all(_ widget: Widget) -> [Widget] {
         var found = gtk_widget_get_visible(widget) != 0 ? [widget] : []
@@ -202,6 +369,12 @@ final class WindowTests: XCTestCase {
 
     private func labels() -> [Widget] {
         all(window.widget).filter { String(cString: gtk_widget_get_css_name($0)) == "label" }
+    }
+
+    private func leftEdge(_ widget: Widget) -> Float {
+        var origin = graphene_point_t(x: 0, y: 0), point = graphene_point_t()
+        _ = gtk_widget_compute_point(widget, window.widget, &origin, &point)
+        return point.x
     }
 
     private func text(_ label: Widget) -> String { String(cString: gtk_label_get_text(tb_label(label))) }

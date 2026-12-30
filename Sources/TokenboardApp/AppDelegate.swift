@@ -48,7 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             self.model = model
             statusItemController = StatusItemController(model: model)
-            let onboardingController = OnboardingWindowController(model: model)
+            let onboardingController = OnboardingWindowController(
+                firstRun: FirstRun(model: model, home: FileManager.default.homeDirectoryForCurrentUser)
+            )
             self.onboardingController = onboardingController
             let recoveryController = DatabaseRecoveryWindowController(model: model)
             self.recoveryController = recoveryController

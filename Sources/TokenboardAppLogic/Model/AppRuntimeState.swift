@@ -373,6 +373,8 @@ package struct AppRuntimeActivity {
 
 package enum AppSourceMutationRequest: Sendable {
     case choose(Provider)
+    /// A folder the user already agreed to.
+    case use(Provider, URL)
     case revoke(Provider)
 }
 
