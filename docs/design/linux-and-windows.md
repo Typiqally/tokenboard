@@ -9,7 +9,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
 3. Built: the Linux app in GTK 4, installed from one file. The first-run and recovery screens are shared with macOS. Before a release it needs a try on real desktops; see [what is left](#what-is-left).
-4. The core and the app logic are done on Windows. The app is written and its windows pass their tests there, but its installer does not build yet; see [what is left on Windows](#what-is-left-on-windows).
+4. The core and the app logic are done on Windows. The app is built and installed from one file, and CI installs it, works it and removes it on Windows Server 2022. Before a release it needs a try on a real computer; see [what is left on Windows](#what-is-left-on-windows).
 
 | Part | Lines | Written |
 |---|---|---|
@@ -114,7 +114,7 @@ Resources/Windows/                the manifest and the installer's script
 
 **Packaging.** `Scripts/package-windows.ps1 <version>` makes one installer. It installs for the signed-in user without an administrator, and asks a running copy to end first. Removing the app keeps the history. It is not signed, so Windows warns when it is downloaded.
 
-**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory, 32 threads. It also fails when the app goes online before the user agreed.
+**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory or 32 threads. It also fails when the app goes online before the user agreed. On 30 December 2026 it passed on Windows Server 2022 and 2025: 0.0% CPU, 5 to 6 MB and 11 threads with only the icon, and 9.5 MB with the window open. The program is 88 MB, the installer 21 MB.
 
 ### How the core does it
 
@@ -139,13 +139,10 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 
 ### What is left on Windows
 
-- The installer has never been built to the end. Linking failed because the SQLite package asks for the shared copy of Swift's library while ours goes inside the program. `package-windows.ps1` now switches that off the only way the package offers, by the name of one of its own CI jobs. Its manifest answers as it should; the link itself has not been tried. A change in that package can break this, so check it when its version changes.
-- Nothing after that step has run: the installer's script, `verify-windows-package.ps1`, and with it the notification icon, notifications, screen reader support and memory use of the whole app.
-- The test of the message loop failed on a quit message left over from an earlier run. `loop.cpp` no longer uses one; that fix has not run on Windows.
-- A review by reading found about twenty more faults, now fixed but not run on Windows: the icon after File Explorer is slow or restarts, dialogs over a window that closes, the first window's size on a second screen, settings lost after Quit, and noticing that Discord starts or ends. Check these first.
+- `package-windows.ps1` depends on a switch of the SQLite package. That package asks for the shared copy of Swift's library, which clashes with the one inside the program, and leaves it out only for one of its own CI jobs, by name. Check it when that package's version changes.
+- Not seen working yet, only read and compiled: the icon after File Explorer restarts, dialogs over a window that closes, a second screen, the settings menu, and noticing that Discord starts or ends.
 - Two things only a real computer can tell: whether Enter on the icon opens the window once, and whether the window that a notification opens closes again with a click elsewhere.
 - When notifications are turned off in Windows Settings, the menu does not say so. The app knows it and can open that page; the words are missing in `SystemWording.windows`.
-- Visual Studio 2026 refuses Swift's compiler by its version. The define in `Package.swift` is meant to allow it and has not been tried.
 - A try on Windows 11 on a real computer: with a scaled screen, two screens, a graphics card, Narrator and Discord.
 - Signing the installer, which needs a certificate. Until then SmartScreen warns about it.
 
