@@ -315,7 +315,9 @@ final class AppModelLifecycleTests: XCTestCase {
                 )
             ]
         ))
-        await waitUntil { await setup.query.calls() == callsBeforeEvent + 1 }
+        await waitForWarning(from: .codex, in: setup.model)
+        let calls = await setup.query.calls()
+        XCTAssertEqual(calls, callsBeforeEvent + 1)
 
         guard case let .healthy(fileCount, _) = setup.model.state.sourceHealth[.claudeCode] else {
             return XCTFail("successful provider was not healthy")
@@ -502,7 +504,9 @@ final class AppModelLifecycleTests: XCTestCase {
             scope: .incremental,
             providers: [.claudeCode: .failure(discoveredFiles: 1, scannedFiles: 1)]
         ))
-        await waitUntil { await setup.query.calls() == calls + 1 }
+        await waitForWarning(from: .claudeCode, in: setup.model)
+        let callsAfterEvent = await setup.query.calls()
+        XCTAssertEqual(callsAfterEvent, calls + 1)
 
         XCTAssertEqual(setup.model.state.lastUpdated, successfulUpdate)
     }
@@ -571,6 +575,7 @@ final class AppModelLifecycleTests: XCTestCase {
             providers: [.claudeCode: .attention(discoveredFiles: 1, scannedFiles: 1)]
         ))
         await setup.query.waitForCompletedCallCount(baselineCalls + 1)
+        await waitForWarning(from: .claudeCode, in: setup.model)
         await setup.model.refreshSettings()
 
         guard case .warning = setup.model.state.sourceHealth[.claudeCode] else {
@@ -1440,6 +1445,13 @@ final class AppModelLifecycleTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         return try Data(contentsOf: repository.appending(path: "Resources/tokenboard-pricing.json"))
+    }
+
+    /// What a batch changed is published a moment after its query answered, so counting queries is too early.
+    private func waitForWarning(from provider: Provider, in model: AppModel) async {
+        await waitUntil {
+            if case .warning = model.state.sourceHealth[provider] { true } else { false }
+        }
     }
 
     private func waitUntil(_ condition: @escaping @MainActor () async -> Bool) async {
