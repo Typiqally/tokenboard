@@ -114,7 +114,7 @@ Resources/Windows/                the manifest and the installer's script
 
 **Packaging.** `Scripts/package-windows.ps1 <version>` makes one installer. It installs for the signed-in user without an administrator, and asks a running copy to end first. Removing the app keeps the history. It is not signed, so Windows warns when it is downloaded.
 
-**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory, 32 threads or any network connection.
+**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory, 32 threads. It also fails when the app goes online before the user agreed.
 
 ### How the core does it
 
@@ -134,6 +134,7 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 
 - **Folders on another computer, WSL's included,** may report no changes. The periodic check finds them: 5 seconds for recent files, 15 minutes for new ones.
 - **No event history.** As on Linux, a restart rescans the folders.
+- **Menus have no tooltips,** so an item that is greyed out, such as Discord in a build without its number, does not say why.
 - **arm64 has not been built.** Swift supports it; CI builds x64, which Windows 11 also runs on arm64.
 
 ### What is left on Windows
@@ -141,6 +142,9 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 - The installer has never been built to the end. Linking failed because the SQLite package asks for the shared copy of Swift's library while ours goes inside the program. `package-windows.ps1` now switches that off the only way the package offers, by the name of one of its own CI jobs. Its manifest answers as it should; the link itself has not been tried. A change in that package can break this, so check it when its version changes.
 - Nothing after that step has run: the installer's script, `verify-windows-package.ps1`, and with it the notification icon, notifications, screen reader support and memory use of the whole app.
 - The test of the message loop failed on a quit message left over from an earlier run. `loop.cpp` no longer uses one; that fix has not run on Windows.
+- A review by reading found about twenty more faults, now fixed but not run on Windows: the icon after File Explorer is slow or restarts, dialogs over a window that closes, the first window's size on a second screen, settings lost after Quit, and noticing that Discord starts or ends. Check these first.
+- Two things only a real computer can tell: whether Enter on the icon opens the window once, and whether the window that a notification opens closes again with a click elsewhere.
+- When notifications are turned off in Windows Settings, the menu does not say so. The app knows it and can open that page; the words are missing in `SystemWording.windows`.
 - Visual Studio 2026 refuses Swift's compiler by its version. The define in `Package.swift` is meant to allow it and has not been tried.
 - A try on Windows 11 on a real computer: with a scaled screen, two screens, a graphics card, Narrator and Discord.
 - Signing the installer, which needs a certificate. Until then SmartScreen warns about it.
