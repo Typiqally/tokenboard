@@ -78,7 +78,7 @@ final class LinuxApp {
             bundledCatalog: installation.pricingCatalog
         )
         // Named, or the settings would follow the program's file name.
-        let defaults = UserDefaults(suiteName: BuildInfo.bundleIdentifier) ?? .standard
+        let defaults = SavedDefaults(suiteName: BuildInfo.bundleIdentifier) ?? .standard
         let about = installation.about
         let model = AppModel(
             ledger: services.ledger,
