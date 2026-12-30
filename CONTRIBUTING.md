@@ -20,11 +20,13 @@ These commands are the release-quality gate and are owned by automation. The imp
 
 CI runs once per change: for every push to a pull request, drafts included, and for every push to `main`. A newer push to a pull request cancels the run before it; runs on `main` always finish. A branch without a pull request is not tested, so open a draft to have it tested.
 
+Its jobs run side by side, and each should end within five minutes. A pull request builds the release app for Apple silicon only; the run on `main` and the release build the universal app. The Linux jobs keep swift-crypto compiled between runs, never Tokenboard's own code; after a change to `Package.swift` or the Swift version they compile it once more, and that run takes longer. When a macOS job ends after 15 minutes without a single step, GitHub had no Mac to run it on: run it again.
+
 Opening the app for a quick visual smoke check is useful but optional. It is never evidence for performance, resource, security, or release acceptance, and the user is not responsible for those gates.
 
 Develop behavior test-first. Parser fixtures must be synthetic and content-free: no copied prompts, responses, tool data, project names, real paths, repository URLs, branches, or real session IDs. Use obviously synthetic stable identifiers only where parser behavior requires them. Every database migration needs an upgrade test from every prior supported schema and must demonstrate that usage and price totals are preserved unless the migration documents a deliberate semantic correction.
 
-Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. The only internet access is the two disclosed downloads in `GitHubClient`; `Scripts/test-tooling-contracts.sh` fails when another file uses one of the usual network APIs, which does not replace review. Changing what is requested or sent requires raising `OnlineCheckDisclosure.version`, so every user is asked again, and updating PRIVACY.md. Do not add helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps); do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
+Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. The only internet access is the two disclosed downloads, in `GitHubClient` on macOS and `GitHubChecks` on Linux; `Scripts/test-tooling-contracts.sh` fails when another file uses one of the usual network APIs, which does not replace review. Changing what is requested or sent requires raising `OnlineCheckDisclosure.version`, so every user is asked again, and updating PRIVACY.md. Do not add helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps), and on Linux `/usr/bin/curl` for the two downloads under the same limits; do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
 
 CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. The `tokenboard` asset is `Resources/Discord/tokenboard-mark-1024.png`; see `Resources/Discord/README.md` to regenerate it.
 
@@ -42,13 +44,22 @@ Released versions must stay able to read the file: keep its path, schema version
 
 ## Shared code and Linux
 
-`TokenboardCore` and `TokenboardAppLogic` also build on Linux, with a small `tokenboard today` command in place of the app. Use Swift 6.4, or the image CI uses (`swift:6.4-noble`). Install `libsqlite3-dev` and `sqlite3`, and run `swift test` as an ordinary user: root passes permission checks the tests expect to fail.
+`TokenboardCore` and `TokenboardAppLogic` also build on Linux, with a GTK 4 app and a small `tokenboard today` command on top. Use Swift 6.4 on Ubuntu 24.04, or the image CI uses (`swift:6.4-noble`).
 
-Put code in `TokenboardApp` only when it draws or needs AppKit, SwiftUI or another macOS framework; everything else goes in `TokenboardAppLogic`, with its tests. Mark what the app uses as `package`. Keep platform differences in the `Platform` folders rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
+```bash
+sudo Scripts/install-linux-dependencies.sh
+Scripts/test-linux.sh
+TOKENBOARD_DISCORD_APPLICATION_ID=<public-app-id> Scripts/package-linux.sh <version>
+Scripts/verify-linux-package.sh /usr/bin/tokenboard-app
+```
+
+Run them as an ordinary user: root passes permission checks the tests expect to fail. To look at the window, set `TOKENBOARD_WINDOW_SNAPSHOT_DIR` to an existing folder and run `Scripts/test-linux.sh --filter testRenderWindowForDesignReview`. After changing the dial's shape, run `Scripts/generate-linux-icons.sh`.
+
+Put code in `TokenboardApp` or `TokenboardLinux` only when it draws or needs that system; everything else goes in `TokenboardAppLogic`, with its tests. Mark what the app uses as `package`. Keep platform differences in the `Platform` folders rather than adding `#if` to the logic. Linux builds use Apple's swift-crypto and the system's GTK; macOS builds have no dependencies. The state of the port and what comes next are in [docs/design/linux-and-windows.md](docs/design/linux-and-windows.md).
 
 ## Public release packaging
 
-`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact.
+`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact. `Scripts/package-linux.sh <version>` does the same for Linux; CI builds its packages for both processors.
 
 ## Agent-owned release acceptance
 

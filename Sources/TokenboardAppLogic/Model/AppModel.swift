@@ -13,7 +13,9 @@ package final class AppModel {
     package private(set) var state: AppPublishedState {
         didSet { stateObservers.forEach { $0(state) } }
     }
-    package private(set) var settingsState: AppSettingsState
+    package private(set) var settingsState: AppSettingsState {
+        didSet { settingsObservers.forEach { $0() } }
+    }
     package private(set) var discordPresenceEnabled: Bool
     package private(set) var projectTrackingEnabled: Bool
     package var gitLineCountingEnabled: Bool
@@ -21,6 +23,7 @@ package final class AppModel {
 
     package var onOpenDatabaseRecovery: (() -> Void)?
     @ObservationIgnored private var stateObservers: [@MainActor (AppPublishedState) -> Void] = []
+    @ObservationIgnored private var settingsObservers: [@MainActor () -> Void] = []
 
     package var presentation: MenuPresentation? { state.presentation }
     package var health: TokenboardHealth { state.health }
@@ -231,6 +234,9 @@ package final class AppModel {
         observer(state)
     }
 
+    /// Runs `observer` after every change of `settingsState`, for what is drawn without SwiftUI.
+    package func observeSettings(_ observer: @escaping @MainActor () -> Void) { settingsObservers.append(observer) }
+
     /// Runs `observer` now and whenever this part of the published state becomes a different value.
     package func observeChanges<Value: Equatable>(
         of part: @escaping @MainActor (AppPublishedState) -> Value,
@@ -247,6 +253,11 @@ package final class AppModel {
 
     package func hasActiveGrant(for provider: Provider) -> Bool {
         activeGrants[provider] != nil
+    }
+
+    /// Also one that did not open at this start, such as a folder on a disk that is not connected; it would at the next.
+    package func hasGrant(for provider: Provider) -> Bool {
+        hasActiveGrant(for: provider) || grantStore.hasGrant(for: provider)
     }
 
     func commitState(_ next: AppPublishedState) {
@@ -508,6 +519,14 @@ package final class AppModel {
     package func chooseSource(_ provider: Provider) async {
         guard !isDatabaseRecoveryActionLocked else { return }
         await startSourceMutation(.choose(provider))
+    }
+
+    /// Reads `provider`'s logs from `root`, which the user has just agreed to on the first-run screen.
+    /// - Returns: `false` when that folder cannot be read; an earlier folder then stays in use.
+    package func useSource(_ provider: Provider, at root: URL) async -> Bool {
+        guard !isDatabaseRecoveryActionLocked else { return false }
+        await startSourceMutation(.use(provider, root))
+        return activeGrants[provider]?.root == root.standardizedFileURL
     }
 
     package func openDatabaseRecovery() {

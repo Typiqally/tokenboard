@@ -40,14 +40,18 @@ final class ViewObservationTests: XCTestCase {
 
     func testTheOpenFirstRunWindowFollowsTheModelAndTheOnlineChecks() async throws {
         let harness = try GuardHarness(scenario: GuardScenario.allCases[0], onlineChecks: FakeGitHub())
-        let window = host(OnboardingView(model: harness.model).frame(width: 520, height: 900))
+        let home = URL(filePath: "/Users/someone")
+        let firstRun = FirstRun(model: harness.model, home: home) { $0.path.hasSuffix(".claude/projects") }
+        firstRun.look()
+        let window = host(OnboardingView(firstRun: firstRun).frame(width: 520, height: 900))
         defer { window.close() }
         let first = try window.settledPixels()
         XCTAssertEqual(try window.settledPixels(), first, "nothing else moves")
+        XCTAssertEqual(window.switches(), [.on, .on], "the tool and the online checks")
 
         await harness.model.online.update(.offline)
         let offline = try window.settledPixels()
-        XCTAssertNotEqual(offline, first, "both switches turn off")
+        XCTAssertEqual(window.switches(), [.on, .off], "the online switch turns off")
 
         var next = harness.model.state
         next.onboardingRequired = true
@@ -76,6 +80,12 @@ private struct HostedView {
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.setContentSize(view.fittingSize)
+    }
+
+    /// Read from the controls: AppKit draws a switch in layers that a cached picture leaves out.
+    func switches() -> [NSControl.StateValue] {
+        func all(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return all(in: view).compactMap { ($0 as? NSSwitch)?.state }
     }
 
     func close() { window.close() }

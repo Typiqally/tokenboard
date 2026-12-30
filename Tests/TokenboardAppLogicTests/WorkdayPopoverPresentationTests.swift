@@ -295,6 +295,8 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             .make(lastUpdated: lastUpdated, relativeTo: now, isRefreshPending: false, isImporting: false)
         }
         XCTAssertEqual(make(nil).helpTitle, "Never updated. Refresh local usage")
+        XCTAssertEqual(make(now).helpTitle, "Updated just now. Refresh local usage")
+        XCTAssertEqual(make(now).accessibilityTitle, "Updated just now. Refresh local usage.")
         let fresh = make(now.addingTimeInterval(-120)).helpTitle
         XCTAssertTrue(fresh.hasPrefix("Updated "), fresh)
         XCTAssertTrue(fresh.contains("2"), fresh)
@@ -306,6 +308,20 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         density.add(minutes: 30, tier: .steady)
         density.add(minutes: 30, tier: .dense)
         XCTAssertEqual(WorkdayPopoverPresentation.mainDensity(density)?.tier, .dense)
+    }
+
+    func testBeforeTheFirstRunNothingClaimsToBeImporting() {
+        var state = AppPublishedState.initial()
+        state.lifecycle = .ready
+        state.onboardingRequired = true
+        let waiting = WorkdayPopoverPresentation.make(state: state, dayOffset: 0, now: now, calendar: WorkdayFixtures.calendar)
+        XCTAssertEqual(waiting.content, .loading(
+            title: "Not set up yet", detail: "Choose which tools to read and your day appears here."
+        ))
+        XCTAssertEqual(
+            StatusItemPresentation.make(state: state, now: now, dailyLimitMinutes: 480).accessibilityLabel,
+            "Tokenboard is not set up yet"
+        )
     }
 
     func testImportingAndFailedStatesStayHonest() throws {

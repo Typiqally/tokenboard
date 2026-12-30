@@ -163,19 +163,10 @@ final class NativePresentationTests: XCTestCase {
         )
     }
 
-    func testOnboardingCopyAndVisibilityRemainExplicitAndConsentNeutral() throws {
-        XCTAssertEqual(
-            OnboardingCopy.privacy,
-            "Only token counts, model IDs, and timestamps are read. Conversation content is never retained."
-        )
-        XCTAssertEqual(
-            OnboardingCopy.coverageNote,
-            "Tokenboard cannot recover conversations deleted before this first import."
-        )
-
+    func testTheFirstRunWindowFollowsWhatIsRequiredAndApprovesNothing() throws {
         let setup = try makeModel()
         defer { setup.cleanup() }
-        let controller = OnboardingWindowController(model: setup.model)
+        let controller = OnboardingWindowController(firstRun: FirstRun(model: setup.model, home: URL(filePath: "/nowhere")))
         controller.update(isRequired: true)
         XCTAssertTrue(controller.window?.isVisible == true)
         controller.update(isRequired: false)
@@ -183,30 +174,21 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertFalse(setup.preferences.historicalImportApproved)
     }
 
-    func testOnboardingRenderedActionsRespectApprovalReadinessAndImportState() throws {
-        let setup = try makeModel()
-        defer { setup.cleanup() }
-        var state = AppPublishedState.initial()
-        state.lifecycle = .ready
-        state.grantedProviders = Set([Provider.claudeCode, .codex])
-        state.historicalImportApproved = false
-        setup.model.commitState(state)
-
-        var rendered = OnboardingView(model: setup.model).actionState
-        XCTAssertTrue(rendered.canStartHistoricalImport)
-        XCTAssertTrue(rendered.canSelectSources)
-
-        state.historicalImportApproved = true
-        setup.model.commitState(state)
-        rendered = OnboardingView(model: setup.model).actionState
-        XCTAssertFalse(rendered.canStartHistoricalImport)
-        XCTAssertTrue(rendered.canSelectSources)
-
-        state.isImporting = true
-        setup.model.commitState(state)
-        rendered = OnboardingView(model: setup.model).actionState
-        XCTAssertFalse(rendered.canStartHistoricalImport)
-        XCTAssertFalse(rendered.canSelectSources)
+    /// The app is not sandboxed, so a folder found without the system's picker can be remembered and read all the same.
+    func testAFolderFoundWithoutThePickerCanBeReadAndIsRememberedReadOnly() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "found-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let suite = "NativePresentationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SourceGrantStore(defaults: defaults)
+        let prepared = try store.prepareGrant(url: folder, for: .codex)
+        store.activate(prepared, for: .codex).close()
+        store.commitBookmark(prepared, for: .codex)
+        let reopened = try XCTUnwrap(store.openGrant(for: .codex))
+        XCTAssertEqual(reopened.root.resolvingSymlinksInPath().path, folder.resolvingSymlinksInPath().path)
+        reopened.close()
     }
 
     /// Ten tools would fill the menu, so only those in use are listed and the rest wait in a submenu.
@@ -234,36 +216,45 @@ final class NativePresentationTests: XCTestCase {
         )
     }
 
-    func testOnboardingOffersEveryToolOnce() {
-        let offered = OnboardingView.commonSources + OnboardingView.otherSources
-        XCTAssertEqual(offered.count, Provider.allCases.count)
-        XCTAssertEqual(Set(offered), Set(Provider.allCases))
-    }
-
-    /// With a less common tool granted the list opens in full, and Start Historical Import is a scroll away.
+    /// The window is as tall as what it lists, and a long list scrolls so Show My Day stays in sight.
     /// Opt-in: set TOKENBOARD_ONBOARDING_SNAPSHOT_DIR to an existing directory to look at it.
-    func testOnboardingScrollsToStartWithEveryToolShown() throws {
-        let setup = try makeModel(onlineChecks: FakeGitHub())
-        defer { setup.cleanup() }
-        try grant(.pi, to: setup.model)
-        let controller = OnboardingWindowController(model: setup.model)
-        defer { controller.update(isRequired: false) }
-        let view = try XCTUnwrap(controller.window?.contentView)
-        controller.present()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        view.layoutSubtreeIfNeeded()
-        let scroll = try XCTUnwrap(firstScrollView(in: view))
-        let content = try XCTUnwrap(scroll.documentView)
-        XCTAssertGreaterThan(content.frame.height, scroll.contentView.bounds.height, "the open list is longer than the window")
-        for (name, offset) in [("top", 0), ("bottom", content.frame.height - scroll.contentView.bounds.height)] {
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    func testTheFirstRunWindowFitsWhatItLists() throws {
+        var heights: [String: CGFloat] = [:]
+        let lists: [(String, [Provider])] = [
+            ("none", []), ("two", [.claudeCode, .codex]), ("all", Provider.allCases),
+        ]
+        for (name, found) in lists {
+            let setup = try makeModel(onlineChecks: FakeGitHub())
+            defer { setup.cleanup() }
+            var ready = setup.model.state
+            ready.lifecycle = .ready
+            setup.model.commitState(ready)
+            let home = URL(filePath: "/Users/someone")
+            let folders = Set(found.map { home.appending(path: $0.defaultLogDirectory).path })
+            let firstRun = FirstRun(model: setup.model, home: home) { folders.contains($0.path) }
+            let controller = OnboardingWindowController(firstRun: firstRun)
+            defer { controller.update(isRequired: false) }
+            controller.present()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let window = try XCTUnwrap(controller.window), view = try XCTUnwrap(window.contentView)
+            XCTAssertEqual(firstRun.tools.map(\.provider), found)
+            XCTAssertEqual(view.bounds.width, OnboardingView.width, name)
+            XCTAssertEqual(view.bounds.height, view.fittingSize.height, accuracy: 1, name)
+            XCTAssertEqual(firstScrollView(in: view) != nil, name == "all")
+            heights[name] = view.bounds.height
             guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_ONBOARDING_SNAPSHOT_DIR"] else { continue }
-            let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: representation)
-            try XCTUnwrap(representation.representation(using: .png, properties: [:]))
-                .write(to: URL(filePath: directory).appending(path: "onboarding-\(name).png"))
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                window.appearance = NSAppearance(named: appearance)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: representation)
+                try XCTUnwrap(representation.representation(using: .png, properties: [:])).write(
+                    to: URL(filePath: directory).appending(path: "onboarding-\(name)-\(appearance == .aqua ? "light" : "dark").png")
+                )
+            }
         }
+        XCTAssertLessThan(try XCTUnwrap(heights["none"]), try XCTUnwrap(heights["two"]))
+        XCTAssertLessThan(try XCTUnwrap(heights["all"]), 640, "it fits a small laptop's screen")
     }
 
     private func firstScrollView(in view: NSView) -> NSScrollView? {
@@ -411,10 +402,10 @@ final class NativePresentationTests: XCTestCase {
     func testOnlineChecksMenuShowsTheChoicesAndSendsCommands() throws {
         var commands: [SettingsMenuCommand] = []
         let builder = SettingsMenuBuilder { commands.append($0) }
-        let item = builder.onlineChecksSubmenu(OnlineChecksMenuState(
+        let item = builder.makeItem(SettingsMenu.onlineChecks(OnlineChecksMenuState(
             settings: OnlineCheckSettings(updatesPrices: true, checksForNewVersions: false),
             canChange: true, canCheckNow: true, status: "Not checked yet"
-        ))
+        )))
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "About once a day, from Tokenboard’s GitHub page", "Sends nothing about you or your usage",

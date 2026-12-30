@@ -98,7 +98,7 @@ extension AppModel {
             next.lastSuccessfulScans[provider] = nil
             next.lastUpdated = next.lastSuccessfulScans.values.max()
             next.sourceHealth[provider] = .notGranted
-            next.onboardingRequired = !hasAnyGrant
+            next.onboardingRequired = !preferences.historicalImportApproved || !hasAnyGrant
             commitState(next)
             await queryUsagePresentations()
             await performRefreshSettings(statusMessage: "Source access revoked. Committed totals retained")
@@ -158,10 +158,12 @@ extension AppModel {
             let backups = try await databaseRecovery.availableBackups()
             var next = settingsState
             next.recoveryBackups = backups
+            next.hasLoadedRecoveryBackups = true
             commitSettingsState(next)
         } catch let recoveryError as DatabaseRecoveryError {
             var next = settingsState
             next.recoveryBackups = []
+            next.hasLoadedRecoveryBackups = true
             if case let .backupTooLarge(maximumBytes) = recoveryError {
                 next.statusMessage = "Migration backup exceeds the supported \(Self.mebibytes(maximumBytes)) MiB restore limit; the database was not changed"
             } else {
@@ -171,6 +173,7 @@ extension AppModel {
         } catch {
             var next = settingsState
             next.recoveryBackups = []
+            next.hasLoadedRecoveryBackups = true
             next.statusMessage = "Backup list unavailable; the database was not changed"
             commitSettingsState(next)
         }
@@ -256,12 +259,12 @@ extension AppModel {
             where recoveryError == .preservationFailed {
             finishRecoveryOperation(
                 disposition: .preservationFailed,
-                status: "The recovery artifact could not be retained. Reveal Data or quit Tokenboard"
+                status: "The recovery artifact could not be retained. Show Files or quit Tokenboard"
             )
         } catch {
             finishRecoveryOperation(
                 disposition: .preservationRetryRequired,
-                status: "Recovery artifact preservation failed. Reveal Data and retry"
+                status: "Recovery artifact preservation failed. Show Files and retry"
             )
         }
     }
@@ -289,21 +292,21 @@ extension AppModel {
                 disposition: .requiresRelaunch,
                 status: recoveryError == .cleanupPending
                     ? "Restore completed and verified. A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots. Quit and reopen Tokenboard"
-                    : "Original database rollback completed. A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots. Quit or Reveal Data",
+                    : "Original database rollback completed. A recovery artifact was preserved for cleanup; afterward Tokenboard retains at most the newest two local pre-restore snapshots. Quit or Show Files",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .preservationRetryRequired {
             finishRecoveryOperation(
                 disposition: .preservationRetryRequired,
-                status: "Recovery changed the database; a verified recovery snapshot is held open by Tokenboard until preservation succeeds. Reveal Data and retry",
+                status: "Recovery changed the database; a verified recovery snapshot is held open by Tokenboard until preservation succeeds. Show Files and retry",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError
             where recoveryError == .preservationFailed {
             finishRecoveryOperation(
                 disposition: .preservationFailed,
-                status: "Restore changed the database, but the recovery artifact could not be retained. Reveal Data or quit Tokenboard",
+                status: "Restore changed the database, but the recovery artifact could not be retained. Show Files or quit Tokenboard",
                 publishStopped: true
             )
         } catch let recoveryError as DatabaseRecoveryError {
@@ -433,6 +436,7 @@ extension AppModel {
             isLoading: false,
             isSourceMutationInProgress: sourceMutationInProgress,
             recoveryBackups: settingsState.recoveryBackups,
+            hasLoadedRecoveryBackups: settingsState.hasLoadedRecoveryBackups,
             isRestoringDatabase: settingsState.isRestoringDatabase,
             databaseRecoveryDisposition: settingsState.databaseRecoveryDisposition
         )

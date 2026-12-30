@@ -12,6 +12,12 @@ package struct RecencyPresentation: Equatable, Sendable {
             accessibilityTitle = "Never updated"
             return
         }
+        // The formatter would say "in 0 seconds".
+        guard relativeTo.timeIntervalSince(lastUpdated) >= 1 else {
+            visualTitle = "just now"
+            accessibilityTitle = "Updated just now"
+            return
+        }
         visualTitle = RelativeTime.text(lastUpdated, relativeTo: relativeTo, style: .abbreviated)
         accessibilityTitle = "Updated \(RelativeTime.text(lastUpdated, relativeTo: relativeTo, style: .full))"
     }
@@ -80,9 +86,9 @@ package struct StatusItemPresentation: Equatable, Sendable {
             return StatusItemPresentation(
                 title: "",
                 symbol: .system("hourglass"),
-                accessibilityLabel: state.lastUpdated == nil
-                    ? "Tokenboard is importing usage"
-                    : "Tokenboard is loading usage"
+                accessibilityLabel: state.onboardingRequired
+                    ? "Tokenboard is not set up yet"
+                    : state.lastUpdated == nil ? "Tokenboard is importing usage" : "Tokenboard is loading usage"
             )
         case .ready:
             let minutes = todayFocusMinutes(state: state, now: now)
@@ -163,6 +169,26 @@ package struct WorkdayDensityRun: Equatable, Sendable {
     package let startFraction: Double
     package let endFraction: Double
     package let tier: WorkDensityTier?
+
+    package struct GradientStop: Equatable, Sendable {
+        package let fraction: Double
+        package let tier: WorkDensityTier?
+    }
+
+    /// Each tier blends into the next over a short stretch instead of a hard edge. Without runs, neutral throughout.
+    package static func gradientStops(_ runs: [WorkdayDensityRun]) -> [GradientStop] {
+        guard !runs.isEmpty else { return [GradientStop(fraction: 0, tier: nil)] }
+        func width(_ index: Int) -> Double { runs[index].endFraction - runs[index].startFraction }
+        return runs.indices.flatMap { index in
+            let run = runs[index]
+            let leading = index == 0 ? 0 : min(0.04, width(index) / 3, width(index - 1) / 3)
+            let trailing = index == runs.count - 1 ? 0 : min(0.04, width(index) / 3, width(index + 1) / 3)
+            return [
+                GradientStop(fraction: run.startFraction + leading, tier: run.tier),
+                GradientStop(fraction: run.endFraction - trailing, tier: run.tier),
+            ]
+        }
+    }
 }
 
 /// One focus block on the day timeline, as fractions of the visible span.
@@ -413,10 +439,12 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
                 }()
             )
         case .loading:
-            content = .loading(
-                title: state.lastUpdated == nil ? "Importing usage…" : "Loading usage…",
-                detail: "Your day appears as soon as local records are parsed."
-            )
+            content = state.onboardingRequired
+                ? .loading(title: "Not set up yet", detail: "Choose which tools to read and your day appears here.")
+                : .loading(
+                    title: state.lastUpdated == nil ? "Importing usage…" : "Loading usage…",
+                    detail: "Your day appears as soon as local records are parsed."
+                )
         case .ready:
             let snapshot = state.historyState.snapshots![.sevenDays]!
             content = .ready(day(
@@ -980,7 +1008,7 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
         }).sorted()
         let details = models.isEmpty ? "" : "\n\nMissing or incomplete pricing for:\n"
             + models.map { "• \($0)" }.joined(separator: "\n")
-        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from ⚙︎ → Pricing."
+        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from \(SystemWording.current.settingsMenu) → Pricing."
     }
 
     package static func spokenDuration(_ minutes: Int) -> String {

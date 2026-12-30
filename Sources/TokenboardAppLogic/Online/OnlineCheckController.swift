@@ -3,7 +3,7 @@ import Observation
 import TokenboardCore
 
 /// Changes from ⚙︎ → Online Checks.
-package enum OnlineCheckMenuCommand: Equatable {
+package enum OnlineCheckMenuCommand: Equatable, Sendable {
     case togglePrices
     case toggleNewVersions
     case checkNow
@@ -223,7 +223,7 @@ package enum OnlineCheckDisclosure {
     version number. \
     Nothing about you or your usage is sent. GitHub sees your IP address, as with any website.
 
-    New versions are never downloaded or installed for you. Change this at any time in ⚙︎ → Online Checks.
+    New versions are never downloaded or installed for you. Change this at any time in \(SystemWording.current.settingsMenu) → Online Checks.
     """
     package static let allow = "Allow"
     package static let stayOffline = "Stay Offline"

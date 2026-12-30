@@ -20,9 +20,12 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
   TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
 
+# Jobs run side by side, and each should end within five minutes. macOS has only two, because GitHub often has too few
+# Macs and every further job is one more that may wait for one.
 jobs:
-  build-and-test:
+  macos-tests:
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -34,12 +37,6 @@ jobs:
         run: Scripts/benchmark-import.sh
       - name: Verify tooling contracts
         run: Scripts/test-tooling-contracts.sh
-      - name: Build release app
-        run: Scripts/build-app.sh release universal
-      - name: Verify signed bundle
-        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
-      - name: Verify idle runtime resources
-        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
       - name: Check patch whitespace
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
@@ -47,22 +44,69 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: Scripts/ci-diff-check.sh
 
-  # The core, the app logic and the command-line summary; the app itself exists only on macOS.
-  core-on-linux:
-    runs-on: ubuntu-24.04
-    container: swift:6.4-noble
-    timeout-minutes: 30
+  macos-app:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Install SQLite headers and the sqlite3 program one test runs
-        run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev sqlite3
-      - name: Hand the checkout to an ordinary user
-        # Root passes every permission check, which would leave the tests of refused access meaningless.
-        run: useradd --create-home builder && chown -R builder "$PWD"
+      - name: Build release app
+        # The Intel half doubles the build, so a pull request leaves it to the run on main and to the release.
+        run: Scripts/build-app.sh release ${{ github.event_name == 'pull_request' && 'native' || 'universal' }}
+      - name: Verify signed bundle
+        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
+      - name: Verify idle runtime resources
+        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
+
+  # Everything Linux has, on both processors: tests with a virtual screen, and the packages people install.
+  linux-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: tests
       - name: Run tests
-        run: runuser -l builder -c "cd '$PWD' && swift test"
+        run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
+
+  linux-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: packages
       - name: Build release command
         run: |
           runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
           runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
+      - name: Build packages
+        run: |
+          version=$(grep -A1 CFBundleShortVersionString Resources/Info.plist | sed -n 's/.*<string>\(.*\)<.*/\1/p')
+          runuser -l builder -c "cd '$PWD' && TOKENBOARD_DISCORD_APPLICATION_ID='$TOKENBOARD_DISCORD_APPLICATION_ID' Scripts/package-linux.sh $version"
+      - name: Install and start the package
+        run: |
+          apt-get install -y -qq ./.build/artifacts/tokenboard_*.deb
+          runuser -l builder -c "cd '$PWD' && Scripts/verify-linux-package.sh /usr/bin/tokenboard-app"
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: tokenboard-linux-${{ matrix.runner }}
+          path: .build/artifacts/tokenboard*
+          if-no-files-found: error

@@ -6,8 +6,7 @@ enum Main {
         do {
             let request = try Options.parse(
                 Array(CommandLine.arguments.dropFirst()),
-                environment: ProcessInfo.processInfo.environment,
-                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+                environment: ProcessInfo.processInfo.environment
             )
             switch request {
             case .help:
@@ -26,13 +25,13 @@ enum Main {
         }
     }
 
-    /// `share/tokenboard` beside the `bin` folder the program was started from.
+    /// `share/tokenboard-app` beside the `bin` folder the program was started from.
     private static var installedCatalog: URL {
         let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
         return executable.resolvingSymlinksInPath()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appending(path: "share/tokenboard/tokenboard-pricing.json")
+            .appending(path: "share/tokenboard-app/tokenboard-pricing.json")
     }
 
     private static func complain(_ message: String) {

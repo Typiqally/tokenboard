@@ -246,13 +246,13 @@ final class AlertAppTests: XCTestCase {
         var alerts = AlertSettings.default
         alerts.weeklyInsights = false
         alerts.spendThreshold = SpendThreshold(amount: 50, currency: .usd)
-        let item = builder.notificationsSubmenu(NotificationsMenuState(
+        let item = builder.makeItem(SettingsMenu.notifications(NotificationsMenuState(
             workloadReminders: true,
             alerts: alerts,
             available: true,
             denied: false,
             currency: .eur
-        ))
+        ), wording: .macOS))
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "Break & Workload Reminders", "Tracking Problems", "New Unpriced Models", "Weekly Insight",

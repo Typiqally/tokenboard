@@ -164,12 +164,12 @@ package struct WorkdayModelsPresentation: Equatable, Sendable {
                 return (
                     "no price", "no price",
                     "No price in the local catalog: counted in tokens, left out of the estimate. "
-                        + "Update pricing from ⚙︎ → Pricing."
+                        + "Update pricing from \(SystemWording.current.settingsMenu) → Pricing."
                 )
             }
             let warning = usage.unpricedTokens > 0
                 ? "Leaves out \(ValueFormatter.compactTokens(usage.unpricedTokens)) tokens without a price. "
-                    + "Update pricing from ⚙︎ → Pricing."
+                    + "Update pricing from \(SystemWording.current.settingsMenu) → Pricing."
                 : nil
             guard let converted = CurrencyConverter.convert(usd: usage.knownUSD, to: currency, rates: rates) else {
                 return ("—", "\(currency.rawValue) estimate unavailable", warning)

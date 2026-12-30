@@ -265,7 +265,8 @@ package struct WorkloadPresentation: Equatable, Sendable {
         func fraction(_ minutes: Int) -> Double { min(Double(minutes) / scale, 1) }
         let usual = baseline.usualWeekMinutes
         let detail = [usual.map { "usual \(hours($0))" }, "limit \(hours(limit))"].compactMap { $0 }.joined(separator: ", ")
-        var spoken = ["This week, \(WorkdayPopoverPresentation.spokenDuration(load)) of work"]
+        // The row and the page it stands on already say that it is this week.
+        var spoken = ["\(WorkdayPopoverPresentation.spokenDuration(load)) of work"]
         if let usual { spoken.append("Your usual week is \(WorkdayPopoverPresentation.spokenDuration(Int((Double(usual) / 60).rounded()) * 60))") }
         spoken.append("Weekly limit \(WorkdayPopoverPresentation.spokenDuration(limit))")
         if week.lacksRestDay { spoken.append("No rest day yet") }

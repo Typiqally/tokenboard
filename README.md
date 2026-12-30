@@ -58,7 +58,7 @@ Download the universal app archive from the [latest GitHub release](https://gith
 
 ### First run
 
-Tokenboard asks you to choose the log folder of each coding agent you use, for example `~/.claude/projects` and `~/.codex/sessions`, and to approve a one-time import of the history already there. One folder is enough. It reads nothing else. Add or revoke folders later from ⚙︎ → Log Folders; see [which tools it supports](#which-coding-agents-does-tokenboard-support).
+Tokenboard lists the coding agents it finds on your Mac, for example Claude Code in `~/.claude/projects` and Codex in `~/.codex/sessions`, all switched on. Switch off what you don't want read, add a folder that is somewhere else, and press Show My Day. Until then it only checks which folders exist; after that it reads the history already there and nothing outside those folders. Add or revoke folders later from ⚙︎ → Log Folders; see [which tools it supports](#which-coding-agents-does-tokenboard-support).
 
 <details>
 <summary>Ask a coding agent to install it</summary>
@@ -76,10 +76,10 @@ it manually.
 
 Tokenboard is not Apple-notarized. Remove the quarantine attribute only from
 the exact installed path /Applications/Tokenboard.app, then open the app and
-confirm the installed version. Do not grant access to any folders for me.
+confirm the installed version. Do not press Show My Day for me.
 
-When it opens, tell me to choose the log folder of each coding agent I use in
-the native onboarding screen, and point out the Online checks choices there.
+When it opens, tell me to check the list of coding agents it found, switch off
+any I don't want read, and look at the switch for online checks there.
 Explain that a model without a known price stays unpriced until the price list
 has it, or until I use the ⚙︎ menu > Pricing > Copy Pricing Update Prompt and
 give that prompt to an agent. Never invent or guess model prices.

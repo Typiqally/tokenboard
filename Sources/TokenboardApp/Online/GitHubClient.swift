@@ -14,13 +14,7 @@ enum GitHubClientError: Error, Equatable {
 /// identifiers, usage data, app version or language. Answers are capped in size and time and are never run or
 /// installed; a redirect is followed only on the same host over HTTPS.
 struct GitHubClient: OnlineCheckFetching {
-    static let latestReleaseURL = URL(string: "https://api.github.com/repos/Typiqally/tokenboard/releases/latest")!
-    static let maximumBytes = 1_048_576
-
-    /// Built from the checked version number, never taken from the answer.
-    static func releasePage(for version: ReleaseVersion) -> URL {
-        URL(string: "https://github.com/Typiqally/tokenboard/releases/tag/v\(version)")!
-    }
+    static let maximumBytes = PublishedRelease.maximumBytes
 
     private let protocolClasses: [AnyClass]?
 
@@ -34,14 +28,8 @@ struct GitHubClient: OnlineCheckFetching {
     }
 
     func latestRelease() async throws -> ReleaseVersion {
-        struct Release: Decodable {
-            let tag_name: String
-        }
-        let data = try await get(Self.latestReleaseURL, accept: "application/vnd.github+json")
-        guard let release = try? JSONDecoder().decode(Release.self, from: data),
-              let version = ReleaseVersion(release.tag_name) else {
-            throw GitHubClientError.unreadableRelease
-        }
+        let answer = try await get(PublishedRelease.url, accept: "application/vnd.github+json")
+        guard let version = PublishedRelease.version(in: answer) else { throw GitHubClientError.unreadableRelease }
         return version
     }
 

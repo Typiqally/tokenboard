@@ -1,0 +1,46 @@
+name: Set up Linux
+description: Installs what Linux builds need, and brings back swift-crypto already compiled. Leaves an ordinary user, builder.
+
+inputs:
+  build:
+    description: The build that follows, as Scripts/build-linux-dependencies.sh names it.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install GTK, SQLite and what the tests use
+      shell: bash
+      run: Scripts/install-linux-dependencies.sh
+    - name: Name the compiler
+      id: compiler
+      shell: bash
+      run: echo "hash=$(swift --version 2>&1 | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    # The cache is saved before any code of ours is compiled, so it can never hold a stale build of it. Package.resolved
+    # is not in the repository; without it, SwiftPM would look for newer versions and compile them again.
+    - name: Bring back the compiled dependencies
+      id: dependencies
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          .build
+          Package.resolved
+        key: linux-${{ inputs.build }}-${{ runner.arch }}-${{ steps.compiler.outputs.hash }}-${{ hashFiles('Package.swift', 'Scripts/build-linux-dependencies.sh') }}
+    - name: Hand the checkout to an ordinary user
+      # Root passes every permission check, which would leave the tests of refused access meaningless.
+      shell: bash
+      run: useradd --create-home builder && chown -R builder "$PWD"
+    - name: Compile the dependencies
+      if: steps.dependencies.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+      run: runuser -l builder -c "cd '$PWD' && Scripts/build-linux-dependencies.sh '$BUILD'"
+    - name: Keep the compiled dependencies
+      if: steps.dependencies.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          .build
+          Package.resolved
+        key: ${{ steps.dependencies.outputs.cache-primary-key }}

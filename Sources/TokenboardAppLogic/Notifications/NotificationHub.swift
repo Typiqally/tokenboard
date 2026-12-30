@@ -45,6 +45,13 @@ package struct NotificationContent: Equatable, Sendable {
     package let kind: NotificationKind
     package let title: String
     package let body: String
+
+    package init(identifier: String, kind: NotificationKind, title: String, body: String) {
+        self.identifier = identifier
+        self.kind = kind
+        self.title = title
+        self.body = body
+    }
 }
 
 /// Whether macOS lets Tokenboard post notifications.

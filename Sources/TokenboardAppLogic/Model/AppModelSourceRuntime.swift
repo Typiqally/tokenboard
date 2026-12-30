@@ -40,7 +40,7 @@ extension AppModel {
         switch request {
         case let .choose(provider):
             do {
-                guard let url = try sourcePicker.select(provider: provider) else { return }
+                guard let url = try await sourcePicker.select(provider: provider) else { return }
                 guard acceptsSourceMutation(generation: generation, id: mutationID) else { return }
                 await launchReplacement(
                     provider: provider,
@@ -50,6 +50,8 @@ extension AppModel {
             } catch {
                 return
             }
+        case let .use(provider, url):
+            await launchReplacement(provider: provider, url: url, sourceMutationID: mutationID)
         case let .revoke(provider):
             await runRevocation(
                 provider: provider,

@@ -56,14 +56,23 @@ network_files=$(cd "$repository_root" && /usr/bin/grep -rlE \
   Sources | /usr/bin/sort)
 [[ "$network_files" == "$online_client" ]] \
   || fail "network APIs are used outside $online_client: $network_files"
+# On Linux, curl makes the same two requests, from one file.
+linux_online_client="Sources/TokenboardLinuxSystem/GitHubChecks.swift"
+curl_files=$(cd "$repository_root" && /usr/bin/grep -rlE 'bin/(curl|wget)|"(curl|wget)"|g_socket_|soup_|g_network_' Sources \
+  | /usr/bin/sort)
+[[ "$curl_files" == "$linux_online_client" ]] \
+  || fail "Linux goes online outside $linux_online_client: $curl_files"
 # These read a web address as readily as a file; each use is known to be given a file.
 content_reads=$(cd "$repository_root" && /usr/bin/grep -rnoE '(Data|String|Array|Dictionary)\(contentsOf: *[A-Za-z.]+' Sources \
   | /usr/bin/sed -E 's/:[0-9]+:/:/' | /usr/bin/sort)
-[[ "$content_reads" == "Sources/TokenboardApp/AppDelegate.swift:Data(contentsOf: bundledCatalogURL
-Sources/TokenboardCLI/TodayCommand.swift:Data(contentsOf: catalogURL" ]] \
+[[ "$content_reads" == "Sources/TokenboardAppLogic/Model/AppServices.swift:Data(contentsOf: bundledCatalog
+Sources/TokenboardCLI/TodayCommand.swift:Data(contentsOf: catalogURL
+Sources/TokenboardLinuxSystem/AutostartEntry.swift:String(contentsOf: file" ]] \
   || fail "a new contentsOf: read could go online; check that it reads a file and add it here: $content_reads"
 online_addresses=$(/usr/bin/grep -ohE 'https?://[^"]+' \
   "$repository_root/$online_client" \
+  "$repository_root/$linux_online_client" \
+  "$repository_root/Sources/TokenboardAppLogic/Online/PublishedRelease.swift" \
   "$repository_root/Sources/TokenboardCore/Pricing/PublishedPricingCatalog.swift" | /usr/bin/sort -u)
 [[ "$online_addresses" == 'https://api.github.com/repos/Typiqally/tokenboard/releases/latest
 https://github.com/Typiqally/tokenboard/releases/tag/v\(version)
@@ -76,6 +85,13 @@ fi
 if (( $(/usr/bin/grep -c -- '^ *require_no_network_socket$' "$runtime_gate") < 2 )); then
   fail "runtime resource gate must look for sockets from launch on, not only at the end"
 fi
+
+generated_icons="$test_root/linux-icons"
+"$repository_root/Scripts/generate-linux-icons.sh" "$generated_icons"
+/usr/bin/diff -r "$generated_icons" "$repository_root/Resources/Linux/icons" >/dev/null \
+  || fail "the Linux icons differ from what Scripts/generate-linux-icons.sh draws"
+expect_status 64 "$repository_root/Scripts/package-linux.sh" not-a-version
+expect_status 65 "$repository_root/Scripts/package-linux.sh" 0.0.1 "$test_root/linux-package"
 
 # An idle app that macOS squeezes for other programs must pass, and a leak must fail, also when it starts after a dip
 # or is compressed so that resident memory falls. Columns: CPU percent, resident KiB, footprint bytes.

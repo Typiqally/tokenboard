@@ -8,99 +8,60 @@ struct DatabaseRecoveryView: View {
     var quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }
     @State private var confirmedBackup: DatabaseBackup?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(databaseMessage)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Database recovery required: \(databaseMessage)")
+    var actionState: DatabaseRecoveryActionState { DatabaseRecoveryActionState(model: model) }
 
-            if let backup = model.settingsState.recoveryBackups.first {
-                Text("Latest backup: \(backup.modificationDate.formatted(date: .abbreviated, time: .shortened))")
-                    .foregroundStyle(.secondary)
+    var body: some View {
+        if let screen = DatabaseRecoveryPresentation.make(model: model) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(screen.headline)
+                        .font(.title.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(screen.explanation)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let backup = screen.backup {
+                    LabeledContent("Latest backup", value: backup)
+                }
+                if let note = screen.note {
+                    Text(note).fixedSize(horizontal: false, vertical: true)
+                }
+                if screen.isWorking { ProgressView().controlSize(.small) }
+                if let next = screen.next {
+                    Button { perform(next) } label: {
+                        Text(next.title).fontWeight(.semibold).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
                 HStack {
-                    Button("Reveal Data") { model.revealLocalData() }
-                        .disabled(!actionState.canReveal)
-                    Button(model.settingsState.isRestoringDatabase
-                        ? "Restoring…"
-                        : "Restore Latest Backup") {
-                        confirmedBackup = backup
-                    }
-                    .disabled(!actionState.canRestore)
-                    Button("Quit") { quit() }
-                        .disabled(!actionState.canQuit)
-                    if model.databaseRecoveryPreservationRetryRequired {
-                        Button("Retry Preservation") {
-                            Task { await model.retryDatabasePreservation() }
-                        }
-                        .disabled(!actionState.canRetryPreservation)
+                    Button(DatabaseRecoveryPresentation.showFiles) { model.revealLocalData() }
+                        .disabled(!screen.canShowFiles)
+                    if screen.offersQuit {
+                        Button(DatabaseRecoveryPresentation.Action.quit.title) { quit() }.disabled(!screen.canQuit)
                     }
                 }
-                .alert(item: $confirmedBackup) { selectedBackup in
-                    Alert(
-                        title: Text("Restore backup from \(selectedBackup.modificationDate.formatted(date: .long, time: .shortened))?"),
-                        message: Text("Tokenboard will stop local scanning and replace only ledger.sqlite after shutdown completes."),
-                        primaryButton: .destructive(Text("Restore")) {
-                            Task { await model.restoreBackup(selectedBackup) }
-                        },
-                        secondaryButton: .cancel()
-                    )
-                }
-            } else {
-                Text("No matching migration backup is available.")
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Reveal Data") { model.revealLocalData() }
-                        .disabled(!actionState.canReveal)
-                    Button("Quit") { quit() }
-                        .disabled(!actionState.canQuit)
-                    if model.databaseRecoveryPreservationRetryRequired {
-                        Button("Retry Preservation") {
-                            Task { await model.retryDatabasePreservation() }
-                        }
-                        .disabled(!actionState.canRetryPreservation)
-                    }
-                }
+            }
+            .alert(item: $confirmedBackup) { backup in
+                let prompt = DatabaseRecoveryPresentation.confirmation(for: backup)
+                return Alert(
+                    title: Text(prompt.title),
+                    message: Text(prompt.message),
+                    primaryButton: .destructive(Text(prompt.confirm)) {
+                        Task { await model.restoreBackup(backup) }
+                    },
+                    secondaryButton: .cancel()
+                )
             }
         }
     }
 
-    var actionState: DatabaseRecoveryActionState {
-        let enabled = !model.isDatabaseRestoreInProgress
-        return DatabaseRecoveryActionState(
-            canReveal: enabled,
-            canRestore: enabled
-                && !model.isDatabaseRecoveryActionLocked
-                && !model.settingsState.recoveryBackups.isEmpty,
-            canQuit: enabled && !model.databaseRecoveryPreservationRetryRequired,
-            canRetryPreservation: enabled && model.databaseRecoveryPreservationRetryRequired
-        )
-    }
-
-    private var databaseMessage: String {
-        switch model.health.database {
-        case .healthy:
-            "Database healthy"
-        case let .recoveryRequired(message):
-            message
+    private func perform(_ action: DatabaseRecoveryPresentation.Action) {
+        switch action {
+        case let .restore(backup): confirmedBackup = backup
+        case .retryPreservation: Task { await model.retryDatabasePreservation() }
+        case .quit: quit()
         }
-    }
-}
-
-struct DatabaseRecoveryActionState: Equatable {
-    let canReveal: Bool
-    let canRestore: Bool
-    let canQuit: Bool
-    let canRetryPreservation: Bool
-
-    init(
-        canReveal: Bool,
-        canRestore: Bool,
-        canQuit: Bool,
-        canRetryPreservation: Bool = false
-    ) {
-        self.canReveal = canReveal
-        self.canRestore = canRestore
-        self.canQuit = canQuit
-        self.canRetryPreservation = canRetryPreservation
     }
 }
