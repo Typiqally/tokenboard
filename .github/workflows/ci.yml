@@ -144,7 +144,7 @@ jobs:
   # Everything Windows has: the tests, with real windows, and beside them the installer people download.
   windows:
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -164,7 +164,7 @@ jobs:
 
   windows-package:
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -180,15 +180,39 @@ jobs:
           $list = Get-Content -Raw Resources/Info.plist
           $version = [regex]::Match($list, 'CFBundleShortVersionString</key>\s*<string>([^<]+)').Groups[1].Value
           Scripts/package-windows.ps1 $version
-      - name: Install it, work it and remove it
-        run: Scripts/verify-windows-package.ps1 (Get-Item .build/artifacts/*-setup.exe).FullName
-      - name: Keep the installer and what it looked like
-        if: always()
+      - name: Keep the installer
         uses: actions/upload-artifact@v7
         with:
           name: tokenboard-windows
-          path: |
-            .build/artifacts/Tokenboard*
-            .build/pictures/
+          path: .build/artifacts/Tokenboard*
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # The same installer on what people have, Windows 11, and on what looks like Windows 10. GitHub has Windows 11 on Arm
+  # only, which runs the app through its translation.
+  windows-check:
+    needs: windows-package
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-11-arm, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Fetch the installer
+        uses: actions/download-artifact@v8
+        with:
+          name: tokenboard-windows
+          path: .build/artifacts
+      - name: Install it, work it and remove it
+        run: Scripts/verify-windows-package.ps1 (Get-Item .build/artifacts/*-setup.exe).FullName
+      - name: Keep what it looked like
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tokenboard-windows-${{ matrix.runner }}
+          path: .build/pictures/
           include-hidden-files: true
           if-no-files-found: error

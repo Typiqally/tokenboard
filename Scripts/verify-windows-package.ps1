@@ -26,9 +26,15 @@ function Stop-With([string]$message) {
   Save-Screen 'failure'
   if ($process -and $process.HasExited) { $message += '; it had ended with 0x{0:X8}' -f $process.ExitCode }
   elseif ($process) { $message += "; it shows: $(@(Get-Elements | ForEach-Object { $_.Current.Name }) -join ' | ')" }
+  if (Get-Command Get-ShellElements -ErrorAction SilentlyContinue) {
+    Write-Host "taskbar: $(@(Get-ShellElements | ForEach-Object { "$($_.Current.Name -replace '\s+', ' ') [$($_.Current.ClassName)]" }) -join ' | ')"
+    Write-Host "shell: $(@(Get-ElementsOf 'Windows.UI.Core.CoreWindow' | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 60) -join ' | ')"
+    Write-Host "windows: $(@(Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name) '$($_.MainWindowTitle)'" }) -join ' | ')"
+  }
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = $began } -ErrorAction SilentlyContinue |
     Where-Object Message -like '*tokenboard*' | ForEach-Object { Write-Host $_.Message }
-  throw "Windows package check failed: $message"
+  Write-Host "Windows package check failed: $message"
+  exit 1
 }
 function Wait-For([string]$what, [scriptblock]$condition, [int]$seconds = 20) {
   for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
@@ -72,12 +78,43 @@ public static class Notification {
 }
 '@
 
+# A notification in the app's name, clicked with the mouse: only a real one hands the keyboard to the app. Windows
+# PowerShell shows it, because this one cannot.
+function Invoke-Notification {
+  powershell.exe -NoProfile -Command {
+    $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
+    $text = [Windows.Data.Xml.Dom.XmlDocument]::new()
+    $text.LoadXml('<toast duration="long"><visual><binding template="ToastGeneric"><text>Made-up reminder</text></binding></visual></toast>')
+    $toast = [Windows.UI.Notifications.ToastNotification]::new($text)
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('com.tokenboard.Tokenboard').Show($toast)
+  }
+  $find = {
+    Get-ElementsOf 'Windows.UI.Core.CoreWindow', 'ControlCenterWindow' | Where-Object {
+      $_.Current.Name -like '*Made-up reminder*' -and $_.Current.BoundingRectangle.Width -gt 0
+    } | Select-Object -Last 1
+  }
+  for ($i = 0; $i -lt 6 -and -not $banner; $i++) { Start-Sleep 1; $banner = & $find }
+  if (-not $banner) {
+    # Do Not Disturb keeps it in the list that opens from the clock.
+    'the notification went straight to the list'
+    Invoke-Click (Get-ShellElements | Where-Object { $_.Current.Name -match '^Notifications |^Action Center|^Clock ' } | Select-Object -Last 1)
+    $banner = Wait-For 'the notification' $find
+  }
+  Start-Sleep 1
+  Save-Screen 'notification'
+  Invoke-Click $banner
+}
+
 # Install. Nobody has to be an administrator, and nothing is asked.
 Start-Process -Wait $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Pictures\install.log"
 if (-not (Test-Path $app)) { Stop-With 'it was not installed' }
 if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Tokenboard.lnk")) { Stop-With 'it is not in the Start menu' }
 $version = & $app --version | Out-String
 if ($version.Trim() -ne (Get-Item $app).VersionInfo.ProductVersion) { Stop-With "it calls itself '$version'" }
+
+. "$PSScriptRoot/windows-desktop-tools.ps1"
+Clear-Desktop
 
 # Half an hour of made-up work up to now.
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
@@ -135,13 +172,14 @@ if ($percent -gt $maximumCPUPercent) { Stop-With "idle CPU is over $maximumCPUPe
 if ($private -gt $maximumPrivateMB) { Stop-With "private memory is over $maximumPrivateMB MB" }
 if ($private - $privateBefore -gt $maximumGrowthMB) { Stop-With "private memory grew by more than $maximumGrowthMB MB" }
 if ($threads -gt $maximumThreads) { Stop-With "it has more than $maximumThreads threads" }
-[Notification]::Click()
+Clear-Desktop
+Invoke-Notification
 Wait-For 'the day after a click on a notification' { Find-Element 'Usage, *M*' } | Out-Null
 Start-Sleep 1
+Save-Screen 'from-notification'
 'with its window open {0:N1} MB' -f (Get-Private)
 
-Start-Process -Wait $app '--quit'
-if (-not $process.WaitForExit(5000)) { Stop-With 'it did not end a second time' }
+Test-Desktop
 [Notification]::Click()
 $process = Wait-For 'a start for a notification' { Get-Process tokenboard-app -ErrorAction SilentlyContinue | Select-Object -First 1 }
 $null = $process.Handle
