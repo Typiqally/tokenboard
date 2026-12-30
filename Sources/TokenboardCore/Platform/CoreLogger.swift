@@ -4,8 +4,12 @@ import os
 package typealias CoreLogger = Logger
 #else
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
-/// The part of `os.Logger` the core uses, written to standard error, which systemd's journal collects for a service.
+/// The part of `os.Logger` the core uses, written to standard error, which systemd's journal collects for a service. A
+/// Windows app started from the Start menu has none, so there it also goes where debuggers and DebugView look.
 /// Interpolated values are private unless marked public, as they are on macOS.
 package struct CoreLogger: Sendable {
     package let subsystem: String
@@ -22,7 +26,12 @@ package struct CoreLogger: Sendable {
     package func error(_ message: Message) { write("error", message) }
 
     private func write(_ level: String, _ message: Message) {
-        FileHandle.standardError.write(Data("[\(subsystem):\(category)] \(level): \(message.text)\n".utf8))
+        let line = "[\(subsystem):\(category)] \(level): \(message.text)\n"
+        #if os(Windows)
+        line.withCString(encodedAs: UTF16.self, OutputDebugStringW)
+        #endif
+        // The other `write` ends the program when nobody can receive the line.
+        try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
     }
 
     package enum Privacy {
