@@ -66,5 +66,10 @@ package enum UserDirectories {
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local")
         return data.appending(path: "Tokenboard").standardizedFileURL
     }
+
+    /// Windows closes a profile's folders to other users, and what is made in them follows.
+    package static func makePrivate(_ folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
 }
 #endif
