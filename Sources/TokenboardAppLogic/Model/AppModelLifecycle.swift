@@ -10,6 +10,9 @@ extension AppModel {
         state.lifecycle == .ready && readyGeneration == lifecycleGeneration
     }
 
+    /// Until it is over, nobody knows whether the first run is due or the ledger is damaged.
+    package var isStarting: Bool { state.lifecycle == .idle || state.lifecycle == .starting }
+
     func ensureReady(retryFailed: Bool) async -> Bool {
         switch state.lifecycle {
         case .ready:

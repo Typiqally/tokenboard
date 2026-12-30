@@ -28,6 +28,8 @@ final class MainWindow {
 
     private let placement: TrayPlacement
     private var place: PopoverPlacement?
+    /// Where an ordinary window goes until it appears; after that the user may move it.
+    private var middle: PopoverPlacement?
     private var placedSize: (width: Int, height: Int)?
     private var leftAt: ContinuousClock.Instant?
     private let closeButton = gtk_window_controls_new(GTK_PACK_END)!.aligned(nil, GTK_ALIGN_CENTER)
@@ -143,7 +145,10 @@ final class MainWindow {
             }
         }
         // Some window managers choose a place when a window appears, whatever it asked for.
-        widget.on("map") { [weak self] in self?.takePlace() }
+        widget.on("map") { [weak self] in
+            self?.takePlace()
+            self?.standInMiddle()
+        }
         widget.on("hide") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
         widget.onNotify("is-active") { [weak self] in
@@ -171,7 +176,10 @@ final class MainWindow {
         self.page = page
         lookForTools()
         update()
-        if opens { becomePopoverOrWindow() }
+        if opens {
+            becomePopoverOrWindow()
+            focusStart()
+        }
         if let token { gtk_window_set_startup_id(tb_window(widget), token) }
         gtk_window_present(tb_window(widget))
         onShow?()
@@ -180,11 +188,15 @@ final class MainWindow {
     private func becomePopoverOrWindow() {
         isPopover = TrayPlacement.isPossible && hasTray() && !model.onboardingRequired
             && DatabaseRecoveryPresentation.make(model: model) == nil
-        place = isPopover ? placement.find() : nil
+        let found = placement.find()
+        place = isPopover ? found : nil
         leftAt = nil
         gtk_widget_realize(widget)
         showWhatItIs()
+        // Left to them, GNOME puts a window in a corner and KDE in the middle.
+        middle = isPopover ? nil : found
         takePlace()
+        standInMiddle()
     }
 
     private func showWhatItIs() {
@@ -192,12 +204,22 @@ final class MainWindow {
         tb_x11_set_listed(widget, !isPopover)
     }
 
-    /// Stays where it is. Right after the start it is not known yet that the first run is due.
+    /// The first run or a damaged ledger turned up while the window stood beside the icon, sized for something else.
+    /// Growing from there could push it off the screen. Call once the new page is in it.
     private func becomeWindow() {
         guard isPopover else { return }
         isPopover = false
-        place = nil
         showWhatItIs()
+        middle = place
+        place = nil
+        standInMiddle()
+    }
+
+    private func standInMiddle() {
+        guard let middle else { return }
+        let size = naturalSize
+        TrayPlacement.move(widget, to: middle.middle(width: size.width, height: size.height))
+        if gtk_widget_get_mapped(widget) != 0 { self.middle = nil }
     }
 
     private func takePlace() {
@@ -215,8 +237,12 @@ final class MainWindow {
 
     private var size: (width: Int, height: Int) {
         let width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget)
-        guard width <= 0 || height <= 0 else { return (Int(width), Int(height)) }
         // Not laid out yet.
+        return width > 0 && height > 0 ? (Int(width), Int(height)) : naturalSize
+    }
+
+    /// What it is about to be, whatever it still is.
+    private var naturalSize: (width: Int, height: Int) {
         var natural = (width: gint(0), height: gint(0))
         gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, nil, &natural.width, nil, nil)
         gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, natural.width, nil, &natural.height, nil, nil)
@@ -261,7 +287,9 @@ final class MainWindow {
         clock = nil
         page = nil
         dayOffset = 0
+        isPopover = false
         place = nil
+        middle = nil
         placedSize = nil
         model.historyPresentationDidDisappear()
     }
@@ -290,10 +318,7 @@ final class MainWindow {
         let recovery = DatabaseRecoveryPresentation.make(model: model)
         let isFirstRun = recovery == nil && model.onboardingRequired
         let hasDay = recovery == nil && !isFirstRun
-        if !hasDay {
-            day = nil
-            becomeWindow()
-        }
+        if !hasDay { day = nil }
         recoveryPage.show(recovery)
         showFirstRun(isFirstRun)
 
@@ -321,6 +346,7 @@ final class MainWindow {
         // The week is the same from every day.
         if let page { pageBar.show(page.title, day: page == .week ? nil : presentation.dayTitle) }
         showRefresh(at: date)
+        if !hasDay { becomeWindow() }
     }
 
     private func showFirstRun(_ isFirstRun: Bool) {
@@ -330,9 +356,14 @@ final class MainWindow {
         firstRunPage.show()
         if appears {
             lookForTools()
-            // Return starts.
-            gtk_widget_grab_focus(firstRunPage.start)
+            focusStart()
         }
+    }
+
+    /// Return starts, also when the window was closed and opened again.
+    private func focusStart() {
+        guard firstRunPage.widget.isShown else { return }
+        gtk_widget_grab_focus(firstRunPage.start)
     }
 
     private func showRefresh(at date: Date) {

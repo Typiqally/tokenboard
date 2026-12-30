@@ -76,6 +76,11 @@ package struct PopoverPlacement: Equatable, Sendable {
         }
     }
 
+    /// The top left corner of an ordinary window on the same screen, which belongs to no icon.
+    package func middle(width: Int, height: Int) -> Point {
+        Point(x: free.x + max(0, free.width - width) / 2, y: free.y + max(0, free.height - height) / 2)
+    }
+
     private static func bar(under point: Point, screen: Area, free: Area) -> Edge? {
         guard point.x >= screen.x, point.x < screen.maxX, point.y >= screen.y, point.y < screen.maxY else { return nil }
         if point.y < free.y { return .top }

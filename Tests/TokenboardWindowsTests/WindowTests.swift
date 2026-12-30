@@ -43,7 +43,7 @@ final class WindowTests: XCTestCase {
         model.commitState(try ReadmeScreenshotFixture.state())
         await model.workload.historyDidLoad(
             try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
-        )
+        ).value
         home = folder.appending(path: "home")
         firstRun = FirstRun(model: model, home: home)
         day = DayWindow(model: model, theme: theme, now: { now })

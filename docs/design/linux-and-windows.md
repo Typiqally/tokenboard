@@ -51,7 +51,7 @@ Resources/Linux/                the launcher entry and the icons, drawn by Scrip
 
 **Tray.** The app implements StatusNotifierItem and its menu over D-Bus, under the `org.kde.*` names every desktop uses, with no library. KDE, Xfce and others show it as is: a click opens the window, a right click the menu. GNOME needs the AppIndicator extension, which Ubuntu includes. It opens the menu on a click, so the menu holds the day's answers and leads to each page. Without the extension there is no icon; the launcher opens the window, which has everything. Nothing has to be installed beside the app.
 
-**Window.** With a tray icon it is a popover, as on macOS: beside the icon, without a close button or a place in the taskbar, and closed by Escape or a click elsewhere. `PopoverPlacement` in the shared code works out the place, `TrayPlacement` applies it. Under X11 it stands under the pointer that clicked the bar. Wayland does not tell the pointer, so there it takes the bar's far end, where trays are: the top right on GNOME, the bottom right elsewhere. Wayland also lets no app place its window, so the app asks GTK for X11, which Wayland desktops offer through Xwayland; `GDK_BACKEND=wayland` undoes that and gives an ordinary window. The first run, a damaged ledger and a desktop without a tray get an ordinary window too. A hidden window does no work.
+**Window.** With a tray icon it is a popover, as on macOS: beside the icon, without a close button or a place in the taskbar, and closed by Escape or a click elsewhere. `PopoverPlacement` in the shared code works out the place, `TrayPlacement` applies it. Under X11 it stands under the pointer that clicked the bar. Wayland does not tell the pointer, so there it takes the bar's far end, where trays are: the top right on GNOME, the bottom right elsewhere. Wayland also lets no app place its window, so the app asks GTK for X11, which Wayland desktops offer through Xwayland; `GDK_BACKEND=wayland` undoes that and gives an ordinary window. The first run, a damaged ledger and a desktop without a tray get an ordinary window too, in the middle of the screen. Which one is due is known a moment after the start, so the app waits up to a second for that before it opens; a window that turns out to be the first run later moves to the middle of the screen. A hidden window does no work.
 
 **Memory.** GTK loads the graphics driver at the start, window or not. `SoftwareRendering` keeps it out, which lowered private memory from 43 to 12 MB and threads from 44 to 7. Swift's own libraries are built in.
 
@@ -63,8 +63,8 @@ Resources/Linux/                the launcher entry and the icons, drawn by Scrip
 
 ### What is left
 
-- A try with a graphics card, a scaled screen and dark mode. The installed package ran on GNOME 46 and KDE Plasma 5.27 under X11 on a virtual screen: first run, tray, menus, notifications, a second start, `--background`, and on GNOME Orca.
-- The popover's place and closing on real desktops. Tests cover both on a virtual screen without a window manager; on GNOME 46 under Wayland only moving the window was tried.
+- A try with a graphics card, a screen with fractional scaling, and two screens. The installed package ran on GNOME 46 and KDE Plasma 5.27, under X11 and Wayland, on virtual screens: first run, the popover's place, closing by a click on another app, by Escape and by the tray, the menus, Quit with a notification showing, dark mode, and double scale on KDE.
+- On GNOME a click on the empty desktop leaves the popover open where no extension draws desktop icons, because GNOME then keeps the focus where it was.
 - What Xwayland costs: GNOME starts it when no other app has, and text can be less sharp on a screen with fractional scaling. GTK 5 will drop X11. KDE, Sway and COSMIC have the layer shell protocol for this; GNOME has nothing.
 - Discord as a Flatpak or Snap is found when its folder exists at the app's start, and otherwise when the computer next wakes.
 

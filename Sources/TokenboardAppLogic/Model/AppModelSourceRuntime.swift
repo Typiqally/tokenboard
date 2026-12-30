@@ -954,7 +954,7 @@ extension AppModel {
         commitState(next)
         refreshGitLines(maximumAge: Self.gitLinesHistoryRefreshAge)
         if case let .success(result) = result {
-            await workload.historyDidLoad(result.workload, calendar: calendar)
+            workload.historyDidLoad(result.workload, calendar: calendar)
         }
         await reconcileDiscordPresence()
     }

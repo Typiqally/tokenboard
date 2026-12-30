@@ -49,7 +49,7 @@ final class WindowTests: XCTestCase {
         model.commitState(try ReadmeScreenshotFixture.state())
         await model.workload.historyDidLoad(
             try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
-        )
+        ).value
         application = gtk_application_new("com.tokenboard.test", G_APPLICATION_NON_UNIQUE)
         g_application_register(tb_application(application), nil, nil)
         home = folder.appending(path: "home")
@@ -217,10 +217,12 @@ final class WindowTests: XCTestCase {
         try XCTSkipUnless(TrayPlacement.isPossible, "needs X11")
         window.hasTray = { true }
         window.show()
+        await settle()
         XCTAssertTrue(window.isPopover)
         requireFirstRun()
         XCTAssertFalse(window.isPopover)
         await settle()
+        try assertInTheMiddle("from the corner it could grow off the screen")
         XCTAssertTrue(all(window.widget).contains { String(cString: gtk_widget_get_css_name($0)) == "windowcontrols" })
     }
 
@@ -232,6 +234,10 @@ final class WindowTests: XCTestCase {
         requireFirstRun()
         window.show()
         XCTAssertFalse(window.isPopover, "the first run")
+        if TrayPlacement.isPossible {
+            await settle()
+            try assertInTheMiddle("wherever the desktop would put it")
+        }
         window.close()
         damageLedger()
         window.show()
@@ -253,6 +259,11 @@ final class WindowTests: XCTestCase {
         XCTAssertFalse(texts().contains("Today"), "the day waits")
         let start = try XCTUnwrap(buttons("go").first)
         XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), start, "Return starts")
+        window.close()
+        await settle()
+        window.show()
+        await settle()
+        XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), start, "and does after opening it again")
 
         let switches = all(window.widget).filter { String(cString: gtk_widget_get_css_name($0)) == "switch" }
         XCTAssertEqual(switches.count, 3, "two tools and the online checks")
@@ -322,6 +333,15 @@ final class WindowTests: XCTestCase {
         click(try XCTUnwrap(buttons("go").first))
         await settle()
         XCTAssertEqual(recoveryActions, [.restore(backup), .quit])
+    }
+
+    private func assertInTheMiddle(_ message: String, line: UInt = #line) throws {
+        let screen = try XCTUnwrap(TrayPlacement(desktop: Desktop(current: "KDE")).find())
+        let middle = screen.middle(width: width, height: height)
+        let position = try XCTUnwrap(TrayPlacement.position(of: window.widget))
+        // Without a compositor, as here, GTK draws a border of a few pixels that counts for the size it asks for.
+        XCTAssertEqual(Double(position.x), Double(middle.x), accuracy: 8, message, line: line)
+        XCTAssertEqual(Double(position.y), Double(middle.y), accuracy: 8, message, line: line)
     }
 
     private func requireFirstRun() {

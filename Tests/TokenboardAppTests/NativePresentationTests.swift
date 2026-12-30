@@ -532,7 +532,7 @@ final class NativePresentationTests: XCTestCase {
         setup.model.commitState(try ReadmeScreenshotFixture.state())
         await setup.model.workload.historyDidLoad(
             try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
-        )
+        ).value
         let visibility = PopoverVisibility()
         visibility.isPresented = true
         let view = NSHostingView(rootView: WorkdayPopoverView(
@@ -594,7 +594,7 @@ final class NativePresentationTests: XCTestCase {
         setup.model.commitState(try ReadmeScreenshotFixture.state())
         await setup.model.workload.historyDidLoad(
             try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
-        )
+        ).value
         for page in [nil, PopoverPage.week] {
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
                 let view = NSHostingView(rootView: WorkdayPopoverView(

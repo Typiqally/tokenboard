@@ -301,14 +301,14 @@ final class RepositoryDiscoveryTests: XCTestCase {
     func testACommitIsCountedOnceAndLaterReadsCountOnlyNewOnes() async throws {
         let fixture = try await Fixture(roots: [:])
         defer { fixture.cleanup() }
-        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": Self.now])
+        try await fixture.ledger.recordRepositoryRoots(["\(root)synthetic/alpha": Self.now])
         let since = Self.now.addingTimeInterval(-7 * 86_400)
         // The second one changed only files that are left out; it must not be asked for again either.
-        fixture.counter.logs = ["/synthetic/alpha": .commits([Self.commit(1), Self.commit(2, added: 0)])]
+        fixture.counter.logs = ["\(root)synthetic/alpha": .commits([Self.commit(1), Self.commit(2, added: 0)])]
         let first = try today(await fixture.service.read(since: since))
         let again = try today(await fixture.service.read(since: since))
         // 1 was rewritten away and 3 is new.
-        fixture.counter.logs = ["/synthetic/alpha": .commits([Self.commit(3, added: 5), Self.commit(2, added: 0)])]
+        fixture.counter.logs = ["\(root)synthetic/alpha": .commits([Self.commit(3, added: 5), Self.commit(2, added: 0)])]
         let later = try today(await fixture.service.read(since: since))
 
         XCTAssertEqual(first.linesAdded, 1)
@@ -325,11 +325,11 @@ final class RepositoryDiscoveryTests: XCTestCase {
     func testAReadCutShortKeepsWhatItCountedAndGoesOnFromThere() async throws {
         let fixture = try await Fixture(roots: [:])
         defer { fixture.cleanup() }
-        try await fixture.ledger.recordRepositoryRoots(["/synthetic/busy": Self.now])
+        try await fixture.ledger.recordRepositoryRoots(["\(root)synthetic/busy": Self.now])
         let since = Self.now.addingTimeInterval(-7 * 86_400)
         let size = GitLineService.countingBatchSize
         let commits = (0..<(size * 2 + 1)).map { Self.commit($0) }
-        fixture.counter.logs = ["/synthetic/busy": .commits(commits)]
+        fixture.counter.logs = ["\(root)synthetic/busy": .commits(commits)]
         fixture.counter.batchesUntilFailure = 1
 
         let partial = try today(await fixture.service.read(since: since))
@@ -345,20 +345,20 @@ final class RepositoryDiscoveryTests: XCTestCase {
     func testADeletedRepositoryIsNotAFailedReadAndKeepsWhatWasCounted() async throws {
         let fixture = try await Fixture(roots: [:])
         defer { fixture.cleanup() }
-        try await fixture.ledger.recordRepositoryRoots(["/synthetic/gone": Self.now])
+        try await fixture.ledger.recordRepositoryRoots(["\(root)synthetic/gone": Self.now])
         let since = Self.now.addingTimeInterval(-7 * 86_400)
-        fixture.counter.logs = ["/synthetic/gone": .missing]
+        fixture.counter.logs = ["\(root)synthetic/gone": .missing]
         let neverSeen = try today(await fixture.service.read(since: since))
 
-        fixture.counter.logs = ["/synthetic/gone": .commits([Self.commit(1, added: 4)])]
+        fixture.counter.logs = ["\(root)synthetic/gone": .commits([Self.commit(1, added: 4)])]
         _ = await fixture.service.read(since: since)
-        fixture.counter.logs = ["/synthetic/gone": .missing]
+        fixture.counter.logs = ["\(root)synthetic/gone": .missing]
         let afterwards = try today(await fixture.service.read(since: since))
 
         XCTAssertEqual(neverSeen, .empty)
         XCTAssertEqual(afterwards.linesAdded, 4)
         let roots = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
-        XCTAssertEqual(roots, ["/synthetic/gone"], "an unmounted volume can come back")
+        XCTAssertEqual(roots, ["\(root)synthetic/gone"], "an unmounted volume can come back")
     }
 
     func testADirectoryThatWasNotARepositoryIsAskedAgainLater() async throws {

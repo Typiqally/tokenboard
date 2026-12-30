@@ -55,6 +55,12 @@ final class PopoverPlacementTests: XCTestCase {
         XCTAssertEqual(place(belowBar, usual: .top).origin(width: 2_000, height: 900), Point(x: 8, y: 40))
     }
 
+    func testAnOrdinaryWindowStandsInTheMiddleOfTheSameScreen() {
+        XCTAssertEqual(place(abovePanel, usual: .bottom).middle(width: 360, height: 480), Point(x: 460, y: 138))
+        XCTAssertEqual(place(belowBar, usual: .top).middle(width: 360, height: 480), Point(x: 460, y: 176))
+        XCTAssertEqual(place(belowBar, usual: .top).middle(width: 2_000, height: 900), Point(x: 0, y: 32), "too large")
+    }
+
     func testAScreenBesideAnotherKeepsItsOwnPlace() {
         let second = Area(x: 1280, y: -200, width: 1920, height: 1080)
         let free = Area(x: 1280, y: -200, width: 1920, height: 1036)
