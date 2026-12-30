@@ -9,7 +9,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
 3. Build the Linux app in GTK 4.
-4. Port the core to Windows, then add the Windows shell.
+4. Done: the core and the app logic build on Windows. Next is the Windows app; see [Windows](#windows).
 
 | Part | Lines | Written |
 |---|---|---|
@@ -71,20 +71,51 @@ For the GTK app, run Swift's main actor from GTK's loop: watch the descriptor fr
 
 Not measured: a real desktop with a graphics card, a tray icon, and Orca itself. The screen reader result is the accessibility tree that Orca reads.
 
-## What Windows needs beyond this
+## Windows
 
-Swift itself supports Windows. The core does not build there yet, because it relies on POSIX calls that Windows lacks:
+`TokenboardCore`, `TokenboardAppLogic` and the `tokenboard` command build on Windows with Swift 6.4.4. There is no app yet: its look waits for a mockup to be chosen.
 
-| Area | Today | On Windows |
-|---|---|---|
-| Ledger backup, migration and recovery; pricing folder | `openat`, `fstatat`, `unlinkat`, `mkdirat` relative to an open folder, with owner and mode checks | File handles opened with `FILE_FLAG_OPEN_REPARSE_POINT`, file IDs in place of inode numbers, access control lists in place of modes |
-| Exclusive rename | `renameatx_np`, `renameat2` | `SetFileInformationByHandle` without the replace flag |
-| Reading a log safely | no symbolic links in any part of the path | Also junctions and other reparse points |
-| Running git | `posix_spawn` in its own process group, `poll`, signals | `CreateProcess` in a job object, so the whole tree can be ended |
-| File events | FSEvents, inotify | `ReadDirectoryChangesW`, which watches a whole tree with one handle |
-| Paths | `/` at the start means absolute | Drive letters, backslashes, names that ignore case |
-| SQLite | system library | Bundled, because Windows has none to link to |
+### How the core does it
 
-The first row is the largest. About 100 lines in six files call POSIX directly, and the recovery code depends on their exact guarantees. Move those calls behind a small folder type first, on macOS and Linux with their tests, then write the Windows version. Do not start by adding `#if os(Windows)` to the recovery code.
+The logic is the same code as on macOS and Linux. What differs is behind the `Platform` folders, over a small C target, `CWindowsSupport`:
 
-The interface adds a notification-area icon and native views. GTK also runs on Windows, but it does not look native there and has to be shipped with the app; decide when the core builds.
+| Area | On Windows |
+|---|---|
+| Files relative to an open folder | `NtCreateFile` with the folder's handle, refusing every link, junction and other reparse point; file IDs in place of inode numbers; an access list for the owner alone in place of modes |
+| Rename and remove | By handle, and only over an existing file when asked to |
+| Running git | `CreateProcess` in a job object, so the whole tree ends together, with only the wanted handles inherited |
+| File events | `ReadDirectoryChangesExW`: one watch for each log folder and one for its parent, on one sleeping thread |
+| Discord | A named pipe, used only when its owner is the same user |
+| Hashing and random numbers | Windows' own CNG |
+| SQLite | Built in, from the copy the Swift project uses, because Windows has none to link to |
+
+Data goes in `%LOCALAPPDATA%\Tokenboard`. It needs Windows 10 version 1809 or later.
+
+### Windows limits
+
+- **Folders on another computer, WSL's included,** may report no changes. The periodic check finds them: 5 seconds for recent files, 15 minutes for new ones.
+- **No event history.** As on Linux, a restart rescans the folders.
+- **arm64 has not been built.** Swift supports it; CI builds x64.
+
+### Toolkit
+
+The same small view (nine lines of text and a chart of 24 bars, made-up numbers) was built from Swift with three toolkits and measured on 2026-12-30. Each program sat in the notification area for a while, opened its window, and closed it again. Memory is what the program alone uses (private working set). Each was measured twice, with nearly the same result except for GTK, where both are given.
+
+| | Win32, Direct2D and DirectWrite | WinUI 3 | GTK 4 |
+|---|---|---|---|
+| Memory: icon only / open / closed again | 1.9 / 4.0 / 2.5 MB | 8.2 / 13.0 / 12.9 MB | 13.0 / 14.2 / 14.2 and 9.0 / 10.2 / 10.2 MB |
+| Threads: icon only / closed again | 4 / 1 | 15 / 18 | 18 / 13 |
+| CPU while idle | 0.0% | 0.0% | 0.0% |
+| To ship, besides Swift's own libraries | Nothing | Bindings of about 120 MB in the program, and Microsoft's runtime (60 MB installer) | 29 libraries, 35 MB |
+| Release build | 11 seconds | 16 minutes | Seconds, after installing GTK |
+| Looks like Windows | What we draw | Yes | No |
+| Screen readers | We write the UI Automation provider | Built in | Has to be switched on |
+| Swift support | Windows' own C interface | A community package tied to a preview of an old runtime | Same C interface as on Linux |
+
+Swift's libraries add 56 MB, 22 MB compressed, to each of them; 37 MB is Unicode data. Building them into the program makes no difference in size, but leaves one file, and used slightly less memory (1.6 / 3.6 / 2.1 MB).
+
+**Recommendation: Win32, with Direct2D and DirectWrite.** It uses a quarter of the memory of WinUI 3 while waiting, gives most of what the window took back when it closes, and needs nothing installed. The menus, dialogs and notification icon are Windows' own. The price is that the popover's layout, focus and UI Automation provider are ours to write and test. The models, words and presentation stay shared, as on Linux.
+
+GTK would share the drawing code with Linux, but looks foreign on Windows, uses about five times the memory and ships 35 MB more. WinUI 3 would be the choice if its look mattered more than its footprint, and Swift had official bindings.
+
+Limits of the measurement: a GitHub runner with Windows Server 2022 and no graphics card, not Windows 11 on a real computer. A graphics driver adds memory to all three. The programs hold no ledger or logs, so the app itself will use more than this.
