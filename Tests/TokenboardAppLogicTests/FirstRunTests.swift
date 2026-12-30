@@ -15,6 +15,7 @@ final class FirstRunTests: XCTestCase {
     private var model: AppModel!
     private var access: FolderAccess!
     private var picker: Picker!
+    private var coordinator: Coordinator!
     private var github: FakeGitHub!
     private var firstRun: FirstRun!
 
@@ -33,8 +34,9 @@ final class FirstRunTests: XCTestCase {
             bundledCatalog: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                 .appending(path: "../../Resources/tokenboard-pricing.json")
         )
+        coordinator = Coordinator(services.coordinator)
         model = AppModel(
-            ledger: services.ledger, queryService: services.queryService, coordinator: services.coordinator,
+            ledger: services.ledger, queryService: services.queryService, coordinator: coordinator,
             pricingInbox: services.pricingInbox,
             grantStore: SourceGrantStore(defaults: defaults, bookmarkAccess: access),
             preferences: AppPreferences(defaults: defaults), bundledCatalogData: services.bundledCatalogData,
@@ -159,6 +161,47 @@ final class FirstRunTests: XCTestCase {
         XCTAssertFalse(model.onboardingRequired)
     }
 
+    /// Its folder was on a disk that is not connected now; the next start would have read it.
+    func testAFolderAllowedEarlierThatDoesNotOpenNowIsForgottenUnlessItIsOn() async throws {
+        let away = folder.appending(path: "away").standardizedFileURL
+        let store = SourceGrantStore(defaults: defaults, bookmarkAccess: access)
+        try store.save(url: away, for: .codex)
+        try store.save(url: away, for: .pi)
+        access.refused = [away]
+        try addLog(.claudeCode)
+        try addLog(.codex)
+        await model.start()
+        firstRun.look()
+        XCTAssertEqual(firstRun.tools.map(\.provider), [.claudeCode, .codex], "nothing shows the third one")
+        firstRun.set(.codex, isOn: false)
+        await firstRun.start()
+
+        XCTAssertFalse(model.onboardingRequired)
+        XCTAssertEqual(Provider.allCases.filter(store.hasGrant), [.claudeCode])
+        XCTAssertEqual(access.opened, [root(.claudeCode)])
+    }
+
+    func testNothingStartsWhileAToolThatIsOffIsStillAllowed() async throws {
+        try addLog(.claudeCode)
+        try addLog(.codex)
+        await model.start()
+        let used = await model.useSource(.codex, at: root(.codex))
+        XCTAssertTrue(used)
+        firstRun.look()
+        firstRun.set(.codex, isOn: false)
+        coordinator.refusesRevocation = true
+        await firstRun.start()
+
+        XCTAssertEqual(firstRun.problem, "Codex could not be switched off, so nothing was started. Try again.")
+        XCTAssertFalse(model.preferences.historicalImportApproved)
+        XCTAssertEqual(access.opened, [root(.codex)], "the tool that is on waits too")
+
+        coordinator.refusesRevocation = false
+        await firstRun.start()
+        XCTAssertNil(firstRun.problem)
+        XCTAssertEqual(model.state.grantedProviders, [.claudeCode])
+    }
+
     func testRevokingAFolderBeforeTheImportKeepsTheFirstRunScreen() async throws {
         try addLog(.claudeCode)
         try addLog(.codex)
@@ -227,6 +270,37 @@ private final class FolderAccess: SourceBookmarkAccessing, @unchecked Sendable {
         return true
     }
     func stopAccessing(_ url: URL) {}
+}
+
+/// The real one, which can be told to fail.
+private final class Coordinator: AppIngestionCoordinating, @unchecked Sendable {
+    private struct Refused: Error {}
+    private let real: IngestionCoordinator
+    var refusesRevocation = false
+
+    init(_ real: IngestionCoordinator) { self.real = real }
+
+    func revokeSource(_ provider: Provider, remainingRoots: [Provider: URL]) async throws -> UInt64? {
+        if refusesRevocation { throw Refused() }
+        return try await real.revokeSource(provider, remainingRoots: remainingRoots)
+    }
+
+    func setProjectDetailCollectionEnabled(_ enabled: Bool) async { await real.setProjectDetailCollectionEnabled(enabled) }
+    func results() async -> AsyncStream<IngestionBatchResult> { await real.results() }
+    func startMonitoring(roots: [Provider: URL]) async throws -> IngestionBatchResult {
+        try await real.startMonitoring(roots: roots)
+    }
+    func refreshAll() async -> IngestionBatchResult { await real.refreshAll() }
+    func backfillActivityHistory() async -> IngestionBatchResult { await real.backfillActivityHistory() }
+    func backfillAgentActivity() async -> IngestionBatchResult { await real.backfillAgentActivity() }
+    func correctBilledResponses() async -> IngestionBatchResult { await real.correctBilledResponses() }
+    func discoverRepositories() async -> IngestionBatchResult { await real.discoverRepositories() }
+    func replaceSource(
+        _ provider: Provider, with root: URL, roots: [Provider: URL]
+    ) async throws -> IngestionBatchResult {
+        try await real.replaceSource(provider, with: root, roots: roots)
+    }
+    func stop() async { await real.stop() }
 }
 
 @MainActor

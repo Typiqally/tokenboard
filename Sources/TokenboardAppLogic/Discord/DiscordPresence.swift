@@ -16,25 +16,28 @@ package struct DiscordPresenceActivity: Equatable, Sendable {
 
 package enum DiscordPresencePresentation {
     package static let consentVersion = 4
-    /// The Rich Presence asset key of the Tokenboard mark uploaded to the Discord application.
-    package static let largeImageKey = "tokenboard"
-    /// Discord shows only images uploaded to its application beforehand, so the filling dial is one image per hour of
-    /// focus, empty to full. The scale is a fixed eight hours and not the user's own limit: the image then says nothing
-    /// that the focus time beside it does not.
-    package static let dialHourCount = 8
-    /// Whether `tokenboard-dial-0` to `tokenboard-dial-8` are uploaded to the Discord application (see
-    /// `Resources/Discord/README.md`). Until they are, Discord has no image for those keys, so the still mark is sent.
-    package static let areDialImagesUploaded = false
+    /// Discord shows only images uploaded to its application beforehand, so the filling dial is one image per quarter
+    /// hour of focus, empty to full. The scale is a fixed eight hours and not the user's own limit: the image then says
+    /// nothing that the focus time beside it does not.
+    package static let dialStepMinutes = 15
+    package static let dialStepCount = 8 * 60 / dialStepMinutes
 
-    package static func dialImageKey(hours: Int) -> String { "\(largeImageKey)-dial-\(hours)" }
+    /// The asset key of an image uploaded to the Discord application (see `Resources/Discord/README.md`).
+    package static func dialImageKey(step: Int) -> String {
+        "tokenboard-dial-\(step < 10 ? "0" : "")\(step)"
+    }
+
+    /// Rounds down, so the image never shows more focus than the time beside it.
+    static func dialStep(focusMinutes: Int?) -> Int {
+        min(max(focusMinutes ?? 0, 0) / dialStepMinutes, dialStepCount)
+    }
 
     package static let disclosure = "Discord may show this activity on your profile, in friend lists, and in server member lists. Tokenboard publishes today's estimated focus time, task count, and token total with the Tokenboard mark. It never publishes project names, prompts, or file paths. Tokenboard publishes only this preview and a static link to its public GitHub repository through the local Discord desktop client."
 
     package static func activity(
         tokenTotal: Int64,
         estimatedFocusMinutes: Int?,
-        taskCount: Int64 = 0,
-        showsDial: Bool = areDialImagesUploaded
+        taskCount: Int64 = 0
     ) -> DiscordPresenceActivity {
         let details: String
         if let estimatedFocusMinutes, estimatedFocusMinutes > 0 {
@@ -54,9 +57,7 @@ package enum DiscordPresencePresentation {
         return DiscordPresenceActivity(
             details: details,
             state: state,
-            largeImageKey: showsDial
-                ? dialImageKey(hours: min(max(estimatedFocusMinutes ?? 0, 0) / 60, dialHourCount))
-                : largeImageKey,
+            largeImageKey: dialImageKey(step: dialStep(focusMinutes: estimatedFocusMinutes)),
             largeImageText: "Tokenboard",
             buttons: [
                 DiscordPresenceButton(

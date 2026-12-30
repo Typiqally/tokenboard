@@ -141,12 +141,20 @@ package final class FirstRun {
         onChange?()
         defer { isStarting = false; onChange?() }
 
+        // First, because a folder allowed next may be read at once. Tools that are not listed count as off too.
+        let on = Set(tools.filter(\.isOn).map(\.provider))
+        for provider in Provider.allCases where !on.contains(provider) && model.hasGrant(for: provider) {
+            await model.revokeSource(provider)
+        }
+        let kept = Provider.allCases.filter { !on.contains($0) && model.hasGrant(for: $0) }
+        guard kept.isEmpty else {
+            problem = FirstRunCopy.stillAllowed(kept)
+            return
+        }
+
         var unreadable: [FirstRunTool] = []
         for tool in tools where tool.isOn {
             if await !model.useSource(tool.provider, at: tool.root) { unreadable.append(tool) }
-        }
-        for tool in tools where !tool.isOn && model.hasActiveGrant(for: tool.provider) {
-            await model.revokeSource(tool.provider)
         }
         guard unreadable.isEmpty else {
             for tool in unreadable {
@@ -192,6 +200,11 @@ package enum FirstRunCopy {
     package static let start = "Show My Day"
     package static let coverage =
         "Conversations deleted before today cannot be recovered. Change all of this later in the menu."
+
+    static func stillAllowed(_ providers: [Provider]) -> String {
+        let names = providers.map(\.displayName).formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        return "\(names) could not be switched off, so nothing was started. Try again."
+    }
 
     static func unreadable(_ tools: [FirstRunTool]) -> String {
         guard tools.count > 1 else {

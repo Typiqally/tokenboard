@@ -58,9 +58,9 @@ tree="$stage/tree"
 share="$tree/usr/share"
 install -Dm755 "$("${build[@]}" --show-bin-path)/tokenboard-app" "$tree/usr/bin/tokenboard-app"
 strip --strip-all "$tree/usr/bin/tokenboard-app"
-install -Dm644 "$root/Resources/tokenboard-pricing.json" "$share/tokenboard/tokenboard-pricing.json"
-printf '{"version": "%s", "discordApplicationID": "%s"}\n' "$version" "$discord" > "$share/tokenboard/about.json"
-chmod 644 "$share/tokenboard/about.json"
+install -Dm644 "$root/Resources/tokenboard-pricing.json" "$share/tokenboard-app/tokenboard-pricing.json"
+printf '{"version": "%s", "discordApplicationID": "%s"}\n' "$version" "$discord" > "$share/tokenboard-app/about.json"
+chmod 644 "$share/tokenboard-app/about.json"
 install -Dm644 -t "$share/applications" "$root/Resources/Linux/com.tokenboard.Tokenboard.desktop"
 for icon in "$root"/Resources/Linux/icons/hicolor/scalable/*/*.svg; do
   install -Dm644 "$icon" "$share/icons/hicolor/${icon#"$root"/Resources/Linux/icons/hicolor/}"
@@ -70,7 +70,14 @@ find "$tree" -type d -exec chmod 755 {} +
 # Files dated by the last commit, so the same source gives the same package.
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}
 find "$tree" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-tar -C "$tree/usr" --sort=name --owner=0 --group=0 --numeric-owner -czf "$archive" bin share
+# Files alone: an entry for a folder would give the user's own ~/.local/share its permissions.
+(cd "$tree/usr" && find bin share -type f -print0 | LC_ALL=C sort -z) |
+  tar -C "$tree/usr" --owner=0 --group=0 --numeric-owner -czf "$archive" --null --files-from=-
+entries=$(tar -tzf "$archive")
+if grep -qE '/$|^share/tokenboard/' <<<"$entries"; then
+  echo "the archive would change folders of the user" >&2
+  exit 70
+fi
 
 mkdir "$tree/DEBIAN"
 # GTK draws its icons and ours with librsvg. curl reads prices and releases, for people who allow that.

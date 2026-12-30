@@ -2,7 +2,7 @@ import CWindowsUI
 import TokenboardAppLogic
 import TokenboardCore
 
-/// The answer first: focus and the day, a nudge when there is one, then one row per topic.
+/// The answer first: the headline and the day, a nudge when there is one, then one row per topic.
 @MainActor
 struct FrontPage {
     static let topics: [PopoverPage] = [.usage, .projects, .output, .week]
@@ -15,7 +15,7 @@ struct FrontPage {
     let performNudge: @MainActor (WorkloadNudgeKind) -> Void
 
     func view(_ day: WorkdayDayPresentation, _ week: [WorkdayStripDay], _ note: WorkdayInsightNote?, _ workload: WorkloadPresentation?) -> View {
-        var views = [hero(day), timeline(day)]
+        var views = [hero(day.headline), timeline(day)]
         if let nudge = nudge(workload) { views.append(nudge) }
         let rows = Self.topics.map { topic($0, value($0, day, week, note, workload)) }
         views.append(Column(padding: Edges(top: 12, left: 8, bottom: 8, right: 8), [
@@ -24,13 +24,12 @@ struct FrontPage {
         return Column(views)
     }
 
-    private func hero(_ day: WorkdayDayPresentation) -> View {
-        let focus = Label(day.focusTitle, .hero, parts.palette.text)
-        let detail = day.focusDetail.map { "Estimated focus, \($0)" } ?? "Estimated focus"
-        var views: [View] = [Column(padding: Edges(left: -2), [focus]), parts.label(detail)]
-        if let note = day.focusNote { views.append(parts.message(note)) }
+    private func hero(_ headline: WorkdayHeadline) -> View {
+        let title = Label(headline.title, .hero, parts.palette.text)
+        var views: [View] = [Column(padding: Edges(left: -2), [title]), parts.label(headline.caption)]
+        if let note = headline.note { views.append(parts.message(note)) }
         return Column(padding: Edges(horizontal: 20), views)
-            .named(day.focusAccessibilityTitle, as: tbw_role_heading).helped(WorkdayPopoverPresentation.densityWeightHelp)
+            .named(headline.accessibilityTitle, as: tbw_role_heading).helped(headline.help)
     }
 
     private func timeline(_ day: WorkdayDayPresentation) -> View {

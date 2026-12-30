@@ -20,10 +20,14 @@ public struct GitCommit: Equatable, Sendable {
     }
 }
 
-public enum GitRepositoryLog: Equatable, Sendable {
-    case commits([GitCommit])
+/// Which commits of a repository are the user's.
+public enum GitAuthoredCommits: Equatable, Sendable {
+    /// Newest first.
+    case hashes([String])
     /// The repository has no effective `user.email`, so whose commits count is unknown.
     case noIdentity
+    /// The repository's folder is gone: deleted, moved, or on a volume that is not mounted.
+    case missing
 }
 
 public enum GitReadError: Error, Equatable, Sendable {
@@ -42,7 +46,10 @@ public protocol GitLineCounting: Sendable {
     /// one repository resolve to the same root, so their shared commits are read once.
     func repositoryRoot(containing directory: String) async -> String?
     /// The user's non-merge commits on every ref since `since` (committer date; the caller filters by author date).
-    func commits(in root: String, since: Date) async throws -> GitRepositoryLog
+    /// Reads no file content, so it stays quick where counting every commit would take minutes.
+    func authoredCommits(in root: String, since: Date) async throws -> GitAuthoredCommits
+    /// The lines of these commits. One that changed only files the noise filters leave out is not in the result.
+    func countLines(of hashes: [String], in root: String) async throws -> [GitCommit]
 }
 
 /// `GitLineCounting` with the installed git, run without a shell, a pager, prompts or optional locks.
@@ -54,6 +61,9 @@ public struct GitLineCounter: GitLineCounting {
     public static var gitExecutable: URL { GitInstallation.executable }
     public static let xcodeSelectExecutable = URL(fileURLWithPath: "/usr/bin/xcode-select")
     public static let defaultTimeout: TimeInterval = 10
+    /// For one batch of commits to count. A batch takes a second or two; a single commit that adds a whole source
+    /// tree can take many times that, and must not keep the commits before it from ever being counted.
+    public static let countingTimeout: TimeInterval = 60
     public static let maximumLogBytes = 32 * 1024 * 1024
     static let maximumSmallOutputBytes = 64 * 1024
     static let maximumPathBytes = 4096
@@ -157,8 +167,12 @@ public struct GitLineCounter: GitLineCounting {
         return Self.isSafeAbsolutePath(root) ? root : nil
     }
 
-    public func commits(in root: String, since: Date) async throws -> GitRepositoryLog {
+    public func authoredCommits(in root: String, since: Date) async throws -> GitAuthoredCommits {
         guard Self.isSafeAbsolutePath(root) else { throw GitReadError.failed }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return .missing
+        }
         let identity = await git(
             ["-C", root, "config", "--get", "user.email"],
             maximumOutputBytes: Self.maximumSmallOutputBytes
@@ -177,42 +191,68 @@ public struct GitLineCounter: GitLineCounting {
         }
 
         let outcome = await git(
-            Self.logArguments(root: root, email: email, since: since),
+            Self.listArguments(root: root, email: email, since: since),
             maximumOutputBytes: maximumLogBytes
         )
         guard case let .exited(0, output) = outcome else { throw Self.error(for: outcome) }
-        return .commits(GitLogParser.commits(in: output, authoredBy: email))
+        return .hashes(GitLogParser.hashes(in: output, authoredBy: email))
     }
 
-    /// The exact log command. `--author` with `-F -i` is a fast prefilter on `Name <email>`; the parser keeps only
-    /// commits whose author email equals the identity, ignoring case.
-    static func logArguments(root: String, email: String, since: Date) -> [String] {
-        [
-            "-C", root,
-            "-c", "core.fsmonitor=false",
-            "-c", "log.showRoot=true",
-            "-c", "log.showSignature=false",
-            "log",
+    public func countLines(of hashes: [String], in root: String) async throws -> [GitCommit] {
+        guard Self.isSafeAbsolutePath(root), hashes.allSatisfy(GitLogParser.isHash) else { throw GitReadError.failed }
+        // Without a commit named, git would log HEAD.
+        guard !hashes.isEmpty else { return [] }
+        let outcome = await git(
+            Self.countArguments(root: root, hashes: hashes),
+            timeout: Self.countingTimeout,
+            maximumOutputBytes: maximumLogBytes
+        )
+        guard case let .exited(0, output) = outcome else { throw Self.error(for: outcome) }
+        return GitLogParser.commits(in: output)
+    }
+
+    /// The command that lists the user's commits. `--author` with `-F -i` is a fast prefilter on `Name <email>`; the
+    /// parser keeps only commits whose author email equals the identity, ignoring case.
+    static func listArguments(root: String, email: String, since: Date) -> [String] {
+        ["-C", root] + isolatedLog + [
             "--exclude=refs/stash", "--exclude=refs/notes/*", "--exclude=refs/original/*", "--all",
-            "--no-merges", "--no-mailmap", "--no-color", "--no-ext-diff", "--no-textconv", "-M",
-            "--numstat",
-            "--format=\(GitLogParser.format)",
+            "--no-merges",
+            "--format=\(GitLogParser.listFormat)",
             "-F", "-i", "--author=\(email)",
             "--since=@\(Int64(since.timeIntervalSince1970.rounded(.down)))",
             "--",
-        ] + pathspecs
+        ]
     }
+
+    /// The command that counts the lines of the named commits and of nothing they descend from.
+    static func countArguments(root: String, hashes: [String]) -> [String] {
+        ["-C", root] + isolatedLog + [
+            "--no-walk=unsorted", "-M", "--numstat", "--format=\(GitLogParser.countFormat)",
+        ] + hashes + ["--"] + pathspecs
+    }
+
+    /// `git log`, whatever the repository's configuration says about it.
+    private static let isolatedLog = [
+        "-c", "core.fsmonitor=false",
+        "-c", "log.showRoot=true",
+        "-c", "log.showSignature=false",
+        "log", "--no-mailmap", "--no-color", "--no-ext-diff", "--no-textconv",
+    ]
 
     /// Options every invocation starts with: never act on a bare repository found by walking up from a directory
     /// (a cloned project can carry one, configuration included), and allow no transport.
     static let protectedOptions = ["-c", "safe.bareRepository=explicit", "-c", "protocol.allow=never"]
 
-    private func git(_ arguments: [String], maximumOutputBytes: Int) async -> ProcessOutcome {
+    private func git(
+        _ arguments: [String],
+        timeout: TimeInterval? = nil,
+        maximumOutputBytes: Int
+    ) async -> ProcessOutcome {
         await runner.run(ProcessRequest(
             executable: Self.gitExecutable,
             arguments: Self.protectedOptions + arguments,
             environment: environment,
-            timeout: timeout,
+            timeout: timeout ?? self.timeout,
             maximumOutputBytes: maximumOutputBytes
         ))
     }
@@ -243,24 +283,35 @@ public struct GitLineCounter: GitLineCounting {
     }
 }
 
-/// Parses `git log --numstat --format=<format>` output. Pure.
+/// Parses the output of the two log commands. Pure.
 enum GitLogParser {
     static let recordSeparator: UInt8 = 0x1E
     static let fieldSeparator: Character = "\u{1F}"
-    /// A commit header: record separator, then hash, author time and author email separated by unit separators.
-    static let format = "%x1e%H%x1f%at%x1f%ae"
+    /// One commit per line: hash and author email.
+    static let listFormat = "%H%x1f%ae"
+    /// A commit header before its `--numstat` lines: record separator, then hash and author time.
+    static let countFormat = "%x1e%H%x1f%at"
 
-    static func commits(in output: Data, authoredBy email: String) -> [GitCommit] {
+    static func isHash(_ text: some StringProtocol) -> Bool {
+        text.utf8.count >= 40 && text.utf8.count <= 64 && text.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    static func hashes(in output: Data, authoredBy email: String) -> [String] {
         let identity = email.lowercased()
+        return String(decoding: output, as: UTF8.self).split(separator: "\n").compactMap { line in
+            let fields = line.split(separator: fieldSeparator, omittingEmptySubsequences: false)
+            guard fields.count == 2, isHash(fields[0]), fields[1].lowercased() == identity else { return nil }
+            return String(fields[0])
+        }
+    }
+
+    static func commits(in output: Data) -> [GitCommit] {
         var commits: [GitCommit] = []
         for record in output.split(separator: recordSeparator) {
             let lines = String(decoding: record, as: UTF8.self).split(separator: "\n")
             guard let header = lines.first else { continue }
             let fields = header.split(separator: fieldSeparator, omittingEmptySubsequences: false)
-            guard fields.count == 3,
-                  fields[0].count >= 40, fields[0].allSatisfy(\.isHexDigit),
-                  let authorTime = Int64(fields[1]),
-                  fields[2].lowercased() == identity else { continue }
+            guard fields.count == 2, isHash(fields[0]), let authorTime = Int64(fields[1]) else { continue }
             var added: Int64 = 0
             var removed: Int64 = 0
             var files: [String] = []

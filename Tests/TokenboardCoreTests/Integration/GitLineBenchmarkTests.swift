@@ -41,11 +41,17 @@ final class GitLineBenchmarkTests: XCTestCase {
         let counter = TestGitRepository.counter()
         let since = Date(timeIntervalSince1970: TimeInterval(now - 8 * 86_400))
         let clock = ContinuousClock()
-        var log: GitRepositoryLog = .noIdentity
-        let elapsed = try await clock.measure {
-            log = try await counter.commits(in: repository.path, since: since)
+        var hashes: [String] = []
+        let listElapsed = try await clock.measure {
+            guard case let .hashes(listed) = try await counter.authoredCommits(in: repository.path, since: since) else {
+                return XCTFail("expected commits")
+            }
+            hashes = listed
         }
-        guard case let .commits(commits) = log else { return XCTFail("expected commits") }
+        var commits: [GitCommit] = []
+        let countElapsed = try await clock.measure {
+            commits = try await counter.countLines(of: hashes, in: repository.path)
+        }
         let snapshot = GitLineSnapshot(
             readAt: Date(timeIntervalSince1970: TimeInterval(now)),
             since: since,
@@ -61,8 +67,8 @@ final class GitLineBenchmarkTests: XCTestCase {
                 )
             }
         }
-        print("Git line benchmark: \(commits.count) commits in window, log \(elapsed), seven days tallied \(tallyElapsed)")
+        print("Git line benchmark: \(commits.count) commits in window, listed in \(listElapsed), counted in \(countElapsed), seven days tallied \(tallyElapsed)")
         XCTAssertEqual(commits.count, 128)
-        XCTAssertLessThan(elapsed, .seconds(2))
+        XCTAssertLessThan(listElapsed + countElapsed, .seconds(2))
     }
 }

@@ -137,9 +137,12 @@ final class TodayCommandTests: XCTestCase {
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "relative"]), "/home/synthetic/.local/share/tokenboard")
         #endif
         XCTAssertEqual(try parse(["--help"]), .help)
+        guard case let .today(named) = try parse(["--data", "/shared"]) else { return XCTFail("expected today") }
+        XCTAssertTrue(named.choseDataDirectory, "its permissions stay as they are")
         guard case let .today(options) = try parse(["--claude", "/c", "--codex", "/x"]) else {
             return XCTFail("expected today")
         }
+        XCTAssertFalse(options.choseDataDirectory)
         XCTAssertEqual(options.logFolders.mapValues(\.path), [.claudeCode: "/c", .codex: "/x"])
 
         XCTAssertThrowsError(try parse(["--claude"]))

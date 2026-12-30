@@ -8,13 +8,13 @@ if CommandLine.arguments.dropFirst().first == "--export-mark" {
         exit(64)
     }
     let directory = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
-    let hours = DiscordPresencePresentation.dialHourCount
+    let steps = DiscordPresencePresentation.dialStepCount
     let outputs: [(name: String, pixels: Int, inset: CGFloat, progress: Double)] = [
         ("tokenboard-mark-1024.png", 1024, 0, TokenboardMark.brandProgress),
         ("tokenboard-mark-128.png", 128, 0, TokenboardMark.brandProgress),
         ("AppIcon.png", 1024, TokenboardMark.appIconInsetFraction, TokenboardMark.brandProgress),
-    ] + (0...hours).map {
-        ("\(DiscordPresencePresentation.dialImageKey(hours: $0)).png", 1024, 0, Double($0) / Double(hours))
+    ] + (0...steps).map {
+        ("\(DiscordPresencePresentation.dialImageKey(step: $0)).png", 1024, 0, Double($0) / Double(steps))
     }
     for (name, pixels, inset, progress) in outputs {
         guard let data = TokenboardMark.pngData(pixels: pixels, insetFraction: inset, progress: progress) else {

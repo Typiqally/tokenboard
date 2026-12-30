@@ -13,10 +13,18 @@ final class Dialogs: AppSourcePicking {
     /// While one is open the window under it stays.
     var isOpen: Bool { openCount > 0 }
     private var openCount = 0
-    /// Ends what is open when the app quits, and lives as long.
-    private let cancellable = g_cancellable_new()!
+    /// Ends what is open when the app quits.
+    private var cancellable = g_cancellable_new()!
 
+    /// Later ones end at once too, until `goOn`.
     func cancelAll() { g_cancellable_cancel(cancellable) }
+
+    /// The app stays after all.
+    func goOn() {
+        // What it ended may still hold the old one.
+        g_object_unref(gpointer(cancellable))
+        cancellable = g_cancellable_new()
+    }
 
     /// - Parameter answers: from left to right; the first is what Escape gives.
     /// - Returns: the chosen answer's place, or `nil` when the dialog was dismissed.

@@ -214,6 +214,7 @@ package final class AppModel {
         projectTrackingEnabled = preferences.projectTrackingEnabled
         state = .initial(
             menuBarValue: preferences.menuBarValue,
+            headlineValue: preferences.headlineValue,
             displayCurrency: preferences.selectedDisplayCurrency,
             tokenScope: preferences.selectedTokenScope,
             historicalImportApproved: preferences.historicalImportApproved,
@@ -255,6 +256,11 @@ package final class AppModel {
 
     package func hasActiveGrant(for provider: Provider) -> Bool {
         activeGrants[provider] != nil
+    }
+
+    /// Also one that did not open at this start, such as a folder on a disk that is not connected; it would at the next.
+    package func hasGrant(for provider: Provider) -> Bool {
+        hasActiveGrant(for: provider) || grantStore.hasGrant(for: provider)
     }
 
     func commitState(_ next: AppPublishedState) {
@@ -356,6 +362,15 @@ package final class AppModel {
         if let lastSummary {
             next.presentation = makePresentation(summary: lastSummary, state: next)
         }
+        state = next
+    }
+
+    /// A display preference only: nothing is queried again.
+    package func select(headlineValue: HeadlineValue) {
+        guard headlineValue != state.headlineValue else { return }
+        preferences.headlineValue = headlineValue
+        var next = state
+        next.headlineValue = headlineValue
         state = next
     }
 

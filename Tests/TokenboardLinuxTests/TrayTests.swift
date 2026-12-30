@@ -78,6 +78,25 @@ final class TrayTests: XCTestCase {
         XCTAssertEqual(performed, [], "a line that is gone does nothing, whatever took its place")
     }
 
+    /// Every program on the session's bus can ask.
+    func testAnyDepthAskedForIsAnswered() async throws {
+        entries = [.submenu(title: "More", entries: [.item("Quit", .quit)])]
+        let (watcher, desktop) = try startDesktop()
+        let tray = try makeTray()
+        await eventually("the icon") { tray.isShown }
+        let name = try XCTUnwrap(watcher.calls.first?.arguments[0]?.string)
+        for (depth, lines, below) in [(Int32.min, 1, 1), (-1, 1, 1), (0, 0, 0), (1, 1, 0), (Int32.max, 1, 1)] {
+            let layout = try await pumping {
+                try await desktop.call(name, "/MenuBar", "com.canonical.dbusmenu", "GetLayout", .tuple([
+                    .int32(0), .int32(depth), .strings([]),
+                ]))
+            }
+            let top = layout[1]?[2]?.children.map(\.unboxed) ?? []
+            XCTAssertEqual(top.count, lines, "\(depth)")
+            XCTAssertEqual(top.first?[2]?.children.count ?? 0, below, "\(depth)")
+        }
+    }
+
     func testAClickOpensTheAppExceptOnGnome() async throws {
         let (watcher, desktop) = try startDesktop()
         let tray = try makeTray(desktop: "KDE")

@@ -100,6 +100,10 @@ package final class SourceGrantStore {
         self.bookmarkAccess = bookmarkAccess
     }
 
+    package func hasGrant(for provider: Provider) -> Bool {
+        defaults.object(forKey: bookmarkKey(for: provider)) != nil
+    }
+
     package func grant(for provider: Provider) throws -> URL? {
         guard let data = defaults.data(forKey: bookmarkKey(for: provider)) else { return nil }
         let resolved = try bookmarkAccess.resolveBookmark(data)

@@ -105,14 +105,25 @@ let platformTargets: [Target] = [
 ]
 #endif
 
+// CI splits the Mac tests over two machines and builds on each only the half it runs: "core" leaves out everything of
+// the app, and "app" leaves out the core's tests. Without the variable there is only the whole package.
+let testPart = Context.environment["TOKENBOARD_TEST_PART"]
+func isInTestPart(_ target: Target) -> Bool {
+    switch testPart {
+    case "core": !target.name.hasPrefix("TokenboardApp")
+    case "app": target.name != "TokenboardCoreTests"
+    default: true
+    }
+}
+
 let package = Package(
     name: "Tokenboard",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "TokenboardCore", targets: ["TokenboardCore"])
-    ] + platformProducts,
+    ] + (testPart == "core" ? [] : platformProducts),
     dependencies: dependencies,
-    targets: [
+    targets: ([
         sqlite,
         .target(name: "TokenboardCore", dependencies: ["CSQLite"] + platformCoreDependencies),
         .testTarget(name: "TokenboardCoreTests", dependencies: ["TokenboardCore"]),
@@ -127,6 +138,6 @@ let package = Package(
             name: "TokenboardAppLogicTests",
             dependencies: ["TokenboardAppLogic", "TokenboardAppLogicTestSupport", "TokenboardCore"]
         )
-    ] + platformTargets,
+    ] + platformTargets).filter(isInTestPart),
     cxxLanguageStandard: .cxx17
 )

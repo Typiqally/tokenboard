@@ -284,12 +284,20 @@ package struct WorkdayTopicSummary: Equatable, Sendable {
     package var value: String?
 }
 
+/// The large number of the front page with what it stands for; ⚙︎ → Headline chooses which number.
+package struct WorkdayHeadline: Equatable, Sendable {
+    package let title: String
+    /// `Estimated focus, of 8h 25m active`, or `Tokens, 8h 25m estimated focus`.
+    package let caption: String
+    /// Why there is no number.
+    package let note: String?
+    package let help: String
+    package let accessibilityTitle: String
+}
+
 package struct WorkdayDayPresentation: Equatable, Sendable {
+    package let headline: WorkdayHeadline
     package let focusTitle: String
-    /// `of 8h 25m active` when density lowered the headline below the active time; otherwise `nil`.
-    package let focusDetail: String?
-    package let focusAccessibilityTitle: String
-    package let focusNote: String?
     /// Every density level, trickle to peak, with the day's minutes; empty when the day has no graded time.
     package let densityLegend: [WorkdayDensityLegendItem]
     /// What the levels were measured against, under the scale; `nil` when the scale is hidden.
@@ -496,18 +504,27 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
         let density = workDay?.density ?? .zero
         let focusTitle = isBeforeCoverage ? "—" : ValueFormatter.duration(minutes: focusMinutes)
         let isGraded = !isBeforeCoverage && density.totalMinutes > density.ungraded
-        let focusDetail = isGraded && focusMinutes != activeMinutes
-            ? "of \(ValueFormatter.duration(minutes: activeMinutes)) active"
-            : nil
-        let focusNote: String? = isBeforeCoverage
-            ? snapshot.workPatterns.map {
-                "Focus timing starts \($0.coverageStart.formatted(date: .abbreviated, time: .omitted))."
-            } ?? "Focus timing is unavailable for this day."
-            : nil
 
         let tokens = point?.tokenTotal ?? 0
         let breakdown = point?.breakdown
         let scopeLabel = state.selectedTokenScope == .all ? "tokens" : "\(state.selectedTokenScope.rawValue) tokens"
+        let tokenTitle = "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)"
+        let headline: WorkdayHeadline = switch state.headlineValue {
+        case .focusTime:
+            focusHeadline(
+                focusMinutes: focusMinutes,
+                activeMinutes: isGraded ? activeMinutes : focusMinutes,
+                coverageStart: snapshot.workPatterns?.coverageStart,
+                isBeforeCoverage: isBeforeCoverage
+            )
+        case .tokens:
+            tokenHeadline(
+                tokens: tokens,
+                exactTitle: tokenTitle,
+                scope: state.selectedTokenScope,
+                focusMinutes: isBeforeCoverage ? nil : focusMinutes
+            )
+        }
         let currency = state.selectedDisplayCurrency
         let apiValueTitle: String
         var isAPIValueKnown = true
@@ -541,13 +558,8 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
         )
 
         return WorkdayDayPresentation(
+            headline: headline,
             focusTitle: focusTitle,
-            focusDetail: focusDetail,
-            focusAccessibilityTitle: isBeforeCoverage
-                ? "Estimated focus unavailable"
-                : "\(spokenDuration(focusMinutes)) estimated focus"
-                    + (focusDetail == nil ? "" : ", of \(spokenDuration(activeMinutes)) active"),
-            focusNote: focusNote,
             densityLegend: isGraded ? densityLegend(density) : [],
             densityBaselineTitle: isGraded ? workDay?.densityBaseline.map(densityBaselineTitle) : nil,
             paceTitle: paceTitle(
@@ -555,7 +567,7 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
                 activeMinutes: activeMinutes,
                 isBeforeCoverage: isBeforeCoverage
             ),
-            tokenTitle: "\(ValueFormatter.exactTokens(tokens)) \(scopeLabel)",
+            tokenTitle: tokenTitle,
             compactTokenTitle: ValueFormatter.compactTokens(tokens),
             apiValueTitle: apiValueTitle,
             compactAPIValueTitle: isAPIValueKnown ? apiValueTitle : "—",
@@ -709,6 +721,56 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
             .filter { density[$0] > 0 }
             .map { "\(ValueFormatter.duration(minutes: density[$0])) \(densityTitle($0).lowercased())" }
             .joined(separator: ", ")
+    }
+
+    // MARK: - Headline
+
+    /// - Parameter activeMinutes: more than `focusMinutes` when density lowered the focus below the active time.
+    private static func focusHeadline(
+        focusMinutes: Int,
+        activeMinutes: Int,
+        coverageStart: Date?,
+        isBeforeCoverage: Bool
+    ) -> WorkdayHeadline {
+        guard !isBeforeCoverage else {
+            return WorkdayHeadline(
+                title: "—",
+                caption: "Estimated focus",
+                note: coverageStart.map {
+                    "Focus timing starts \($0.formatted(date: .abbreviated, time: .omitted))."
+                } ?? "Focus timing is unavailable for this day.",
+                help: densityWeightHelp,
+                accessibilityTitle: "Estimated focus unavailable"
+            )
+        }
+        let isLowered = focusMinutes != activeMinutes
+        return WorkdayHeadline(
+            title: ValueFormatter.duration(minutes: focusMinutes),
+            caption: "Estimated focus"
+                + (isLowered ? ", of \(ValueFormatter.duration(minutes: activeMinutes)) active" : ""),
+            note: nil,
+            help: densityWeightHelp,
+            accessibilityTitle: "\(spokenDuration(focusMinutes)) estimated focus"
+                + (isLowered ? ", of \(spokenDuration(activeMinutes)) active" : "")
+        )
+    }
+
+    /// - Parameter focusMinutes: `nil` for a day before focus was timed; the tokens stand alone then.
+    private static func tokenHeadline(
+        tokens: Int64,
+        exactTitle: String,
+        scope: UsageTokenScope,
+        focusMinutes: Int?
+    ) -> WorkdayHeadline {
+        WorkdayHeadline(
+            title: ValueFormatter.compactTokens(tokens),
+            caption: (scope == .all ? "Tokens" : TokenScopePresentation.title(scope))
+                + (focusMinutes.map { ", \(ValueFormatter.duration(minutes: $0)) estimated focus" } ?? ""),
+            note: nil,
+            help: exactTitle,
+            accessibilityTitle: exactTitle
+                + (focusMinutes.map { ", \(spokenDuration($0)) estimated focus" } ?? "")
+        )
     }
 
     // MARK: - Projects

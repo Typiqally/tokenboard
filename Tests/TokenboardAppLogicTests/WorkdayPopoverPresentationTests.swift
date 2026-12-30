@@ -217,8 +217,9 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
 
         // Trickle 25m (×0.10), peak 75m, steady 60m (×0.65): 116.5m of 160m active, rounded half up.
         XCTAssertEqual(day.focusTitle, "1h 57m")
-        XCTAssertEqual(day.focusDetail, "of 2h 40m active")
-        XCTAssertEqual(day.focusAccessibilityTitle, "1 hour 57 minutes estimated focus, of 2 hours 40 minutes active")
+        XCTAssertEqual(day.headline.title, "1h 57m")
+        XCTAssertEqual(day.headline.caption, "Estimated focus, of 2h 40m active")
+        XCTAssertEqual(day.headline.accessibilityTitle, "1 hour 57 minutes estimated focus, of 2 hours 40 minutes active")
         XCTAssertEqual(
             day.densityLegend.map(\.title),
             ["Trickle 25m", "Light none", "Steady 1h", "Dense none", "Peak 1h 15m"]
@@ -242,6 +243,48 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             "Today, 1 hour 57 minutes estimated focus, including 25 minutes of trickle or light background work"
         )
         XCTAssertEqual(StatusItemPresentation.todayFocusMinutes(state: state, now: now), 117)
+    }
+
+    func testTheHeadlineLeadsWithTokensWhenChosenAndKeepsTheFocusBelow() throws {
+        var state = try WorkdayFixtures.readyState(density: WorkdayFixtures.densityProfile())
+        state.headlineValue = .tokens
+        func headline(dayOffset: Int = 0) throws -> WorkdayHeadline {
+            try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+                state: state, dayOffset: dayOffset, now: now, calendar: WorkdayFixtures.calendar
+            ))).headline
+        }
+        XCTAssertEqual(try headline(), WorkdayHeadline(
+            title: "413M",
+            caption: "Tokens, 1h 57m estimated focus",
+            note: nil,
+            help: "412,640,118 tokens",
+            accessibilityTitle: "412,640,118 tokens, 1 hour 57 minutes estimated focus"
+        ))
+        XCTAssertEqual(try headline(dayOffset: 6).title, "0", "a day without work")
+
+        state.selectedTokenScope = .output
+        XCTAssertEqual(try headline().caption, "Output tokens, 1h 57m estimated focus")
+        XCTAssertEqual(try headline().help, "412,640,118 output tokens")
+    }
+
+    func testADayBeforeFocusWasTimedStillHasItsTokens() throws {
+        // Focus timing starts today, so yesterday has tokens but no focus.
+        var state = try WorkdayFixtures.readyState(
+            coverageStart: WorkdayFixtures.calendar.startOfDay(for: now)
+        )
+        func yesterday() throws -> WorkdayHeadline {
+            try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+                state: state, dayOffset: 1, now: now, calendar: WorkdayFixtures.calendar
+            ))).headline
+        }
+        XCTAssertEqual(try yesterday().title, "—")
+        XCTAssertEqual(try yesterday().note?.hasPrefix("Focus timing starts "), true)
+        XCTAssertEqual(try yesterday().accessibilityTitle, "Estimated focus unavailable")
+
+        state.headlineValue = .tokens
+        XCTAssertNotEqual(try yesterday().title, "—")
+        XCTAssertEqual(try yesterday().caption, "Tokens")
+        XCTAssertNil(try yesterday().note)
     }
 
     func testTheFocusTooltipNamesTheWeightsTheGradingUses() {
@@ -272,7 +315,7 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
             state: try WorkdayFixtures.readyState(), dayOffset: 0, now: now, calendar: WorkdayFixtures.calendar
         )
         let day = try XCTUnwrap(readyDay(presentation))
-        XCTAssertNil(day.focusDetail)
+        XCTAssertEqual(day.headline.caption, "Estimated focus")
         XCTAssertEqual(day.densityLegend, [])
         XCTAssertNil(day.densityBaselineTitle)
         XCTAssertEqual(day.paceTitle, "2h 40m of focus", "focus without grades has a length but no level")

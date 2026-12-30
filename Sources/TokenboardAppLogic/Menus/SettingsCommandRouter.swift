@@ -63,6 +63,8 @@ package struct SettingsCommandRouter {
         switch command {
         case let .menuBarValue(value):
             model.select(menuBarValue: value)
+        case let .headline(value):
+            model.select(headlineValue: value)
         case let .tokenScope(scope):
             Task { await model.select(tokenScope: scope) }
         case let .currency(currency):

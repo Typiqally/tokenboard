@@ -24,6 +24,23 @@ package enum UserDirectories {
             .standardizedFileURL
     }
 
+    /// Makes `folder` for its user alone. One that was there already, from a backup or an unpacked archive, is closed to
+    /// others too: the ledger in it can name projects and repositories.
+    package static func makePrivate(_ folder: URL) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let mode = try files.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int
+        guard let mode, mode & 0o077 != 0 else { return }
+        do {
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        } catch {
+            // Some file systems have no permissions to set. That is no reason to keep the user from the app.
+            logger.error("The data folder could not be closed to other users: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    private static let logger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "folders")
+
     /// Foundation follows no link at all in a path whose end does not exist yet, as on the first start.
     private static func followingLinks(_ url: URL) -> URL {
         var existing = url, missing: [String] = []

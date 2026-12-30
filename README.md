@@ -36,7 +36,7 @@
 
 ## Latest release
 
-**Tokenboard 0.11.0** (December 2026) redesigns the popover so it opens on the answer, with a page per topic, counts thirteen more coding agents, shows which models did the work, and keeps model prices current by itself once you allow it. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.11.0).
+**Tokenboard 0.12.0** (December 2026) lets you choose what the popover leads with, fills the Discord logo with your day, finds your coding agents on the first run, and counts lines in repositories with thousands of commits. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.12.0).
 
 ## Install
 
@@ -104,7 +104,7 @@ give that prompt to an agent. Never invent or guess model prices.
 
 The ring in the menu bar fills up with your day: it is full when today's focus reaches your daily limit (8 hours unless you change it in ⚙︎ → Workload).
 
-**The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
+**The ⚙︎ menu** holds every preference: what the menu bar shows, whether the popover leads with focus or tokens, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
 
 ## How is focus time estimated?
 
@@ -151,7 +151,7 @@ Read the full [privacy and retention model](PRIVACY.md), including source revoca
 
 ## Discord Activity
 
-When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profile as `Playing Tokenboard` with today's focus, task count and token total, the Tokenboard mark and a **View on GitHub** button. It never sends provider, model, project, path, conversation, cost, timestamps, git data or secrets, and it talks only to the Discord desktop app on your own Mac through its local socket.
+When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profile as `Playing Tokenboard` with today's focus, task count and token total, the Tokenboard dial filling up with your focus (full at eight hours) and a **View on GitHub** button. It never sends provider, model, project, path, conversation, cost, timestamps, git data or secrets, and it talks only to the Discord desktop app on your own Mac through its local socket.
 
 ## FAQ
 

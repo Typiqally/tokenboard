@@ -38,6 +38,7 @@ package struct SettingsMenuState: Equatable {
     package var notifications = NotificationsMenuState.unavailable
     package var gitLineCounting = false
     package var gitLineCountingAvailable = false
+    package var headline = HeadlineValue.focusTime
     package var densityColors = DensityColorScheme.default
     package var online = OnlineChecksMenuState()
 
@@ -93,6 +94,7 @@ package struct SettingsMenuState: Equatable {
             notifications: NotificationsMenuState.make(model),
             gitLineCounting: model.gitLineCountingEnabled,
             gitLineCountingAvailable: model.gitLines != nil,
+            headline: model.state.headlineValue,
             densityColors: model.state.densityColorScheme,
             online: OnlineChecksMenuState.make(model.online, now: model.now(), calendar: model.calendar)
         )
@@ -114,6 +116,7 @@ package struct SettingsMenuState: Equatable {
 /// Commands the ⚙︎ menu sends; the popover controller routes them to the model.
 package enum SettingsMenuCommand: Equatable, Sendable {
     case menuBarValue(MenuBarValue)
+    case headline(HeadlineValue)
     case tokenScope(UsageTokenScope)
     case currency(DisplayCurrency)
     case densityColors(DensityColorScheme)

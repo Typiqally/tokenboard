@@ -17,7 +17,7 @@ final class DiscordPresenceTests: XCTestCase {
 
         XCTAssertEqual(activity.details, "Focused 5h 40m today")
         XCTAssertEqual(activity.state, "46 tasks, 413M tokens")
-        XCTAssertEqual(activity.largeImageKey, "tokenboard")
+        XCTAssertEqual(activity.largeImageKey, "tokenboard-dial-22")
         XCTAssertEqual(activity.largeImageText, "Tokenboard")
         XCTAssertEqual(
             DiscordPresencePresentation.accessibilityPreview(activity),
@@ -29,19 +29,29 @@ final class DiscordPresenceTests: XCTestCase {
         XCTAssertFalse(DiscordPresencePresentation.disclosure.localizedCaseInsensitiveContains("companion"))
     }
 
-    func testTheDialImageFillsOncePerHourOfFocusUpToEight() {
-        func key(_ minutes: Int?, showsDial: Bool = true) -> String {
-            DiscordPresencePresentation.activity(
-                tokenTotal: 42, estimatedFocusMinutes: minutes, showsDial: showsDial
-            ).largeImageKey
+    func testTheDialImageFillsEveryQuarterHourOfFocusUpToEightHours() {
+        func key(_ minutes: Int?) -> String {
+            DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: minutes).largeImageKey
         }
-        XCTAssertEqual(key(nil), "tokenboard-dial-0")
-        XCTAssertEqual(key(59), "tokenboard-dial-0")
-        XCTAssertEqual(key(60), "tokenboard-dial-1")
-        XCTAssertEqual(key(479), "tokenboard-dial-7")
-        XCTAssertEqual(key(480), "tokenboard-dial-8")
-        XCTAssertEqual(key(1_300), "tokenboard-dial-8")
-        XCTAssertEqual(key(300, showsDial: false), "tokenboard", "the still mark until the images are uploaded")
+        XCTAssertEqual(key(nil), "tokenboard-dial-00")
+        XCTAssertEqual(key(-5), "tokenboard-dial-00")
+        XCTAssertEqual(key(14), "tokenboard-dial-00")
+        XCTAssertEqual(key(15), "tokenboard-dial-01")
+        XCTAssertEqual(key(340), "tokenboard-dial-22")
+        XCTAssertEqual(key(479), "tokenboard-dial-31")
+        XCTAssertEqual(key(480), "tokenboard-dial-32")
+        XCTAssertEqual(key(1_300), "tokenboard-dial-32")
+    }
+
+    func testEveryDialImageHasItsFileAndNoOther() throws {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Resources/Discord")
+        let images = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasPrefix("tokenboard-dial-") }
+        XCTAssertEqual(images.sorted(), (0...DiscordPresencePresentation.dialStepCount).map {
+            "\(DiscordPresencePresentation.dialImageKey(step: $0)).png"
+        })
     }
 
     func testDailySummaryHandlesSingularMissingFocusMissingTasksAndZeroUsage() {
@@ -83,7 +93,7 @@ final class DiscordPresenceTests: XCTestCase {
         XCTAssertEqual(Set(payload.keys), ["type", "details", "state", "assets", "buttons"])
         XCTAssertEqual(payload["type"] as? Int, 0)
         XCTAssertEqual(Set(assets.keys), ["large_image", "large_text"])
-        XCTAssertEqual(assets["large_image"] as? String, "tokenboard")
+        XCTAssertEqual(assets["large_image"] as? String, "tokenboard-dial-05")
         XCTAssertEqual(assets["large_text"] as? String, "Tokenboard")
         XCTAssertEqual(buttons.count, 1)
         XCTAssertEqual(Set(buttons[0].keys), ["label", "url"])

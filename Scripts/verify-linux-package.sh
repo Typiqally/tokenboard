@@ -27,12 +27,25 @@ fail() { echo "Linux package check failed: $1" >&2; cat "$HOME/app.log" >&2; exi
 ticks() { awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat"; }
 private_kb() { awk '/^RssAnon/ { print $2 }' "/proc/$pid/status"; }
 
+# Waits, and fails on any program the app starts meanwhile. It goes online only through curl, and before the user was
+# asked it has no reason to start anything.
+watch() {
+  local end=$((SECONDS + $1)) children
+  while (( SECONDS < end )); do
+    children=$(cat "/proc/$pid/task/"*/children 2>/dev/null) || true
+    [[ -z ${children// /} ]] || fail "it started another program: $(ps -o args= -p "${children%% *}" 2>/dev/null || echo "$children")"
+    sleep 0.1
+  done
+}
+
 "$app" --version
 "$app" --background > "$HOME/app.log" 2>&1 &
 pid=$!
-sleep "$settle_seconds"
+[[ -r /proc/$pid/task/$pid/children ]] || fail "this system does not list the programs an app starts"
+watch "$settle_seconds"
 kill -0 "$pid" 2>/dev/null || fail "it ended by itself"
 [[ -f $HOME/.local/share/tokenboard/ledger.sqlite ]] || fail "it made no ledger"
+[[ $(stat -c %a "$HOME/.local/share/tokenboard") == 700 ]] || fail "other users can open its data folder"
 # Nothing goes online before the user was asked.
 if grep -qE '^ *[0-9]+: ' <(cat "/proc/$pid/net/tcp" "/proc/$pid/net/tcp6" 2>/dev/null) &&
   find "/proc/$pid/fd" -lname 'socket:*' -printf '%l\n' | tr -dc '0-9\n' | sort > "$HOME/open" &&
@@ -41,7 +54,7 @@ if grep -qE '^ *[0-9]+: ' <(cat "/proc/$pid/net/tcp" "/proc/$pid/net/tcp6" 2>/de
 fi
 
 ticks_before=$(ticks) private_before=$(private_kb)
-sleep "$sample_seconds"
+watch "$sample_seconds"
 used=$(( $(ticks) - ticks_before )) private_after=$(private_kb)
 threads=$(awk '/^Threads/ { print $2 }' "/proc/$pid/status")
 percent=$(awk -v used="$used" -v hz="$(getconf CLK_TCK)" -v seconds="$sample_seconds" \

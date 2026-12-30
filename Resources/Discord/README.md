@@ -1,28 +1,26 @@
 # Discord mark
 
-Tokenboard's Rich Presence shows one fixed image: the Tokenboard dial, published in the shared
-Discord application under the asset key `tokenboard`.
+Tokenboard's Rich Presence shows the Tokenboard dial, filled to today's published focus time. The
+images are uploaded to the shared Discord application (Discord Developer Portal → the Tokenboard
+application → Rich Presence → Art Assets), each under its file name without `.png` as the key.
 
-- `tokenboard-mark-1024.png` — upload this as the `tokenboard` Rich Presence art asset
-  (Discord Developer Portal → the Tokenboard application → Rich Presence → Art Assets).
-  Discord caches assets, so replacing an existing `tokenboard` image can take a while to appear.
+- `tokenboard-mark-1024.png` — uploaded as `tokenboard`, the still mark. Versions up to 0.11.0 send
+  it, so keep it there.
 - `tokenboard-mark-128.png` — a small copy for documentation and review.
-- `tokenboard-dial-0.png` to `tokenboard-dial-8.png` — the dial filling up, one image per hour of
-  focus, full at eight. Discord shows only images uploaded beforehand, so it cannot draw the exact
-  value. The scale is a fixed eight hours, not the user's own limit, so the image says nothing that
-  the published focus time does not.
+- `tokenboard-dial-00.png` to `tokenboard-dial-32.png` — the dial filling up, one image per quarter
+  hour of focus, full at eight hours. The two before full look the same, because the round ends need
+  room and only a full dial is a closed ring. Discord shows only images uploaded beforehand, so it
+  cannot draw the exact value. The scale is a fixed eight hours, not the user's own limit, so the
+  image says nothing that the published focus time does not.
 
-## Turning the filling dial on
+## Replacing the dial images
 
-The app sends the still `tokenboard` image until the nine dial images are uploaded, because Discord
-has no image for a key it does not know.
+The app sends keys Discord must already know, so upload before releasing. Saved keys cannot be
+renamed, and Discord caches images, so a changed image can take a while to appear. To change the
+number of steps or the drawing, upload under new keys: installed versions keep using the old ones.
 
-1. Upload all nine under their file names as keys (`tokenboard-dial-0` to `tokenboard-dial-8`).
-2. Set `DiscordPresencePresentation.areDialImagesUploaded` to `true`.
-3. In `PRIVACY.md`, `PRODUCT.md` and `DESIGN.md`, change the fixed mark to the dial that follows the
-   published focus time.
-
-Keep the `tokenboard` image: versions already installed use it.
+Save about five images at a time and reload the page in between. A larger save is rate limited
+halfway, and saving again can then upload some images twice. One application holds at most 300.
 
 ## Files
 

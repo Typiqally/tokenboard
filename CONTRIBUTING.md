@@ -7,7 +7,7 @@ Tokenboard's main constraints are part of the product: one native macOS process,
 Use macOS 14 or newer with Apple's Swift 6 toolchain. No package install is required by the macOS build or its CI job.
 
 ```zsh
-swift test
+swift test --parallel
 Scripts/benchmark-import.sh
 Scripts/test-tooling-contracts.sh
 TOKENBOARD_DISCORD_APPLICATION_ID=<public-app-id> Scripts/build-app.sh release universal
@@ -20,13 +20,15 @@ These commands are the release-quality gate and are owned by automation. The imp
 
 CI runs once per change: for every push to a pull request, drafts included, and for every push to `main`. A newer push to a pull request cancels the run before it; runs on `main` always finish. A branch without a pull request is not tested, so open a draft to have it tested.
 
+Its jobs run side by side, and each should end within five minutes. A pull request runs on Intel Macs, because GitHub often has no Apple silicon one free, and checks a debug build of the app. The run on `main` and the release use Apple silicon, build the optimized universal app and run the import benchmark, whose limit is for Apple silicon. So a problem that only Apple silicon or the optimized app has, or a slower import, shows on `main`. The Linux jobs keep swift-crypto compiled between runs, never Tokenboard's own code; after a change to `Package.swift` or the Swift version they compile it once more, and that run takes longer. When a macOS job ends after 15 minutes without a single step, GitHub had no Mac to run it on: run it again.
+
 Opening the app for a quick visual smoke check is useful but optional. It is never evidence for performance, resource, security, or release acceptance, and the user is not responsible for those gates.
 
 Develop behavior test-first. Parser fixtures must be synthetic and content-free: no copied prompts, responses, tool data, project names, real paths, repository URLs, branches, or real session IDs. Use obviously synthetic stable identifiers only where parser behavior requires them. Every database migration needs an upgrade test from every prior supported schema and must demonstrate that usage and price totals are preserved unless the migration documents a deliberate semantic correction.
 
 Any new entitlement or privacy-boundary change requires an explicit security review. Tokenboard is intentionally unsandboxed for same-user Discord IPC, but must remain signed without privilege entitlements. The only internet access is the two disclosed downloads, in `GitHubClient` on macOS, `GitHubChecks` on Linux and `CurlChecks` on Windows; `Scripts/test-tooling-contracts.sh` fails when another file uses one of the usual network APIs, which does not replace review. Changing what is requested or sent requires raising `OnlineCheckDisclosure.version`, so every user is asked again, and updating PRIVACY.md. Do not add helper executables, daemons, XPC services, web views, analytics, telemetry, or third-party runtime dependencies. The only processes Tokenboard runs are the system `/usr/bin/xcode-select` and `/usr/bin/git` for Count lines from git, through `GitLineCounter` (no shell, fixed arguments, a minimal environment, timeouts and output caps), and on Linux and Windows the system's `curl` for the two downloads under the same limits; do not add others. IPC code must accept only same-user Unix sockets, keep payload fields allowlisted, and never add Discord authentication. Pricing entries must cite official first-party provenance URLs and explicit effective dates; uncertainty stays unpriced.
 
-CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its `tokenboard` Rich Presence asset. The `tokenboard` asset is `Resources/Discord/tokenboard-mark-1024.png`; see `Resources/Discord/README.md` to regenerate it.
+CI and tagged releases read the same public ID from the `TOKENBOARD_DISCORD_APPLICATION_ID` GitHub Actions repository variable. It is public configuration, not a secret. Keep the variable aligned with Tokenboard's shared Discord application and its Rich Presence assets, which are the images in `Resources/Discord`; see `Resources/Discord/README.md` to regenerate or replace them.
 
 ## Updating prices
 

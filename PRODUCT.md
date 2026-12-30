@@ -39,14 +39,14 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 
 - **Menu bar:** the dial, filling up as today's focus nears the daily limit, and one value — today's estimated focus (default), tokens, or API equivalent.
 - **Popover:** one local day, chosen with `‹ ›` or the bars of This week: the answer first, then a row per topic that opens its page. See [DESIGN.md](DESIGN.md).
-- **⚙︎ menu:** Menu Bar Shows, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
+- **⚙︎ menu:** Menu Bar Shows, Headline, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
 - **Onboarding window:** the tools found on this computer, switched on, the online check choice, and Show My Day, which allows reading them.
 - **Database Recovery window:** shown only when the local ledger cannot be opened safely.
 
 ## Discord Activity
 
 - Off by default. The first enable shows the exact preview and the disclosure in a native alert; Cancel leaves it off. Consent is versioned (currently 4) and renewed whenever the disclosure changes.
-- Publish one narrow daily summary: `Playing Tokenboard`, `Focused 5h 40m today`, `46 tasks, 413M tokens`, the fixed `tokenboard` mark asset, and one static `View on GitHub` action. Never include provider, model, project, path, conversation, cost, timestamps, party data, or secrets.
+- Publish one narrow daily summary: `Playing Tokenboard`, `Focused 5h 40m today`, `46 tasks, 413M tokens`, the Tokenboard dial filled to that focus time (a full ring is eight hours), and one static `View on GitHub` action. Never include provider, model, project, path, conversation, cost, timestamps, party data, or secrets.
 - Connect only to the running desktop client's documented local IPC socket. Retry when Discord launches or the Mac wakes; update after local refreshes and calendar changes; clear on disable or clean shutdown.
 
 ## Online Checks

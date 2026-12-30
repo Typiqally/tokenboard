@@ -220,10 +220,10 @@ struct WorkdayPopoverView: View {
 
     // MARK: Front page
 
-    /// The answer first: focus and the day, a nudge when there is one, then one row per topic.
+    /// The answer first: the headline and the day, a nudge when there is one, then one row per topic.
     private func frontPage(_ day: WorkdayDayPresentation, presentation: WorkdayPopoverPresentation) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            hero(day)
+            hero(day.headline)
                 .padding(.horizontal, WorkdayPopoverMetrics.inset)
             Button { page = .pace } label: {
                 WorkdayTimelineView(timeline: day.timeline, legend: day.densityLegend, baselineTitle: day.densityBaselineTitle)
@@ -248,25 +248,25 @@ struct WorkdayPopoverView: View {
         }
     }
 
-    private func hero(_ day: WorkdayDayPresentation) -> some View {
+    private func hero(_ headline: WorkdayHeadline) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(day.focusTitle)
+            Text(headline.title)
                 .font(.system(size: 56, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .tracking(-1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(day.focusDetail.map { "Estimated focus, \($0)" } ?? "Estimated focus")
+            Text(headline.caption)
                 .monospacedDigit()
-            if let note = day.focusNote {
+            if let note = headline.note {
                 Text(note).foregroundStyle(.secondary)
             }
         }
         .font(.system(size: 13))
         .contentShape(Rectangle())
-        .help(WorkdayPopoverPresentation.densityWeightHelp)
+        .help(headline.help)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(day.focusAccessibilityTitle)
+        .accessibilityLabel(headline.accessibilityTitle)
     }
 
     private func topics(_ day: WorkdayDayPresentation, presentation: WorkdayPopoverPresentation) -> some View {
