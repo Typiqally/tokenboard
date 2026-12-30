@@ -21,6 +21,7 @@ package final class SystemEvents {
     package var onTrayMenu: (@MainActor (_ x: Double, _ y: Double) -> Void)?
     /// The program `watch(for:)` named has just opened.
     package var onProgramStart: (@MainActor () -> Void)?
+    package var onProgramEnd: (@MainActor () -> Void)?
     package let screenLock = ScreenLock()
 
     private let now: () -> Date
@@ -37,7 +38,7 @@ package final class SystemEvents {
         scheduleMidnight()
     }
 
-    /// Windows tells when it opens a window, so nothing is asked in between; `nil` stops.
+    /// Windows tells when it opens a window or ends, so nothing is asked in between; `nil` stops.
     package func watch(for program: String?) { tbw_watch_for_program(program) }
 
     private func handle(_ event: tbw_event, x: Double, y: Double) {
@@ -52,6 +53,7 @@ package final class SystemEvents {
         case tbw_event_tray_clicked: onTrayClick?()
         case tbw_event_tray_menu: onTrayMenu?(x, y)
         case tbw_event_program_appeared: onProgramStart?()
+        case tbw_event_program_ended: onProgramEnd?()
         default: break
         }
     }

@@ -80,7 +80,7 @@ final class WindowsApp {
             paths: ApplicationPaths(root: UserDirectories.tokenboard()), bundledCatalog: installation.pricingCatalog
         )
         // Named, or the settings would follow the program's file name.
-        let defaults = UserDefaults(suiteName: BuildInfo.bundleIdentifier) ?? .standard
+        let defaults = SavedDefaults(suiteName: BuildInfo.bundleIdentifier) ?? .standard
         let about = installation.about, picture = installation.picture
         let model = AppModel(
             ledger: services.ledger,
@@ -150,7 +150,10 @@ final class WindowsApp {
                 await model.retryDiscordPresence()
             }
         }
+        events.onProgramEnd = { Task { await model.discordBecameUnavailable() } }
         watchForDiscord()
+        // Taking away the last folder ends the day too.
+        model.observeChanges(of: { $0.onboardingRequired }) { [weak self] isRequired in if isRequired { self?.open() } }
     }
 
     /// Only for someone who shares there; otherwise other programs' windows are none of the app's business.
@@ -174,6 +177,8 @@ final class WindowsApp {
     private func stateChanged() {
         guard let running, !isQuitting else { return }
         showTray()
+        // A ledger that turns out damaged, say.
+        if running.day.isShown, running.setup.isNeeded { return open() }
         running.day.update()
         guard running.setup.surface != nil else { return }
         if running.setup.isNeeded {
@@ -210,8 +215,10 @@ final class WindowsApp {
             case 0: model.online.acknowledgeDisclosure(model.online.settings.isOffline ? .default : nil)
             case 1: model.online.acknowledgeDisclosure(.offline)
             // Closed unanswered; asked again next time.
-            default: break
+            default: return
             }
+            // The question took the keyboard from the day, which closed it.
+            open()
         }
     }
 

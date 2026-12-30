@@ -16,6 +16,7 @@ namespace {
 
 constexpr UINT serve_message = WM_APP + 2;
 constexpr UINT post_message = WM_APP + 3;
+constexpr UINT program_ended_message = WM_APP + 4;
 /// How long the app may take to close its files when the user signs out; Windows allows five seconds.
 constexpr ULONGLONG ending_limit = 4500;
 
@@ -29,6 +30,8 @@ bool is_serving, was_asked_to_serve, has_quit;
 int quit_status;
 double user_text_scale;
 std::wstring watched_program;
+/// The watched program while it runs, and the wait for its end.
+HANDLE followed_program, end_wait;
 
 void serve_main_queue() {
     // A menu opened by a task would come back here, and the queue cannot be served twice at once.
@@ -59,6 +62,36 @@ bool is_watched(HWND window) {
         && CompareStringOrdinal(name + 1, wanted, watched_program.c_str(), wanted, TRUE) == CSTR_EQUAL;
 }
 
+/// On a thread of Windows' own, which sleeps until the program ends.
+void CALLBACK program_has_ended(void *program, BOOLEAN) {
+    PostMessageW(host, program_ended_message, reinterpret_cast<WPARAM>(program), 0);
+}
+
+void unfollow_program() {
+    if (end_wait) UnregisterWaitEx(std::exchange(end_wait, nullptr), INVALID_HANDLE_VALUE);
+    if (followed_program) CloseHandle(std::exchange(followed_program, nullptr));
+}
+
+/// Waits for the end of the program `window` belongs to.
+void follow_program(HWND window) {
+    if (followed_program) return;
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    followed_program = OpenProcess(SYNCHRONIZE, FALSE, process);
+    if (followed_program && !RegisterWaitForSingleObject(
+        &end_wait, followed_program, program_has_ended, followed_program, INFINITE, WT_EXECUTEONLYONCE | WT_EXECUTEINWAITTHREAD
+    )) {
+        end_wait = nullptr;
+        unfollow_program();
+    }
+}
+
+BOOL CALLBACK follow_if_watched(HWND window, LPARAM) {
+    if (!is_watched(window)) return TRUE;
+    follow_program(window);
+    return FALSE;
+}
+
 /// The app writes what it has; without an answer the session ends anyway, and the ledger's journal keeps it whole.
 void end_session() {
     send_event(tbw_event_ending);
@@ -72,13 +105,22 @@ LRESULT CALLBACK host_procedure(HWND window, UINT message, WPARAM wparam, LPARAM
     if (message == taskbar_created && taskbar_created) { tray_restore(); return 0; }
     if (message == open_again && open_again) { send_event(tbw_event_opened_again); return 0; }
     if (message == shell_hook && shell_hook) {
-        if ((wparam & 0x7FFF) == HSHELL_WINDOWCREATED && !watched_program.empty()
-            && is_watched(reinterpret_cast<HWND>(lparam))) send_event(tbw_event_program_appeared);
+        HWND created = reinterpret_cast<HWND>(lparam);
+        if ((wparam & 0x7FFF) == HSHELL_WINDOWCREATED && !watched_program.empty() && is_watched(created)) {
+            follow_program(created);
+            send_event(tbw_event_program_appeared);
+        }
         return 0;
     }
     switch (message) {
     case serve_message: serve_main_queue(); return 0;
     case post_message: reinterpret_cast<tbw_callback>(wparam)(reinterpret_cast<void *>(lparam)); return 0;
+    case program_ended_message:
+        if (followed_program && reinterpret_cast<HANDLE>(wparam) == followed_program) {
+            unfollow_program();
+            send_event(tbw_event_program_ended);
+        }
+        return 0;
     case tray_message: tray_handle(wparam, lparam); return 0;
     case WM_TIMECHANGE: send_event(tbw_event_time_changed); return 0;
     case WM_POWERBROADCAST:
@@ -299,9 +341,12 @@ void tbw_watch_for_program(const char *name) {
     if (watched_program.empty() == !was_watching) return;
     if (was_watching) {
         DeregisterShellHookWindow(host);
+        unfollow_program();
     } else {
         shell_hook = RegisterWindowMessageW(L"SHELLHOOK");
         RegisterShellHookWindow(host);
+        // It may run already, perhaps with its window hidden.
+        EnumWindows(follow_if_watched, 0);
     }
 }
 

@@ -33,7 +33,9 @@ enum tbw_event {
     tbw_event_tray_clicked,
     tbw_event_tray_menu,
     /// A program the app watches for showed a window; see `tbw_watch_for_program`.
-    tbw_event_program_appeared
+    tbw_event_program_appeared,
+    /// The program that showed it has ended.
+    tbw_event_program_ended
 };
 typedef void (*tbw_event_handler)(void *context, enum tbw_event event, int x, int y);
 
