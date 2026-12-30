@@ -96,6 +96,8 @@ final class FirstRunPage {
 
     func show() {
         intro.show(Intro(headline: firstRun.headline, explanation: firstRun.explanation))
+        // The window opens on this button, so a screen reader would skip what pressing it allows.
+        start.described("\(firstRun.headline). \(firstRun.explanation)")
         let tools = firstRun.tools
         gtk_scrolled_window_set_max_content_height(
             tb_scrolled(scroller), tools.count > Self.visibleTools ? gint(Self.listHeight) : -1

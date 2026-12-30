@@ -12,6 +12,12 @@ package struct RecencyPresentation: Equatable, Sendable {
             accessibilityTitle = "Never updated"
             return
         }
+        // The formatter would say "in 0 seconds".
+        guard relativeTo.timeIntervalSince(lastUpdated) >= 1 else {
+            visualTitle = "just now"
+            accessibilityTitle = "Updated just now"
+            return
+        }
         visualTitle = RelativeTime.text(lastUpdated, relativeTo: relativeTo, style: .abbreviated)
         accessibilityTitle = "Updated \(RelativeTime.text(lastUpdated, relativeTo: relativeTo, style: .full))"
     }
@@ -80,9 +86,9 @@ package struct StatusItemPresentation: Equatable, Sendable {
             return StatusItemPresentation(
                 title: "",
                 symbol: .system("hourglass"),
-                accessibilityLabel: state.lastUpdated == nil
-                    ? "Tokenboard is importing usage"
-                    : "Tokenboard is loading usage"
+                accessibilityLabel: state.onboardingRequired
+                    ? "Tokenboard is not set up yet"
+                    : state.lastUpdated == nil ? "Tokenboard is importing usage" : "Tokenboard is loading usage"
             )
         case .ready:
             let minutes = todayFocusMinutes(state: state, now: now)
@@ -430,10 +436,12 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
                 }()
             )
         case .loading:
-            content = .loading(
-                title: state.lastUpdated == nil ? "Importing usage…" : "Loading usage…",
-                detail: "Your day appears as soon as local records are parsed."
-            )
+            content = state.onboardingRequired
+                ? .loading(title: "Not set up yet", detail: "Choose which tools to read and your day appears here.")
+                : .loading(
+                    title: state.lastUpdated == nil ? "Importing usage…" : "Loading usage…",
+                    detail: "Your day appears as soon as local records are parsed."
+                )
         case .ready:
             let snapshot = state.historyState.snapshots![.sevenDays]!
             content = .ready(day(

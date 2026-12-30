@@ -117,6 +117,13 @@ extension Widget {
         return self
     }
 
+    /// What a screen reader adds after the name.
+    @discardableResult
+    func described(_ text: String) -> Widget {
+        tb_set_accessible_description(self, text)
+        return self
+    }
+
     @discardableResult
     func tip(_ text: String?) -> Widget {
         gtk_widget_set_tooltip_text(self, text)
