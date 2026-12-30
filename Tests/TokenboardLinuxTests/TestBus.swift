@@ -50,6 +50,16 @@ func eventually(
     XCTFail("timed out waiting for \(what)", file: file, line: line)
 }
 
+/// Lets GLib deliver for a while, to see that nothing more comes.
+@MainActor
+func pump(milliseconds: Int) async {
+    let end = ContinuousClock.now.advanced(by: .milliseconds(milliseconds))
+    while ContinuousClock.now < end {
+        while g_main_context_iteration(nil, 0) != 0 {}
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+}
+
 /// Runs `body`, which waits for the bus, while GLib delivers.
 @MainActor
 func pumping<Value>(_ body: @escaping @MainActor () async throws -> Value) async throws -> Value {
@@ -67,10 +77,16 @@ final class FakeService: DBusConnection.Object {
     static let interface = ""
     private(set) var calls: [(method: String, arguments: Variant)] = []
     var answers: [String: Variant] = [:]
+    /// How many calls get an error before the answers start.
+    var refusals = 0
     var properties: [String: Variant] = [:]
 
     func call(_ method: String, _ arguments: Variant) -> Variant? {
         calls.append((method, arguments))
+        if refusals > 0 {
+            refusals -= 1
+            return nil
+        }
         return answers[method] ?? .tuple([])
     }
 

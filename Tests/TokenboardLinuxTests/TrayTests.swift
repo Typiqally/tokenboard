@@ -105,17 +105,40 @@ final class TrayTests: XCTestCase {
         XCTAssertEqual(presence, [true])
     }
 
+    /// At login the desktop can be there and still be too busy to answer.
+    func testTheIconIsOfferedAgainToADesktopThatWasNotReady() async throws {
+        let (watcher, _) = try startDesktop(refusals: 2)
+        let tray = try makeTray(retryDelays: [.milliseconds(20), .milliseconds(20), .milliseconds(20)])
+        var presence: [Bool] = []
+        tray.onPresenceChange = { presence.append($0) }
+        await eventually("the icon") { tray.isShown }
+        XCTAssertEqual(watcher.calls.count, 3)
+        XCTAssertEqual(presence, [true])
+        await pump(milliseconds: 100)
+        XCTAssertEqual(watcher.calls.count, 3, "accepted, it is not offered again")
+    }
+
+    func testADesktopThatKeepsRefusingIsLeftAlone() async throws {
+        let (watcher, _) = try startDesktop(refusals: .max)
+        let tray = try makeTray(retryDelays: [.milliseconds(10), .milliseconds(10)])
+        await eventually("every try") { watcher.calls.count == 3 }
+        await pump(milliseconds: 100)
+        XCTAssertEqual(watcher.calls.count, 3)
+        XCTAssertFalse(tray.isShown)
+    }
+
     // MARK: Helpers
 
-    private func startDesktop() throws -> (FakeService, DBusConnection) {
+    private func startDesktop(refusals: Int = 0) throws -> (FakeService, DBusConnection) {
         let connection = try bus.connect()
         let watcher = FakeService()
+        watcher.refusals = refusals
         try connection.register(watcher, at: "/StatusNotifierWatcher", interface: Self.watcherInterface)
         connection.own(Self.watcherName)
         return (watcher, connection)
     }
 
-    private func makeTray(desktop: String = "KDE") throws -> TrayIcon {
+    private func makeTray(desktop: String = "KDE", retryDelays: [Duration] = []) throws -> TrayIcon {
         try TrayIcon(
             bus: bus.connect(),
             desktop: Desktop(current: desktop),
@@ -126,7 +149,8 @@ final class TrayTests: XCTestCase {
             toolTip: { TrayToolTip(title: "1h 10m estimated focus", body: "3M tokens") },
             menu: { self.entries },
             onActivate: { self.activations.append($0) },
-            perform: { self.performed.append($0) }
+            perform: { self.performed.append($0) },
+            retryDelays: retryDelays
         )
     }
 

@@ -29,6 +29,8 @@ package final class TrayIcon {
     private let item: TrayItemObject
     private let menu: TrayMenuObject
     private let name: String
+    private let retryDelays: [Duration]
+    private var registration: Task<Void, Never>?
     /// Whether a desktop is showing the icon; `onPresenceChange` runs after each change.
     package private(set) var isShown = false
     package var onPresenceChange: (@MainActor (Bool) -> Void)?
@@ -44,9 +46,11 @@ package final class TrayIcon {
         menu entries: @escaping @MainActor () -> [TrayMenu.Entry],
         /// A click where the desktop has one that is not for the menu; the token lets the window take the focus.
         onActivate: @escaping @MainActor (_ activationToken: String?) -> Void,
-        perform: @escaping @MainActor (TrayMenuCommand) -> Void
+        perform: @escaping @MainActor (TrayMenuCommand) -> Void,
+        retryDelays: [Duration] = [.seconds(2), .seconds(10), .seconds(30), .seconds(60)]
     ) throws {
         self.bus = bus
+        self.retryDelays = retryDelays
         name = "org.kde.StatusNotifierItem-\(getpid())-1"
         menu = TrayMenuObject(entries: entries, perform: perform)
         item = TrayItemObject(
@@ -76,18 +80,29 @@ package final class TrayIcon {
     }
 
     private func watcherChanged(_ isRunning: Bool) {
+        registration?.cancel()
+        registration = nil
         guard isRunning else { return setShown(false) }
-        Task {
+        registration = Task { await register() }
+    }
+
+    /// A desktop that is still starting, as at login, can be there and yet take too long to answer. Asking twice does
+    /// no harm: it knows the icon by its name.
+    private func register() async {
+        for delay in retryDelays.map(Optional.some) + [nil] {
             do throws(DBusFailure) {
                 _ = try await bus.call(
                     Self.watcher, "/StatusNotifierWatcher", Self.watcher, "RegisterStatusNotifierItem",
                     .tuple([.string(name)])
                 )
-                setShown(true)
+                guard !Task.isCancelled else { return }
+                return setShown(true)
             } catch {
+                guard !Task.isCancelled else { return }
                 Self.logger.warning("The desktop refused the tray icon: \(error.description, privacy: .public)")
                 setShown(false)
             }
+            guard let delay, (try? await Task.sleep(for: delay)) != nil else { return }
         }
     }
 

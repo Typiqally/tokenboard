@@ -115,6 +115,11 @@ final class LinuxApp {
         window.onShow = { [weak self] in self?.windowDidShow() }
 
         let tray = sessionBus.flatMap { makeTray(on: $0, model: model, window: window) }
+        // A desktop still starting at login may have been too busy to say whether it shows notifications.
+        tray?.onPresenceChange = { isShown in
+            guard isShown else { return }
+            Task { await model.refreshNotificationPermission() }
+        }
         model.observeState { [weak window] _ in
             window?.update()
             tray?.show(Self.appearance(model))
