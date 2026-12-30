@@ -107,6 +107,22 @@ final class WorkdayPopoverPresentationTests: XCTestCase {
         ))
     }
 
+    func testCommitsThatChangeNoLinesSaySoInsteadOfNamingARepository() throws {
+        var state = try WorkdayFixtures.readyState()
+        state.gitLines = .counted(GitLineSnapshot(
+            readAt: now,
+            since: now.addingTimeInterval(-8 * 86_400),
+            repositories: ["/synthetic/alpha": [Self.commit("a", at: "2026-12-01T07:00:00Z", added: 0, removed: 0)]]
+        ))
+
+        let today = try XCTUnwrap(readyDay(WorkdayPopoverPresentation.make(
+            state: state, dayOffset: 0, now: now, calendar: WorkdayFixtures.calendar
+        )))
+
+        XCTAssertFalse(today.lines.hasChanges)
+        XCTAssertEqual(today.lines.caption, "None changed")
+    }
+
     func testLinesNeverReadAsZeroWhileOffLoadingOrWithoutGit() throws {
         var state = try WorkdayFixtures.readyState()
         for (gitLines, caption) in [
