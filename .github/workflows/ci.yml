@@ -27,11 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Intel Macs are slower, so two share the tests. What the first runs, the second skips, so none is left out.
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"part": "core", "select": "--filter TokenboardCoreTests"}, {"part": "app", "select": "--skip TokenboardCoreTests"}]'
-          || '[{"part": "all", "select": ""}]') }}
+        # Intel Macs are slower, so two share the tests, and each builds only its half. Package.swift draws the line.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["core", "app"]' || '["all"]') }}
     name: macos-tests (${{ matrix.part }})
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
@@ -41,7 +38,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Run tests
-        run: swift test --parallel ${{ matrix.select }}
+        env:
+          TOKENBOARD_TEST_PART: ${{ matrix.part }}
+        run: swift test --parallel
       - name: Run import resource benchmark
         # Its limit is for Apple silicon.
         if: github.event_name != 'pull_request'
@@ -60,16 +59,19 @@ jobs:
   macos-app:
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
+    env:
+      CONFIGURATION: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Build release app
-        # Both halves take twice as long, so a pull request builds only the one for its own machine.
-        run: Scripts/build-app.sh release ${{ github.event_name == 'pull_request' && 'native' || 'universal' }}
+      - name: Build app
+        # The compiler takes over three minutes to optimize the app on an Intel Mac, so a pull request checks the debug
+        # build. main builds what a release does.
+        run: Scripts/build-app.sh ${{ github.event_name == 'pull_request' && 'debug native' || 'release universal' }}
       - name: Verify signed bundle
-        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
+        run: Scripts/verify-entitlements.sh ".build/$CONFIGURATION/Tokenboard.app"
       - name: Verify idle runtime resources
-        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
+        run: Scripts/verify-runtime-resources.sh ".build/$CONFIGURATION/Tokenboard.app"
 
   # Everything Linux has, on both processors: tests with a virtual screen, and the packages people install.
   linux-tests:

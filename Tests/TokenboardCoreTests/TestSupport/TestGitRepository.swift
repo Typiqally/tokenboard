@@ -21,7 +21,8 @@ struct TestGitRepository {
         try git("config", "commit.gpgsign", "false")
     }
 
-    static func counter(timeout: TimeInterval = GitLineCounter.defaultTimeout) -> GitLineCounter {
+    /// Waits longer than the app does: git can take more than its ten seconds on a busy machine that runs many tests.
+    static func counter(timeout: TimeInterval = 60) -> GitLineCounter {
         GitLineCounter(extraEnvironment: isolatedEnvironment, timeout: timeout)
     }
 
