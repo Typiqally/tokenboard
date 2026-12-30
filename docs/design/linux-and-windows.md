@@ -63,7 +63,9 @@ Resources/Linux/                the launcher entry and the icons, drawn by Scrip
 
 ### What is left
 
-- A try on real GNOME and KDE desktops, with a graphics card, a scaled screen and Orca. So far a stand-in tray read the icon, its menu and its tooltip over D-Bus.
+- A try with a graphics card, a scaled screen and dark mode. The installed package ran on GNOME 46 and KDE Plasma 5.27 under X11 on a virtual screen: first run, tray, menus, notifications, a second start, `--background`, and on GNOME Orca.
+- KDE keeps a notification up after Quit, and its button then does nothing. Quit should take the app's notifications down.
+- Opening beside the tray, as on macOS. X11 lets the app place its window. GNOME on Wayland does too when GTK runs through Xwayland (`GDK_BACKEND=x11`), tried by moving the window on GNOME 46. KDE, Sway and COSMIC have the layer shell protocol, not tried. Text under Xwayland can be less sharp on a screen with fractional scaling, also not tried.
 - Discord as a Flatpak or Snap is found when its folder exists at the app's start, and otherwise when the computer next wakes.
 
 ### The toolkit trial
