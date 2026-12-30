@@ -984,6 +984,7 @@ final class DatabaseMigratorTests: XCTestCase {
     }
 
     func testFinalBindingFailureRestoresBothOriginalBackupsAndCleansCreatedBackup() throws {
+        try TestFile.skipUnlessOpenFoldersCanMove()
         let directory = try temporaryDirectory()
         let database = directory.appending(path: "ledger.sqlite")
         let backups = directory.appending(path: "Backups")

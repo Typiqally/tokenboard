@@ -70,6 +70,12 @@ enum ForeignDatabase {
         let hasRollbackJournal: Bool
 
         init(_ url: URL) throws {
+            #if os(Windows)
+            // SQLite ignores `SQLITE_OPEN_NOFOLLOW` here, so links on the way are refused before it opens anything.
+            let descriptor = SystemCall.openCanonicalDirectory(url.deletingLastPathComponent().path)
+            guard descriptor >= 0 else { throw ForeignDatabaseError.unsafeSource }
+            SystemCall.close(descriptor)
+            #endif
             guard let main = try Self.stamp(url.path) else { throw ForeignDatabaseError.unsafeSource }
             self.main = main
             hasLog = try Self.stamp(url.path + "-wal").map { $0.size > 0 } ?? false

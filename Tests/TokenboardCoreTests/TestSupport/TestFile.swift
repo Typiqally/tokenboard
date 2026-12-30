@@ -1,4 +1,5 @@
 import Foundation
+import XCTest
 #if os(Windows)
 import WinSDK
 #endif
@@ -8,6 +9,14 @@ import WinSDK
 enum TestFile {
     struct SystemError: Error {
         let code: Int32
+    }
+
+    /// Whether a folder can be moved while a program has it or something in it open. Windows refuses, so nobody can put
+    /// another folder in its place there.
+    static func skipUnlessOpenFoldersCanMove() throws {
+        #if os(Windows)
+        throw XCTSkip("Windows keeps a folder in place while something in it is open")
+        #endif
     }
 
     /// Opens for reading and writing.
@@ -34,6 +43,23 @@ enum TestFile {
         guard descriptor >= 0 else { throw SystemError(code: errno) }
         defer { SystemCall.close(descriptor) }
         guard SystemCall.setAccess(access, of: descriptor) == 0 else { throw SystemError(code: errno) }
+    }
+
+    /// Lets every user read the file.
+    static func letOthersRead(_ url: URL) throws {
+        #if os(Windows)
+        // `Everyone`, by the number that names it in every language.
+        let native = url.path.replacing("/", with: "\\")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "C:/Windows/System32/icacls.exe")
+        process.arguments = [native, "/grant", "*S-1-1-0:R"]
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw SystemError(code: process.terminationStatus) }
+        #else
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        #endif
     }
 
     /// Something that has a name but must never be opened as a file: a pipe nobody writes to. Windows keeps pipes
@@ -82,6 +108,19 @@ enum TestFile {
         )
         var times = [modified, modified]
         guard futimens(descriptor, &times) == 0 else { throw SystemError(code: errno) }
+        #endif
+    }
+
+    /// How many files, and on Windows other objects, this process has open.
+    static func openCount() throws -> Int {
+        #if os(Windows)
+        var count: DWORD = 0
+        guard GetProcessHandleCount(GetCurrentProcess(), &count) else {
+            throw SystemError(code: Int32(bitPattern: GetLastError()))
+        }
+        return Int(count)
+        #else
+        return try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
         #endif
     }
 

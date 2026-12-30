@@ -23,7 +23,7 @@ struct Options: Equatable {
 
       --claude FOLDER   First import Claude Code logs from FOLDER, for example ~/.claude/projects
       --codex FOLDER    First import Codex logs from FOLDER, for example ~/.codex/sessions
-      --data FOLDER     Keep the ledger in FOLDER instead of $XDG_DATA_HOME/tokenboard
+      --data FOLDER     Keep the ledger in FOLDER instead of \(defaultDataFolderName)
       --catalog FILE    Take prices from FILE instead of the installed catalog
       --help            Show this text
 
@@ -57,10 +57,21 @@ struct Options: Equatable {
         return .today(options)
     }
 
+    #if os(Windows)
+    private static let defaultDataFolderName = "%LOCALAPPDATA%\\Tokenboard"
+
+    private static func defaultDataDirectory(environment: [String: String], home: URL) -> URL {
+        let base = environment["LOCALAPPDATA"].map { URL(fileURLWithPath: $0) } ?? home.appending(path: "AppData/Local")
+        return base.appending(path: "Tokenboard").standardizedFileURL
+    }
+    #else
+    private static let defaultDataFolderName = "$XDG_DATA_HOME/tokenboard"
+
     /// `$XDG_DATA_HOME/tokenboard`; the specification says to ignore a value that is not absolute.
     private static func defaultDataDirectory(environment: [String: String], home: URL) -> URL {
         let base = environment["XDG_DATA_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
             ?? home.appending(path: ".local/share")
         return base.appending(path: "tokenboard").standardizedFileURL
     }
+    #endif
 }

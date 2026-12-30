@@ -69,6 +69,26 @@ final class ProjectDetailTests: XCTestCase {
                        "the source is still marked replayed so it is not read again")
     }
 
+    func testWorkingDirectoriesFromWindowsReadTheSameOnEverySystem() {
+        let project = ProjectWorkingDirectory(#"c:\Users\synthetic\code\app"#)
+        XCTAssertEqual(project?.normalizedPath, "C:/Users/synthetic/code/app")
+        XCTAssertEqual(project?.label, "app")
+        XCTAssertEqual(ProjectWorkingDirectory("C:/Users/synthetic/code/other/../app"), project)
+        XCTAssertEqual(
+            ProjectWorkingDirectory(#"C:\Users\synthetic\code\app\.claude\worktrees\fix"#)?.projectPath,
+            project?.projectPath
+        )
+        // The home directory is never a repository, and a drive is never a project.
+        XCTAssertEqual(ProjectWorkingDirectory(#"C:\Users\synthetic\.claude\worktrees\fix"#)?.label, "fix")
+        XCTAssertNil(ProjectWorkingDirectory(#"C:\"#))
+        XCTAssertNil(ProjectWorkingDirectory("C:relative"))
+        XCTAssertEqual(
+            ProjectWorkingDirectory(#"\\server\share\app"#)?.normalizedPath, "//server/share/app"
+        )
+        XCTAssertEqual(ProjectWorkingDirectory("//a/b")?.normalizedPath, "/a/b")
+        XCTAssertEqual(ProjectWorkingDirectory(#"/home/a\b"#)?.label, #"a\b"#)
+    }
+
     func testWorkingDirectoryLabelsAreLexicalBoundedAndPrintable() {
         XCTAssertEqual(ProjectWorkingDirectory("/a/b/../c/./")?.label, "c")
         XCTAssertEqual(ProjectWorkingDirectory("/a/b/../c/./")?.normalizedPath, "/a/c")

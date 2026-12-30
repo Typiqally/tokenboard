@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(Windows)
+import CWindowsSupport
+#endif
 @testable import TokenboardAppLogic
 import TokenboardCore
 
@@ -150,6 +153,12 @@ final class DiscordPresenceTests: XCTestCase {
     }
 
     func testEndpointDiscoveryFollowsDiscordOrderDeduplicatesAndBoundsIndices() {
+        #if os(Windows)
+        let candidates = DiscordIPCEndpointDiscovery.candidates(environment: ["TEMP": "C:/temporary"])
+        XCTAssertEqual(candidates.count, 10)
+        XCTAssertEqual(candidates.first, "//./pipe/discord-ipc-0")
+        XCTAssertEqual(candidates.last, "//./pipe/discord-ipc-9")
+        #else
         let candidates = DiscordIPCEndpointDiscovery.candidates(environment: [
             "XDG_RUNTIME_DIR": "/runtime",
             "TMPDIR": "/temporary",
@@ -163,12 +172,13 @@ final class DiscordPresenceTests: XCTestCase {
         XCTAssertEqual(candidates[10], "/temporary/discord-ipc-0")
         XCTAssertEqual(candidates.last, "/tmp/discord-ipc-9")
         XCTAssertFalse(candidates.contains { $0.contains("relative-path") })
+        #endif
     }
 
     func testNativeClientPerformsHandshakeActivityAndPingPongOverLocalIPC() async throws {
         let server = try DiscordIPCTestServer()
         defer { server.close() }
-        let client = DiscordIPCClient(environment: ["TMPDIR": server.directory])
+        let client = DiscordIPCClient(addresses: [server.address])
         let applicationID = "123456789012345678"
         let activity = DiscordPresencePresentation.activity(
             tokenTotal: 12_345_678,
@@ -299,14 +309,34 @@ private struct DiscordIPCExchange: Sendable {
 }
 
 private final class DiscordIPCTestServer: @unchecked Sendable {
-    let directory: String
+    let address: String
 
+    #if os(Windows)
+    private let listener: OpaquePointer
+
+    init() throws {
+        address = "//./pipe/tokenboard-discord-\(UUID().uuidString)"
+        let name = address.replacing("/", with: "\\")
+        guard let pipe = name.withCString(encodedAs: UTF16.self, { tokenboard_pipe_serve($0) }) else {
+            throw DiscordIPCTestError.socketFailure
+        }
+        listener = pipe
+    }
+
+    /// The pipe is the connection once a client is there.
+    private func accept() throws -> LocalConnection {
+        guard tokenboard_pipe_accept(listener, 5_000) == 0 else { throw DiscordIPCTestError.timeout }
+        return LocalConnection(pipe: listener)
+    }
+
+    func close() {}
+    #else
+    private let directory: String
     private let listener: Int32
-    private let socketPath: String
 
     init() throws {
         directory = "/tmp/tokenboard-discord-\(UUID().uuidString.prefix(8))"
-        socketPath = "\(directory)/discord-ipc-0"
+        address = "\(directory)/discord-ipc-0"
         try FileManager.default.createDirectory(
             atPath: directory,
             withIntermediateDirectories: false
@@ -315,21 +345,32 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         listener = LocalSocket.open()
         guard listener >= 0 else { throw DiscordIPCTestError.socketFailure }
         let descriptor = listener
-        let didBind = LocalSocket.withAddress(socketPath) { bind(descriptor, $0, $1) == 0 } ?? false
+        let didBind = LocalSocket.withAddress(address) { bind(descriptor, $0, $1) == 0 } ?? false
         guard didBind, listen(listener, 1) == 0 else {
             LocalSocket.close(listener)
             throw DiscordIPCTestError.socketFailure
         }
     }
 
+    private func accept() throws -> LocalConnection {
+        guard LocalSocket.waitUntilReadable(listener, timeoutMilliseconds: 5_000) else {
+            throw DiscordIPCTestError.timeout
+        }
+        let connection = systemAccept(listener)
+        guard connection >= 0 else { throw DiscordIPCTestError.socketFailure }
+        return LocalConnection(descriptor: connection)
+    }
+
+    func close() {
+        LocalSocket.shutDown(listener)
+        LocalSocket.close(listener)
+        try? FileManager.default.removeItem(atPath: directory)
+    }
+    #endif
+
     func captureExchange() async throws -> DiscordIPCExchange {
-        try await Task.detached(priority: .utility) { [listener] in
-            guard LocalSocket.waitUntilReadable(listener, timeoutMilliseconds: 5_000) else {
-                throw DiscordIPCTestError.timeout
-            }
-            let connection = accept(listener, nil, nil)
-            guard connection >= 0 else { throw DiscordIPCTestError.socketFailure }
-            defer { LocalSocket.close(connection) }
+        try await Task.detached(priority: .utility) { [self] in
+            let connection = try accept()
 
             let handshake = try Self.readFrame(from: connection)
             guard handshake.opcode == .handshake else {
@@ -365,13 +406,8 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         }.value
     }
 
-    func close() {
-        LocalSocket.shutdownAndClose(listener)
-        try? FileManager.default.removeItem(atPath: directory)
-    }
-
-    private static func readFrame(from descriptor: Int32) throws -> DiscordIPCFrame {
-        var buffer = try read(count: 8, from: descriptor)
+    private static func readFrame(from connection: LocalConnection) throws -> DiscordIPCFrame {
+        var buffer = try read(count: 8, from: connection)
         let payloadSize = Int(UInt32(buffer[4])
             | (UInt32(buffer[5]) << 8)
             | (UInt32(buffer[6]) << 16)
@@ -379,7 +415,7 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         guard payloadSize <= DiscordIPCFrameCodec.maximumPayloadSize else {
             throw DiscordIPCTestError.unexpectedFrame
         }
-        buffer.append(try read(count: payloadSize, from: descriptor))
+        buffer.append(try read(count: payloadSize, from: connection))
         let frames = try DiscordIPCFrameCodec.decodeAvailableFrames(from: &buffer)
         guard frames.count == 1, buffer.isEmpty, let frame = frames.first else {
             throw DiscordIPCTestError.unexpectedFrame
@@ -387,30 +423,31 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         return frame
     }
 
-    private static func read(count: Int, from descriptor: Int32) throws -> Data {
+    private static func read(count: Int, from connection: LocalConnection) throws -> Data {
         guard count > 0 else { return Data() }
         var result = Data(count: count)
         var offset = 0
         try result.withUnsafeMutableBytes { bytes in
             guard let address = bytes.baseAddress else { return }
             while offset < count {
-                guard LocalSocket.waitUntilReadable(descriptor, timeoutMilliseconds: 5_000) else {
-                    throw DiscordIPCTestError.timeout
+                let received: Int
+                switch connection.receive(address.advanced(by: offset), count - offset, timeoutMilliseconds: 5_000) {
+                case let .bytes(count): received = count
+                case .nothingInTime: throw DiscordIPCTestError.timeout
+                case .ended: throw DiscordIPCTestError.socketFailure
                 }
-                let received = LocalSocket.receive(descriptor, address.advanced(by: offset), count - offset)
-                guard received > 0 else { throw DiscordIPCTestError.socketFailure }
                 offset += received
             }
         }
         return result
     }
 
-    private static func write(_ data: Data, to descriptor: Int32) throws {
+    private static func write(_ data: Data, to connection: LocalConnection) throws {
         try data.withUnsafeBytes { bytes in
             guard var address = bytes.baseAddress else { return }
             var remaining = bytes.count
             while remaining > 0 {
-                let sent = LocalSocket.send(descriptor, address, remaining)
+                let sent = connection.send(address, remaining)
                 guard sent > 0 else { throw DiscordIPCTestError.socketFailure }
                 remaining -= sent
                 address = address.advanced(by: sent)
@@ -418,6 +455,11 @@ private final class DiscordIPCTestServer: @unchecked Sendable {
         }
     }
 }
+
+#if !os(Windows)
+// At file scope the plain name means the C function.
+private func systemAccept(_ listener: Int32) -> Int32 { accept(listener, nil, nil) }
+#endif
 
 private enum DiscordIPCTestError: Error {
     case socketFailure

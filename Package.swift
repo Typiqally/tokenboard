@@ -2,8 +2,10 @@
 import PackageDescription
 
 // TokenboardCore reads and counts; TokenboardAppLogic is everything an app does with that short of drawing it. Both
-// build on macOS and Linux. The app itself is AppKit and SwiftUI, so it exists only on macOS. Linux replaces two things macOS provides: CryptoKit, with
-// Apple's swift-crypto, and a few calls glibc hides from Swift, with a C shim. macOS builds have no dependencies.
+// build on macOS, Linux and Windows. The app itself is AppKit and SwiftUI, so it exists only on macOS. macOS builds
+// have no dependencies. Linux replaces two things macOS provides: CryptoKit, with Apple's swift-crypto, and a few calls
+// glibc hides from Swift, with a C shim. Windows has its own hashing and brings its file, pipe and process calls in a C
+// target of ours; only SQLite is missing there, so it is built from the copy the Swift project itself uses.
 #if os(Linux)
 let dependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0")
@@ -16,8 +18,31 @@ let platformAppLogicDependencies: [Target.Dependency] = ["CLinuxSupport"]
 let platformProducts: [Product] = [
     .executable(name: "tokenboard", targets: ["TokenboardCLI"])
 ]
+let sqlite = Target.systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])])
 let platformTargets: [Target] = [
     .target(name: "CLinuxSupport"),
+    .executableTarget(name: "TokenboardCLI", dependencies: ["TokenboardCore"]),
+    .testTarget(name: "TokenboardCLITests", dependencies: ["TokenboardCLI", "TokenboardCore"])
+]
+#elseif os(Windows)
+let dependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/swiftlang/swift-toolchain-sqlite.git", exact: "1.0.13")
+]
+let platformCoreDependencies: [Target.Dependency] = ["CWindowsSupport"]
+let platformAppLogicDependencies: [Target.Dependency] = ["CWindowsSupport"]
+let platformProducts: [Product] = [
+    .executable(name: "tokenboard", targets: ["TokenboardCLI"])
+]
+let sqlite = Target.target(
+    name: "CSQLite",
+    dependencies: [.product(name: "SwiftToolchainCSQLite", package: "swift-toolchain-sqlite")],
+    path: "Sources/CSQLiteWindows"
+)
+let platformTargets: [Target] = [
+    .target(
+        name: "CWindowsSupport",
+        linkerSettings: ["advapi32", "bcrypt", "ntdll", "ole32", "shell32"].map { .linkedLibrary($0) }
+    ),
     .executableTarget(name: "TokenboardCLI", dependencies: ["TokenboardCore"]),
     .testTarget(name: "TokenboardCLITests", dependencies: ["TokenboardCLI", "TokenboardCore"])
 ]
@@ -28,6 +53,7 @@ let platformAppLogicDependencies: [Target.Dependency] = []
 let platformProducts: [Product] = [
     .executable(name: "TokenboardApp", targets: ["TokenboardApp"])
 ]
+let sqlite = Target.systemLibrary(name: "CSQLite")
 let platformTargets: [Target] = [
     .executableTarget(name: "TokenboardApp", dependencies: ["TokenboardAppLogic", "TokenboardCore"]),
     .testTarget(
@@ -45,7 +71,7 @@ let package = Package(
     ] + platformProducts,
     dependencies: dependencies,
     targets: [
-        .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
+        sqlite,
         .target(name: "TokenboardCore", dependencies: ["CSQLite"] + platformCoreDependencies),
         .testTarget(name: "TokenboardCoreTests", dependencies: ["TokenboardCore"]),
         .target(name: "TokenboardAppLogic", dependencies: ["TokenboardCore"] + platformAppLogicDependencies),

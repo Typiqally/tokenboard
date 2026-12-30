@@ -337,7 +337,8 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let confirmed = try XCTUnwrap(available.first)
         let replacement = backup.appendingPathExtension("replacement")
         try Data(repeating: 0x5A, count: original.count).write(to: replacement)
-        _ = try FileManager.default.replaceItemAt(backup, withItemAt: replacement)
+        try FileManager.default.removeItem(at: backup)
+        try FileManager.default.moveItem(at: replacement, to: backup)
 
         await assertRecoveryError(.backupChanged) {
             _ = try await service.restore(confirmed) {}
@@ -372,7 +373,9 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
 
         XCTAssertEqual(try Data(contentsOf: setup.database), original)
         XCTAssertEqual(try Data(contentsOf: outside), sentinel)
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: wal.path), outside.path)
+        XCTAssertEqual(
+            try URL(fileURLWithPath: FileManager.default.destinationOfSymbolicLink(atPath: wal.path)).path, outside.path
+        )
         XCTAssertEqual(try Data(contentsOf: lookalike), Data("keep".utf8))
     }
 
@@ -739,6 +742,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
     }
 
     func testParentDirectorySwapAfterReplacementRollsBackThroughRetainedDirectory() async throws {
+        try TestFile.skipUnlessOpenFoldersCanMove()
         let setup = try await makePopulatedLedger(quantity: 99)
         let moved = setup.directory.deletingLastPathComponent()
             .appending(path: setup.directory.lastPathComponent + "-moved")

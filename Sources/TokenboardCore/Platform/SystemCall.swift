@@ -193,6 +193,13 @@ enum SystemCall {
         return buffer.withUnsafeBytes { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
 
+    /// The path with every link resolved; `nil` when it leads nowhere.
+    static func resolvedPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     /// Resolves the links macOS itself keeps at `/var` and `/tmp`, so a path under them can be opened without
     /// following links. Other systems have none.
     static func resolvingSystemLinks(_ url: URL) -> URL {

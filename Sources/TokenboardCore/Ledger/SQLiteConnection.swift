@@ -146,12 +146,21 @@ public final class SQLiteConnection {
         )
     }
 
+    /// Reads the open file itself, whatever its name leads to by now.
     static func immutableDescriptor(_ descriptor: Int32) throws -> SQLiteConnection {
-        try SQLiteConnection(
+        #if os(Windows)
+        // An open file has no name of its own here, so it is read into memory.
+        guard let size = SystemCall.information(of: descriptor)?.size, let byteCount = Int(exactly: size) else {
+            throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to read the database's size")
+        }
+        return try recoveryConnection(descriptor: descriptor, byteCount: byteCount, maximumBytes: byteCount)
+        #else
+        return try SQLiteConnection(
             filename: "file:/dev/fd/\(descriptor)?immutable=1",
             flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
             configureForLedger: false
         )
+        #endif
     }
 
     func writeSerializedDatabase(to descriptor: Int32, maximumBytes: Int) throws {

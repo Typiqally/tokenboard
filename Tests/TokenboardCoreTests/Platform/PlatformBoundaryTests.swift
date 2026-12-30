@@ -1,6 +1,9 @@
 import Dispatch
 import Foundation
 import XCTest
+#if os(Windows)
+import WinSDK
+#endif
 @testable import TokenboardCore
 
 /// The guarantees the core takes from the system, checked the same way on every platform.
@@ -143,6 +146,41 @@ final class PlatformBoundaryTests: XCTestCase {
 
     // MARK: - Child processes
 
+    #if os(Windows)
+    func testChildInheritsOnlyItsStandardHandles() async throws {
+        // While any process holds the inheritable end, the other end cannot report that it is gone.
+        var security = SECURITY_ATTRIBUTES()
+        security.nLength = DWORD(MemoryLayout<SECURITY_ATTRIBUTES>.size)
+        security.bInheritHandle = true
+        var readEnd: HANDLE?, writeEnd: HANDLE?
+        XCTAssertTrue(CreatePipe(&readEnd, &writeEnd, &security, 0))
+        defer { CloseHandle(readEnd) }
+        async let child = SystemProcessRunner().run(ProcessRequest(
+            executable: URL(fileURLWithPath: "C:/Windows/System32/PING.EXE"),
+            arguments: ["-n", "3", "127.0.0.1"],
+            environment: ["SystemRoot": "C:\\Windows"],
+            timeout: 10,
+            maximumOutputBytes: 4_096
+        ))
+        try await Task.sleep(for: .milliseconds(500))
+        CloseHandle(writeEnd)
+
+        var byte: UInt8 = 0
+        var count: DWORD = 0
+        let started = Date()
+        XCTAssertFalse(ReadFile(readEnd, &byte, 1, &count, nil))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "the child holds the handle")
+        guard case .exited(status: 0, _) = await child else { return XCTFail("the child did not run") }
+    }
+
+    func testArgumentsReachTheChildUnchanged() {
+        let quoted = ["plain", "", "two words", #"say "hi""#, #"C:\dir\"#, #"C:\my dir\"#, #"a\"b"#]
+            .map(ProcessExecution.quoted)
+        XCTAssertEqual(quoted, [
+            "plain", #""""#, #""two words""#, #""say \"hi\"""#, #"C:\dir\"#, #""C:\my dir\\""#, #""a\\\"b""#
+        ])
+    }
+    #else
     func testChildInheritsOnlyItsStandardDescriptors() async throws {
         // Opened without O_CLOEXEC, so only the runner can keep it from the child.
         let inherited = open("/dev/null", O_RDONLY)
@@ -159,6 +197,7 @@ final class PlatformBoundaryTests: XCTestCase {
 
         XCTAssertEqual(outcome, .exited(status: 0, output: Data("closed\n".utf8)))
     }
+    #endif
 
     // MARK: - Watching a directory
 
@@ -195,7 +234,7 @@ final class PlatformBoundaryTests: XCTestCase {
         XCTAssertLessThan(try openDescriptorCount(), before + 25)
     }
 
-    #if os(Linux)
+    #if !canImport(os)
     func testLogMessagesHideValuesNotMarkedPublic() {
         let message: CoreLogger.Message = "Skipped \(3, privacy: .public) in \("/home/me/project", privacy: .private) \("x")"
         XCTAssertEqual(message.text, "Skipped 3 in <private> <private>")
@@ -205,18 +244,18 @@ final class PlatformBoundaryTests: XCTestCase {
     // MARK: - Helpers
 
     private func openDirectory(_ url: URL) throws -> Int32 {
-        let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        try XCTSkipIf(descriptor < 0, "cannot open \(url.path)")
-        return descriptor
+        try TestFile.openDirectory(url)
     }
 
     private func readAll(_ descriptor: Int32) throws -> String {
-        let data = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readToEnd()
-        return String(decoding: data ?? Data(), as: UTF8.self)
+        var buffer = [UInt8](repeating: 0, count: 1_024)
+        let count = SystemCall.read(descriptor, &buffer, buffer.count, at: 0)
+        guard count >= 0 else { throw TestFile.SystemError(code: errno) }
+        return String(decoding: buffer[..<count], as: UTF8.self)
     }
 
     private func openDescriptorCount() throws -> Int {
-        try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+        try TestFile.openCount()
     }
 
     private func assertNext(_ stream: AsyncStream<Void>, _ what: String) async {

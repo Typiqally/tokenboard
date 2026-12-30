@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import TokenboardCore
 
-/// Runs the real `/usr/bin/git` against throwaway repositories with synthetic content.
+/// Runs the installed git against throwaway repositories with synthetic content.
 final class GitLineCounterTests: XCTestCase {
     /// 2026-12-03 10:00 UTC.
     static let dayOne: Int64 = 1_796_292_000
@@ -252,15 +252,21 @@ final class GitLineCounterTests: XCTestCase {
     func testGitRunsWithAMinimalEnvironmentThatNeverPromptsLocksOrFetches() async throws {
         let runner = RecordingProcessRunner()
         let counter = GitLineCounter(runner: runner, home: "/Users/synthetic")
-        _ = try? await counter.commits(in: "/tmp/repo", since: Self.since)
+        _ = try? await counter.commits(in: scratch.path, since: Self.since)
 
         let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertEqual(request.executable, GitLineCounter.gitExecutable)
+        #if os(Windows)
+        let system = ["PATH": #"C:\Windows\System32;C:\Windows"#, "SystemRoot": #"C:\Windows"#]
+        #else
         XCTAssertEqual(request.executable.path, "/usr/bin/git")
-        XCTAssertEqual(request.environment, [
-            "HOME": "/Users/synthetic", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C",
+        let system = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        #endif
+        XCTAssertEqual(request.environment, system.merging([
+            "HOME": "/Users/synthetic", "LC_ALL": "C",
             "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none",
             "GIT_PAGER": "cat", "PAGER": "cat",
-        ])
+        ]) { $1 })
         XCTAssertEqual(request.timeout, 10)
         XCTAssertEqual(Array(request.arguments.prefix(4)), GitLineCounter.protectedOptions)
     }
@@ -317,7 +323,7 @@ final class GitLineCounterTests: XCTestCase {
     func testAFailedOrSlowLogIsAnErrorNotAnEmptyDay() async throws {
         let counter = GitLineCounter(runner: StubProcessRunner(outcome: .timedOut))
         do {
-            _ = try await counter.commits(in: "/tmp/repo", since: Self.since)
+            _ = try await counter.commits(in: scratch.path, since: Self.since)
             XCTFail("expected an error")
         } catch {
             XCTAssertEqual(error as? GitReadError, .timedOut)
@@ -334,28 +340,21 @@ final class GitLineCounterTests: XCTestCase {
 final class SystemProcessRunnerTests: XCTestCase {
     func testKillsAChildThatOutlivesItsTimeout() async {
         let started = Date()
-        let outcome = await SystemProcessRunner().run(ProcessRequest(
-            executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], environment: [:],
-            timeout: 0.2, maximumOutputBytes: 1_024
-        ))
+        let outcome = await SystemProcessRunner().run(ProcessRequest(TestProgram.runsFor30Seconds, timeout: 0.2))
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     func testKillsAChildWhoseOutputPassesTheLimit() async {
         let outcome = await SystemProcessRunner().run(ProcessRequest(
-            executable: URL(fileURLWithPath: "/usr/bin/yes"), arguments: [], environment: [:],
-            timeout: 10, maximumOutputBytes: 100_000
+            TestProgram.printsWithoutEnd, timeout: 10, maximumOutputBytes: 100_000
         ))
         XCTAssertEqual(outcome, .outputLimitExceeded)
     }
 
     func testCancellationKillsTheChild() async {
         let task = Task<ProcessOutcome, Never> {
-            await SystemProcessRunner().run(ProcessRequest(
-                executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], environment: [:],
-                timeout: 30, maximumOutputBytes: 1_024
-            ))
+            await SystemProcessRunner().run(ProcessRequest(TestProgram.runsFor30Seconds, timeout: 30))
         }
         try? await Task.sleep(for: .milliseconds(200))
         task.cancel()
@@ -364,27 +363,33 @@ final class SystemProcessRunnerTests: XCTestCase {
     }
 
     func testPassesOnlyTheGivenEnvironmentAndReadsStandardOutput() async {
+        let program = TestProgram.printsItsEnvironment
         let outcome = await SystemProcessRunner().run(ProcessRequest(
-            executable: URL(fileURLWithPath: "/usr/bin/env"), arguments: [], environment: ["ONLY": "this"],
+            executable: program.0, arguments: program.1, environment: ["ONLY": "this"],
             timeout: 10, maximumOutputBytes: 1_024
         ))
+        #if os(Windows)
+        // The shell adds a few variables of its own.
+        guard case let .exited(status: 0, output) = outcome else { return XCTFail("got \(outcome)") }
+        let names = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .compactMap { $0.split(separator: "=").first }
+        XCTAssertEqual(Set(names).subtracting(["COMSPEC", "PATHEXT", "PROMPT"]), ["ONLY"])
+        #else
         XCTAssertEqual(outcome, .exited(status: 0, output: Data("ONLY=this\n".utf8)))
+        #endif
     }
 
     func testAGrandchildHoldingTheOutputOpenCannotHoldTheRun() async {
         let started = Date()
-        let exited = await SystemProcessRunner().run(ProcessRequest(
-            executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "echo done; sleep 30 & exit 0"],
-            environment: [:], timeout: 10, maximumOutputBytes: 1_024
-        ))
-        XCTAssertEqual(exited, .exited(status: 0, output: Data("done\n".utf8)))
+        let exited = await SystemProcessRunner().run(
+            ProcessRequest(TestProgram.printsDoneAndLeavesAChild, timeout: 10)
+        )
+        guard case let .exited(status: 0, output) = exited else { return XCTFail("got \(exited)") }
+        XCTAssertEqual(String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline).first, "done")
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
 
         let stalled = Date()
-        let timedOut = await SystemProcessRunner().run(ProcessRequest(
-            executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 30 & sleep 30"],
-            environment: [:], timeout: 0.3, maximumOutputBytes: 1_024
-        ))
+        let timedOut = await SystemProcessRunner().run(ProcessRequest(TestProgram.startsAChildAndWaits, timeout: 0.3))
         XCTAssertEqual(timedOut, .timedOut)
         XCTAssertLessThan(Date().timeIntervalSince(stalled), 5)
     }

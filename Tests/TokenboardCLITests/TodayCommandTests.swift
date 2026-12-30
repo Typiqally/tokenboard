@@ -125,9 +125,14 @@ final class TodayCommandTests: XCTestCase {
             guard case let .today(options) = try parse(["today"], environment) else { return nil }
             return options.dataDirectory.path
         }
+        #if os(Windows)
+        XCTAssertEqual(try dataPath([:]), "\(home.path)/AppData/Local/Tokenboard")
+        XCTAssertEqual(try dataPath(["LOCALAPPDATA": "D:\\data"]), "D:/data/Tokenboard")
+        #else
         XCTAssertEqual(try dataPath([:]), "/home/synthetic/.local/share/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "/data"]), "/data/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "relative"]), "/home/synthetic/.local/share/tokenboard")
+        #endif
         XCTAssertEqual(try parse(["--help"]), .help)
         guard case let .today(options) = try parse(["--claude", "/c", "--codex", "/x"]) else {
             return XCTFail("expected today")
