@@ -2,10 +2,10 @@ import Foundation
 
 /// How a path is written, which differs between systems. Paths are kept as `URL.path` gives them: with `/` between
 /// components everywhere, so a Windows path reads `C:/Users/me`, or `//server/share` on another computer.
-enum LocalPath {
+package enum LocalPath {
     /// Whether the path starts at a root instead of the current directory. On Windows `/folder` does not: it depends
     /// on the current drive.
-    static func isAbsolute(_ path: String) -> Bool {
+    package static func isAbsolute(_ path: String) -> Bool {
         #if os(Windows)
         WindowsPath.isAbsolute(path)
         #else
@@ -46,7 +46,7 @@ enum LocalPath {
 /// Windows paths as text. Not only for Windows: a log names the folder its session ran in, wherever it is read.
 enum WindowsPath {
     /// `C:\folder` or `\\server\share`, with either slash.
-    static func isAbsolute(_ path: String) -> Bool {
+    package static func isAbsolute(_ path: String) -> Bool {
         hasDrive(path) || isOnServer(path)
     }
 
