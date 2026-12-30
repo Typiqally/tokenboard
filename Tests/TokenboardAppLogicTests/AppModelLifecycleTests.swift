@@ -754,10 +754,12 @@ final class AppModelLifecycleTests: XCTestCase {
             scope: .incremental,
             providers: [.claudeCode: .attention(discoveredFiles: 1, scannedFiles: 1)]
         ))
-        await waitUntil { await setup.query.calls() == calls + 1 }
-        guard case .warning = setup.model.state.sourceHealth[.claudeCode] else {
-            return XCTFail("replacement runtime did not receive events")
+        // The health is published only after the queries have run.
+        await waitUntil {
+            if case .warning = setup.model.state.sourceHealth[.claudeCode] { true } else { false }
         }
+        let callsAfterEvent = await setup.query.calls()
+        XCTAssertEqual(callsAfterEvent, calls + 1)
     }
 
     func testOverlappingReplacementIsRejectedBeforeStopBookmarkOrOldGrantMutation() async throws {
