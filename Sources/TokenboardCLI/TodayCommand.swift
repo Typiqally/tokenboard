@@ -29,11 +29,15 @@ struct TodayCommand {
         guard let catalog = try? Data(contentsOf: catalogURL) else {
             throw Failure(description: "cannot read the price catalog \(catalogURL.path); name one with --catalog")
         }
-        try FileManager.default.createDirectory(
-            at: options.dataDirectory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
+        if options.choseDataDirectory {
+            try FileManager.default.createDirectory(
+                at: options.dataDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        } else {
+            try UserDirectories.makePrivate(options.dataDirectory)
+        }
 
         // The ledger refuses to work through symbolic links, and some systems keep home folders behind one.
         let dataDirectory = options.dataDirectory.resolvingSymlinksInPath()

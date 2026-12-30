@@ -187,7 +187,7 @@ final class SystemPartsTests: XCTestCase {
 
     func testAnInstalledCopyFindsItsFilesAndKnowsWhetherItsIconsAreFound() {
         let system = Installation(executable: URL(fileURLWithPath: "/usr/bin/tokenboard-app"))
-        XCTAssertEqual(system.pricingCatalog.path, "/usr/share/tokenboard/tokenboard-pricing.json")
+        XCTAssertEqual(system.pricingCatalog.path, "/usr/share/tokenboard-app/tokenboard-pricing.json")
         XCTAssertNil(system.iconThemePath(searched: ["/usr/local/share", "/usr/share/"]))
         let unpacked = Installation(executable: URL(fileURLWithPath: "/opt/tokenboard/bin/tokenboard-app"))
         XCTAssertEqual(unpacked.iconThemePath(searched: ["/usr/share"]), "/opt/tokenboard/share/icons")

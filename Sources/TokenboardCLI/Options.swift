@@ -4,6 +4,8 @@ import TokenboardCore
 /// What the command line asked for. Log folders are only ever the ones named here; none is looked up.
 struct Options: Equatable {
     var dataDirectory: URL
+    /// A folder the user named keeps its permissions; it may hold more than the ledger.
+    var choseDataDirectory = false
     var catalog: URL?
     var logFolders: [Provider: URL] = [:]
 
@@ -51,7 +53,9 @@ struct Options: Equatable {
             switch argument {
             case "--claude": options.logFolders[.claudeCode] = url
             case "--codex": options.logFolders[.codex] = url
-            case "--data": options.dataDirectory = url
+            case "--data":
+                options.dataDirectory = url
+                options.choseDataDirectory = true
             default: options.catalog = url
             }
         }

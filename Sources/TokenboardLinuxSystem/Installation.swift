@@ -2,8 +2,8 @@ import Foundation
 import TokenboardAppLogic
 import TokenboardCore
 
-/// Where an installed copy keeps its files, `share/tokenboard` beside the `bin` folder it was started from, and what
-/// packaging wrote there about it.
+/// Where an installed copy keeps its files, `share/tokenboard-app` beside the `bin` folder it was started from, and what
+/// packaging wrote there about it. Not `share/tokenboard`: unpacked into `~/.local`, that is the user's own data.
 package struct Installation: Sendable {
     package let executable: URL
     package let resources: URL
@@ -13,7 +13,7 @@ package struct Installation: Sendable {
         resources = executable.resolvingSymlinksInPath()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appending(path: "share/tokenboard")
+            .appending(path: "share/tokenboard-app")
     }
 
     package static var current: Installation {

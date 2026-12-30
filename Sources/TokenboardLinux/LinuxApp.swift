@@ -80,8 +80,10 @@ final class LinuxApp {
         let sessionBus = DBusConnection(.session), systemBus = DBusConnection(.system)
         let environment = ProcessInfo.processInfo.environment
         let notifier = sessionBus.map { DesktopNotifier(bus: $0) }
+        let data = UserDirectories.tokenboard(environment: environment)
+        try UserDirectories.makePrivate(data)
         let services = try AppServices(
-            paths: ApplicationPaths(root: UserDirectories.tokenboard(environment: environment)),
+            paths: ApplicationPaths(root: data),
             bundledCatalog: installation.pricingCatalog
         )
         // Named, or the settings would follow the program's file name.

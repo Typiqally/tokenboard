@@ -39,6 +39,21 @@ final class UserDirectoriesTests: XCTestCase {
         XCTAssertEqual(backups, [])
     }
 
+    func testTheDataFolderIsClosedToOthersAlsoWhenItWasThere() throws {
+        func mode(_ url: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        }
+        let new = folder.appending(path: "new/tokenboard"), old = folder.appending(path: "old/tokenboard")
+        try FileManager.default.createDirectory(
+            at: old, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755]
+        )
+        for data in [new, old] {
+            try UserDirectories.makePrivate(data)
+            XCTAssertEqual(try mode(data), 0o700)
+        }
+        XCTAssertEqual(try mode(old.deletingLastPathComponent()), 0o755, "the folder around it is not the app's")
+    }
+
     /// The folder is made on the first start, so the link has to be followed before it exists.
     func testALinkIsFollowedBeforeTheDataFolderExists() throws {
         let real = folder.appending(path: "real"), link = folder.appending(path: "link")
