@@ -20,7 +20,7 @@ final class MainWindow {
     var hasTray: @MainActor () -> Bool = { false }
     /// While a dialog stands over it, a popover stays without the focus.
     var isHeldOpen: @MainActor () -> Bool = { false }
-    /// Decided at each opening, so nothing changes under the user's hands.
+    /// Decided at each opening. It ends early only when the first run or a damaged ledger takes the day's place.
     private(set) var isPopover = false
 
     /// How long a loss of focus has to last, and for how long after it a click on the tray is the one that caused it.
@@ -182,15 +182,27 @@ final class MainWindow {
             && DatabaseRecoveryPresentation.make(model: model) == nil
         place = isPopover ? placement.find() : nil
         leftAt = nil
-        closeButton.isShown = !isPopover
         gtk_widget_realize(widget)
-        tb_x11_set_listed(widget, !isPopover)
+        showWhatItIs()
         takePlace()
+    }
+
+    private func showWhatItIs() {
+        closeButton.isShown = !isPopover
+        tb_x11_set_listed(widget, !isPopover)
+    }
+
+    /// Stays where it is. Right after the start it is not known yet that the first run is due.
+    private func becomeWindow() {
+        guard isPopover else { return }
+        isPopover = false
+        place = nil
+        showWhatItIs()
     }
 
     private func takePlace() {
         guard let place else { return }
-        let size = size
+        let size = self.size
         placedSize = size
         TrayPlacement.move(widget, to: place.origin(width: size.width, height: size.height))
     }
@@ -278,7 +290,10 @@ final class MainWindow {
         let recovery = DatabaseRecoveryPresentation.make(model: model)
         let isFirstRun = recovery == nil && model.onboardingRequired
         let hasDay = recovery == nil && !isFirstRun
-        if !hasDay { day = nil }
+        if !hasDay {
+            day = nil
+            becomeWindow()
+        }
         recoveryPage.show(recovery)
         showFirstRun(isFirstRun)
 

@@ -212,6 +212,18 @@ final class WindowTests: XCTestCase {
         XCTAssertTrue(window.hasJustLeft, "a click on the tray that caused it does not open it again")
     }
 
+    /// Right after the start it is not known yet that the first run is due.
+    func testAPopoverBecomesAWindowWhenTheFirstRunTakesTheDaysPlace() async throws {
+        try XCTSkipUnless(TrayPlacement.isPossible, "needs X11")
+        window.hasTray = { true }
+        window.show()
+        XCTAssertTrue(window.isPopover)
+        requireFirstRun()
+        XCTAssertFalse(window.isPopover)
+        await settle()
+        XCTAssertTrue(all(window.widget).contains { String(cString: gtk_widget_get_css_name($0)) == "windowcontrols" })
+    }
+
     func testTheFirstRunADamagedLedgerAndNoTrayGetAnOrdinaryWindow() async throws {
         window.show()
         XCTAssertFalse(window.isPopover, "no tray")
