@@ -88,8 +88,8 @@ public actor DatabaseRecoveryService {
     public init(databaseURL: URL, backupDirectory: URL) {
         let standardizedDatabase = databaseURL.standardizedFileURL
         let standardizedBackups = backupDirectory.standardizedFileURL
-        let canonicalDatabase = Self.canonicalSystemURL(standardizedDatabase)
-        let canonicalBackups = Self.canonicalSystemURL(standardizedBackups)
+        let canonicalDatabase = SystemCall.resolvingSystemLinks(standardizedDatabase)
+        let canonicalBackups = SystemCall.resolvingSystemLinks(standardizedBackups)
         self.databaseURL = canonicalDatabase
         self.backupDirectory = canonicalBackups
         hasValidLexicalNamespace = databaseURL.isFileURL
@@ -116,8 +116,8 @@ public actor DatabaseRecoveryService {
     ) {
         let standardizedDatabase = databaseURL.standardizedFileURL
         let standardizedBackups = backupDirectory.standardizedFileURL
-        let canonicalDatabase = Self.canonicalSystemURL(standardizedDatabase)
-        let canonicalBackups = Self.canonicalSystemURL(standardizedBackups)
+        let canonicalDatabase = SystemCall.resolvingSystemLinks(standardizedDatabase)
+        let canonicalBackups = SystemCall.resolvingSystemLinks(standardizedBackups)
         self.databaseURL = canonicalDatabase
         self.backupDirectory = canonicalBackups
         hasValidLexicalNamespace = databaseURL.isFileURL
@@ -1302,15 +1302,6 @@ public actor DatabaseRecoveryService {
 
     private static func isBackupFilename(_ filename: String) -> Bool {
         DatabaseBackupNaming.isBackupFilename(filename)
-    }
-
-    private static func canonicalSystemURL(_ url: URL) -> URL {
-        let path = url.path
-        if path == "/var" || path.hasPrefix("/var/")
-            || path == "/tmp" || path.hasPrefix("/tmp/") {
-            return URL(fileURLWithPath: "/private" + path)
-        }
-        return url
     }
 
     private static func isSinglePathComponent(_ name: String) -> Bool {
