@@ -126,10 +126,16 @@ final class TodayCommandTests: XCTestCase {
             guard case let .today(options) = try parse(["today"], environment) else { return nil }
             return options.dataDirectory.path
         }
+        #if os(Windows)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        XCTAssertEqual(try dataPath([:]), "\(home)/AppData/Local/Tokenboard")
+        XCTAssertEqual(try dataPath(["LOCALAPPDATA": "D:\\data"]), "D:/data/Tokenboard")
+        #else
         XCTAssertEqual(try dataPath([:]), "/home/synthetic/.local/share/tokenboard")
         XCTAssertEqual(try dataPath(["HOME": "/elsewhere"]), "/elsewhere/.local/share/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "/data"]), "/data/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "relative"]), "/home/synthetic/.local/share/tokenboard")
+        #endif
         XCTAssertEqual(try parse(["--help"]), .help)
         guard case let .today(named) = try parse(["--data", "/shared"]) else { return XCTFail("expected today") }
         XCTAssertTrue(named.choseDataDirectory, "its permissions stay as they are")

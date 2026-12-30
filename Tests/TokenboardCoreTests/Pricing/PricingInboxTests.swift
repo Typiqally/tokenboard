@@ -26,17 +26,12 @@ final class PricingInboxTests: XCTestCase {
             withIntermediateDirectories: true
         )
         try catalogData(id: "private-current").write(to: setup.currentURL)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o644],
-            ofItemAtPath: setup.currentURL.path
-        )
+        try TestFile.letOthersRead(setup.currentURL)
+        XCTAssertNotEqual(try TestFile.information(setup.currentURL).permissions, 0o600)
 
         try await setup.catalogStore.start()
 
-        let attributes = try FileManager.default.attributesOfItem(
-            atPath: setup.currentURL.path
-        )
-        let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue
+        let permissions = try TestFile.information(setup.currentURL).permissions
         let status = await setup.catalogStore.status()
         XCTAssertEqual(permissions, 0o600)
         XCTAssertEqual(status, .current(catalogID: "private-current"))

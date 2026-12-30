@@ -664,7 +664,7 @@ final class IncrementalScannerTests: XCTestCase {
             case "hardlink":
                 try FileManager.default.linkItem(at: outside, to: source)
             default:
-                XCTAssertEqual(mkfifo(source.path, S_IRUSR | S_IWUSR), 0)
+                try TestFile.makeSpecial(at: source)
             }
 
             let outcome = try await IncrementalScanner(ledger: ScannerTestLedger()).scan(

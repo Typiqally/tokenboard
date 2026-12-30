@@ -381,6 +381,14 @@ public enum Migrations {
         """
     )
 
+    /// Whether `root` is an absolute path. A ledger stays on the computer that made it, so each system checks its own
+    /// kind: `C:/folder` or `//server/share` on Windows.
+    #if os(Windows)
+    private static let startsAtRoot = "(substr(root, 2, 2) = ':/' OR substr(root, 1, 2) = '//')"
+    #else
+    private static let startsAtRoot = "substr(root, 1, 1) = '/'"
+    #endif
+
     /// The git repositories coding agents worked in, so lines can be counted from the user's commits there. Unlike
     /// every other table this stores full local paths: a root is a repository's absolute path, kept with when an
     /// agent last worked in it and pruned 120 days after that. Sources imported before it are marked so a one-time
@@ -391,7 +399,7 @@ public enum Migrations {
         sql: """
         CREATE TABLE repository_roots(
           root TEXT PRIMARY KEY
-            CHECK(substr(root, 1, 1) = '/' AND length(CAST(root AS BLOB)) BETWEEN 2 AND 4096),
+            CHECK(\(startsAtRoot) AND length(CAST(root AS BLOB)) BETWEEN 2 AND 4096),
           last_seen INTEGER NOT NULL CHECK(typeof(last_seen) = 'integer')
         ) WITHOUT ROWID;
         CREATE TABLE repository_discovery_pending(

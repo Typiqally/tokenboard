@@ -18,7 +18,8 @@ enum Main {
             }
         } catch let error as Options.UsageError {
             complain("\(error.message)\n\n\(Options.help)")
-            exit(EX_USAGE)
+            // What `sysexits.h` calls EX_USAGE, which Windows lacks.
+            exit(64)
         } catch {
             complain("\(error)")
             exit(EXIT_FAILURE)

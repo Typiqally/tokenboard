@@ -340,6 +340,10 @@ package enum DiscordIPCEndpointDiscovery {
     package static let runtimeFolders = ["", "app/com.discordapp.Discord", "snap.discord"]
 
     package static func candidates(environment: [String: String]) -> [String] {
+        #if os(Windows)
+        // Pipes have one namespace, whatever the environment says.
+        return (0..<10).map { "//./pipe/discord-ipc-\($0)" }
+        #else
         let names = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
         var roots = names.compactMap { environment[$0] }
         if let runtime = environment["XDG_RUNTIME_DIR"] {
@@ -353,6 +357,7 @@ package enum DiscordIPCEndpointDiscovery {
             guard seen.insert(standardized).inserted else { return [] }
             return (0..<10).map { "\(standardized)/discord-ipc-\($0)" }
         }
+        #endif
     }
 }
 

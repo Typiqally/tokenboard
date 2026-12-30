@@ -52,13 +52,13 @@ public protocol GitLineCounting: Sendable {
     func countLines(of hashes: [String], in root: String) async throws -> [GitCommit]
 }
 
-/// `GitLineCounting` with `/usr/bin/git`, run without a shell, a pager, prompts or optional locks.
+/// `GitLineCounting` with the installed git, run without a shell, a pager, prompts or optional locks.
 ///
 /// Repositories are treated as untrusted: an agent may have cloned anything. External diff drivers, text
 /// conversion, signature verification and the fsmonitor hook are switched off, so reading a log runs no
 /// command the repository's configuration names.
 public struct GitLineCounter: GitLineCounting {
-    public static let gitExecutable = URL(fileURLWithPath: "/usr/bin/git")
+    public static var gitExecutable: URL { GitInstallation.executable }
     public static let xcodeSelectExecutable = URL(fileURLWithPath: "/usr/bin/xcode-select")
     public static let defaultTimeout: TimeInterval = 10
     /// For one batch of commits to count. A batch takes a second or two; a single commit that adds a whole source
@@ -101,7 +101,6 @@ public struct GitLineCounter: GitLineCounting {
         self.runner = runner
         environment = [
             "HOME": home,
-            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "LC_ALL": "C",
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_TERMINAL_PROMPT": "0",
@@ -112,7 +111,8 @@ public struct GitLineCounter: GitLineCounting {
             "GIT_ALLOW_PROTOCOL": "none",
             "GIT_PAGER": "cat",
             "PAGER": "cat",
-        ].merging(extraEnvironment) { _, extra in extra }
+        ].merging(GitInstallation.environment) { _, system in system }
+            .merging(extraEnvironment) { _, extra in extra }
         self.timeout = timeout
         self.maximumLogBytes = maximumLogBytes
     }
@@ -148,10 +148,11 @@ public struct GitLineCounter: GitLineCounting {
         guard case let .exited(0, output) = outcome else { return nil }
         // Exactly two lines: a path with a line break in it must not be cut into a different directory.
         let lines = String(decoding: output, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count == 3, lines[2].isEmpty, lines[1].hasPrefix("/") else { return nil }
-        let topLevel = String(lines[0])
-        guard Self.isSafeAbsolutePath(topLevel), let realDirectory = Self.realPath(directory),
-              realDirectory == topLevel || realDirectory.hasPrefix(topLevel == "/" ? "/" : topLevel + "/") else {
+        guard lines.count == 3, lines[2].isEmpty, LocalPath.isAbsolute(String(lines[1])) else { return nil }
+        let topLevel = GitInstallation.canonicalPath(String(lines[0]))
+        // Git reports its top level with every symbolic link resolved.
+        guard Self.isSafeAbsolutePath(topLevel), let realDirectory = SystemCall.resolvedPath(directory),
+              LocalPath.isInside(realDirectory, topLevel) else {
             return nil
         }
         let commonDirectory = URL(fileURLWithPath: String(lines[1])).standardizedFileURL
@@ -160,7 +161,7 @@ public struct GitLineCounter: GitLineCounting {
         if commonDirectory.lastPathComponent == ".git" {
             let main = commonDirectory.deletingLastPathComponent().path
             if FileManager.default.fileExists(atPath: main, isDirectory: &isDirectory), isDirectory.boolValue {
-                root = main
+                root = GitInstallation.canonicalPath(main)
             }
         }
         return Self.isSafeAbsolutePath(root) ? root : nil
@@ -271,16 +272,9 @@ public struct GitLineCounter: GitLineCounting {
         return text
     }
 
-    /// The directory with every symbolic link resolved, as git reports its top level.
-    private static func realPath(_ path: String) -> String? {
-        guard let resolved = realpath(path, nil) else { return nil }
-        defer { free(resolved) }
-        return String(cString: resolved)
-    }
-
     /// Absolute, bounded, and free of control characters, so it is one argument and one line.
     static func isSafeAbsolutePath(_ path: String) -> Bool {
-        path.hasPrefix("/") && path.utf8.count <= maximumPathBytes
+        LocalPath.isAbsolute(path) && path.utf8.count <= maximumPathBytes
             && !path.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
 

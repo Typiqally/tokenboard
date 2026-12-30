@@ -8,29 +8,28 @@ enum DatabaseBackupArtifactError: Error, Equatable {
 
 struct DatabaseBackupArtifactIdentity: Equatable {
     let device: UInt64
-    let inode: UInt64
+    let inode: FileNumber
     let size: Int64
     let modificationSeconds: Int64
     let modificationNanoseconds: Int64
     let digest: String
 
-    init(information: stat, digest: String) {
-        device = UInt64(information.st_dev)
-        inode = UInt64(information.st_ino)
-        size = Int64(information.st_size)
-        modificationSeconds = Int64(information.modificationTime.tv_sec)
-        modificationNanoseconds = Int64(information.modificationTime.tv_nsec)
+    init(information: FileInformation, digest: String) {
+        device = information.device
+        inode = information.inode
+        size = information.size
+        modificationSeconds = information.modificationSeconds
+        modificationNanoseconds = information.modificationNanoseconds
         self.digest = digest
     }
 
-    func binds(_ information: stat) -> Bool {
-        information.st_mode & S_IFMT == S_IFREG
-            && information.st_nlink == 1
-            && UInt64(information.st_dev) == device
-            && UInt64(information.st_ino) == inode
-            && Int64(information.st_size) == size
-            && Int64(information.modificationTime.tv_sec) == modificationSeconds
-            && Int64(information.modificationTime.tv_nsec) == modificationNanoseconds
+    func binds(_ information: FileInformation) -> Bool {
+        information.isUnsharedRegularFile
+            && information.device == device
+            && information.inode == inode
+            && information.size == size
+            && information.modificationSeconds == modificationSeconds
+            && information.modificationNanoseconds == modificationNanoseconds
     }
 }
 
@@ -42,21 +41,19 @@ enum DatabaseBackupArtifact {
         afterSnapshotCapture: () throws -> Void = {},
         afterDatabaseValidation: () throws -> Void = {}
     ) throws -> DatabaseBackupArtifactIdentity {
-        var before = stat()
-        guard fstat(descriptor, &before) == 0,
-              before.st_mode & S_IFMT == S_IFREG,
-              before.st_nlink == 1,
-              before.st_size >= 20 else {
+        guard let before = SystemCall.information(of: descriptor),
+              before.isUnsharedRegularFile,
+              before.size >= 20 else {
             throw DatabaseBackupArtifactError.unsafe
         }
-        guard before.st_size <= Int64(maximumBytes) else {
+        guard before.size <= Int64(maximumBytes) else {
             throw DatabaseBackupArtifactError.tooLarge
         }
-        let (allocatedBytes, overflowed) = Int64(before.st_blocks).multipliedReportingOverflow(by: 512)
-        guard !overflowed, allocatedBytes >= before.st_size else {
+        // A sparse file could claim any size.
+        guard before.allocatedSize >= before.size else {
             throw DatabaseBackupArtifactError.unsafe
         }
-        guard let byteCount = Int(exactly: before.st_size) else {
+        guard let byteCount = Int(exactly: before.size) else {
             throw DatabaseBackupArtifactError.tooLarge
         }
         let captured = try SQLiteConnection.capturedRecoveryConnection(
@@ -84,14 +81,13 @@ enum DatabaseBackupArtifact {
         do {
             digest = try BoundedDescriptorRead.digest(
                 descriptor: descriptor,
-                exactByteCount: Int64(before.st_size)
+                exactByteCount: before.size
             )
         } catch is BoundedDescriptorReadError {
             throw DatabaseBackupArtifactError.unsafe
         }
-        var after = stat()
-        guard fstat(descriptor, &after) == 0,
-              sameMetadata(before, after),
+        guard let after = SystemCall.information(of: descriptor),
+              after.isUnchanged(since: before),
               digest == captured.digest else {
             throw DatabaseBackupArtifactError.unsafe
         }
@@ -181,16 +177,6 @@ enum DatabaseBackupArtifact {
         WHERE type = 'table' AND name = 'schema_migrations';
         """))
         return manifest.sorted()
-    }
-
-    private static func sameMetadata(_ lhs: stat, _ rhs: stat) -> Bool {
-        lhs.st_dev == rhs.st_dev
-            && lhs.st_ino == rhs.st_ino
-            && lhs.st_mode == rhs.st_mode
-            && lhs.st_nlink == rhs.st_nlink
-            && lhs.st_size == rhs.st_size
-            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
-            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 }
 

@@ -765,6 +765,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(setup.model.todayTokenTotal(at: setup.model.now()), 100_000_000)
     }
 
+    func testSettingsObserversHearWhenSharingOnDiscordTurnsOnAndOff() async throws {
+        let setup = try makeSetup(
+            approved: true, grantedProviders: Set([Provider.claudeCode, .codex]), discordEnabled: true,
+            discordConsentVersion: DiscordPresencePresentation.consentVersion
+        )
+        defer { setup.cleanup() }
+        await setup.model.start()
+        var heard: [Bool] = []
+        setup.model.observeSettings { [model = setup.model] in
+            if heard.last != model.discordPresenceEnabled { heard.append(model.discordPresenceEnabled) }
+        }
+        await setup.model.setDiscordPresenceEnabled(false)
+        XCTAssertEqual(heard, [false])
+        await setup.model.setDiscordPresenceEnabled(true)
+        XCTAssertEqual(heard, [false, true])
+    }
+
     func testDiscordPresenceIsOptInPublishesTodayAndClearsOnShutdown() async throws {
         let setup = try makeSetup(
             approved: true,

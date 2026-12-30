@@ -1,3 +1,4 @@
+#if !os(Windows)
 import Foundation
 
 /// `posix_spawn` details that differ between macOS and Linux.
@@ -26,3 +27,4 @@ enum SpawnSupport {
     }
     #endif
 }
+#endif

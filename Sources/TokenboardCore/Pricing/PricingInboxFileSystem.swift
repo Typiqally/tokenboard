@@ -13,7 +13,10 @@ protocol PricingCatalogFileSystem: AnyObject, Sendable {
     func installCanonicalIfAbsent(_ data: Data, name: String) throws -> Bool
 }
 
-final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked Sendable {
+final class LocalPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked Sendable {
+    /// The longest name macOS, Linux and Windows all take.
+    private static let maximumNameBytes = 255
+
     private let lock = NSLock()
     private let directorySync: @Sendable (Int32) -> Int32
     private var pricingDescriptor: Int32?
@@ -25,7 +28,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
     deinit { close() }
 
     func open(rootPath: String) throws {
-        guard rootPath.hasPrefix("/"), !rootPath.utf8.contains(0) else {
+        guard LocalPath.isAbsolute(rootPath), !rootPath.utf8.contains(0) else {
             throw PricingCatalogError.invalidApplicationSupportDirectory
         }
         if lock.withLock({ pricingDescriptor != nil }) { return }
@@ -44,15 +47,14 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
             }
         }
 
-        let root = SystemCall.open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let root = SystemCall.openDirectory(rootPath)
         guard root >= 0 else {
             throw PricingCatalogError.insecureManagedDirectory("Application Support")
         }
         defer { SystemCall.close(root) }
-        var rootStatus = stat()
-        guard fstat(root, &rootStatus) == 0,
-              rootStatus.st_mode & S_IFMT == S_IFDIR,
-              rootStatus.st_uid == geteuid() else {
+        guard let rootStatus = SystemCall.information(of: root),
+              rootStatus.kind == .directory,
+              rootStatus.isOwnedByCurrentUser else {
             throw PricingCatalogError.insecureManagedDirectory("Application Support")
         }
 
@@ -75,7 +77,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
 
     func duplicatePricingDescriptor() throws -> Int32 {
         let descriptor = try pricing()
-        let duplicate = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
+        let duplicate = SystemCall.duplicate(descriptor)
         guard duplicate >= 0 else {
             throw PricingCatalogError.couldNotMonitor(errno)
         }
@@ -85,61 +87,46 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
     func readIfPresent(name: String) throws -> PricingCatalogOpenedFile? {
         try validate(name: name)
         let directory = try pricing()
-        let file = openat(directory, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        let file = SystemCall.openFile(name, in: directory)
         if file < 0, errno == ENOENT { return nil }
         guard file >= 0 else { throw PricingCatalogError.catalogUnavailable }
         defer { SystemCall.close(file) }
 
-        var initialStatus = stat()
-        guard fstat(file, &initialStatus) == 0 else {
+        guard let initialStatus = SystemCall.information(of: file) else {
             throw PricingCatalogError.catalogUnavailable
         }
-        guard initialStatus.st_mode & S_IFMT == S_IFREG else {
+        guard initialStatus.kind == .regular else {
             throw PricingCatalogError.catalogNotRegularFile
         }
-        guard initialStatus.st_nlink == 1 else {
+        guard initialStatus.linkCount == 1 else {
             throw PricingCatalogError.catalogHasMultipleLinks
         }
-        guard initialStatus.st_uid == geteuid(),
-              fchmod(file, S_IRUSR | S_IWUSR) == 0 else {
+        guard initialStatus.isOwnedByCurrentUser,
+              SystemCall.setAccess(.readWrite, of: file) == 0 else {
             throw PricingCatalogError.catalogUnavailable
         }
-        var status = stat()
-        guard fstat(file, &status) == 0,
-              status.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == (S_IRUSR | S_IWUSR) else {
+        guard let status = SystemCall.information(of: file),
+              status.permissions & 0o777 == OwnerAccess.readWrite.rawValue else {
             throw PricingCatalogError.catalogUnavailable
         }
-        guard status.st_size >= 0, status.st_size <= PricingCatalogLoader.maximumBytes else {
+        guard status.size >= 0, status.size <= PricingCatalogLoader.maximumBytes else {
             throw PricingCatalogError.catalogTooLarge
         }
 
         var data = Data()
-        data.reserveCapacity(Int(status.st_size))
+        data.reserveCapacity(Int(status.size))
         do {
             try BoundedDescriptorRead.consume(
                 descriptor: file,
-                exactByteCount: Int64(status.st_size)
+                exactByteCount: status.size
             ) { data.append($0) }
         } catch is BoundedDescriptorReadError {
             throw PricingCatalogError.catalogUnavailable
         }
-        var after = stat()
-        guard fstat(file, &after) == 0,
-              Self.sameFile(status, after) else {
+        guard let after = SystemCall.information(of: file), after.isUnchanged(since: status) else {
             throw PricingCatalogError.catalogUnavailable
         }
         return PricingCatalogOpenedFile(data: data)
-    }
-
-    private static func sameFile(_ lhs: stat, _ rhs: stat) -> Bool {
-        lhs.st_dev == rhs.st_dev
-            && lhs.st_ino == rhs.st_ino
-            && lhs.st_mode == rhs.st_mode
-            && lhs.st_uid == rhs.st_uid
-            && lhs.st_nlink == rhs.st_nlink
-            && lhs.st_size == rhs.st_size
-            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
-            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 
     func replaceCanonical(_ data: Data, name: String) throws {
@@ -148,8 +135,8 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
         try requireAbsentOrRegular(directory: directory, name: name)
         let temporary = try writeTemporaryCanonical(data, directory: directory)
         var installed = false
-        defer { if !installed { _ = unlinkat(directory, temporary, 0) } }
-        guard renameat(directory, temporary, directory, name) == 0 else {
+        defer { if !installed { _ = SystemCall.remove(temporary, in: directory) } }
+        guard SystemCall.rename(in: directory, from: temporary, to: name) == 0 else {
             throw PricingCatalogError.fileOperationFailed("could not replace pricing catalog")
         }
         installed = true
@@ -161,7 +148,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
         let directory = try pricing()
         let temporary = try writeTemporaryCanonical(data, directory: directory)
         var installed = false
-        defer { if !installed { _ = unlinkat(directory, temporary, 0) } }
+        defer { if !installed { _ = SystemCall.remove(temporary, in: directory) } }
         if SystemCall.renameExclusively(in: directory, from: temporary, to: name) != 0 {
             if errno == EEXIST { return false }
             throw PricingCatalogError.fileOperationFailed("could not install pricing catalog")
@@ -172,23 +159,18 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
     }
 
     private func createAndOpenDirectory(parent: Int32, name: String) throws -> Int32 {
-        if mkdirat(parent, name, mode_t(0o700)) != 0, errno != EEXIST {
+        if SystemCall.createDirectory(name, in: parent) != 0, errno != EEXIST {
             throw PricingCatalogError.insecureManagedDirectory(name)
         }
-        let descriptor = openat(
-            parent,
-            name,
-            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-        )
+        let descriptor = SystemCall.openDirectory(name, in: parent)
         guard descriptor >= 0 else {
             throw PricingCatalogError.insecureManagedDirectory(name)
         }
-        var status = stat()
-        guard fchmod(descriptor, S_IRWXU) == 0,
-              fstat(descriptor, &status) == 0,
-              status.st_mode & S_IFMT == S_IFDIR,
-              status.st_uid == geteuid(),
-              status.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == S_IRWXU else {
+        guard SystemCall.setAccess(.directory, of: descriptor) == 0,
+              let status = SystemCall.information(of: descriptor),
+              status.kind == .directory,
+              status.isOwnedByCurrentUser,
+              status.permissions & 0o777 == OwnerAccess.directory.rawValue else {
             SystemCall.close(descriptor)
             throw PricingCatalogError.insecureManagedDirectory(name)
         }
@@ -203,20 +185,14 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
     }
 
     private func validate(name: String) throws {
-        guard !name.isEmpty,
-              name != ".",
-              name != "..",
-              name.utf8.count <= Int(NAME_MAX),
-              !name.utf8.contains(0),
-              !name.contains("/") else {
+        guard LocalPath.isSingleComponent(name), name.utf8.count <= Self.maximumNameBytes else {
             throw PricingCatalogError.fileOperationFailed("invalid managed filename")
         }
     }
 
     private func requireAbsentOrRegular(directory: Int32, name: String) throws {
-        var status = stat()
-        if fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) == 0 {
-            guard status.st_mode & S_IFMT == S_IFREG, status.st_nlink == 1 else {
+        if let status = SystemCall.information(of: name, in: directory) {
+            guard status.isUnsharedRegularFile else {
                 throw PricingCatalogError.fileOperationFailed(
                     "pricing catalog destination is not a regular file"
                 )
@@ -228,19 +204,14 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
 
     private func writeTemporaryCanonical(_ data: Data, directory: Int32) throws -> String {
         let name = ".tokenboard-pricing-\(UUID().uuidString).tmp"
-        let file = openat(
-            directory,
-            name,
-            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-            mode_t(0o600)
-        )
+        let file = SystemCall.createFile(name, in: directory)
         guard file >= 0 else {
             throw PricingCatalogError.fileOperationFailed("could not create temporary catalog")
         }
         var shouldRemove = true
         defer {
             SystemCall.close(file)
-            if shouldRemove { _ = unlinkat(directory, name, 0) }
+            if shouldRemove { _ = SystemCall.remove(name, in: directory) }
         }
         try data.withUnsafeBytes { rawBuffer in
             var offset = 0
@@ -257,7 +228,7 @@ final class POSIXPricingCatalogFileSystem: PricingCatalogFileSystem, @unchecked 
                 offset += result
             }
         }
-        guard fsync(file) == 0 else {
+        guard SystemCall.sync(file) == 0 else {
             throw PricingCatalogError.fileOperationFailed("could not sync temporary catalog")
         }
         shouldRemove = false

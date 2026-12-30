@@ -2,75 +2,7 @@
 import Dispatch
 import Foundation
 
-// The watcher speaks FSEvents' vocabulary. These are the values CoreServices gives the names it uses.
-let kFSEventStreamCreateFlagUseCFTypes = 0x01
-let kFSEventStreamCreateFlagNoDefer = 0x02
-let kFSEventStreamCreateFlagWatchRoot = 0x04
-let kFSEventStreamCreateFlagFileEvents = 0x10
-let kFSEventStreamEventFlagMustScanSubDirs = 0x01
-let kFSEventStreamEventFlagUserDropped = 0x02
-let kFSEventStreamEventFlagKernelDropped = 0x04
-let kFSEventStreamEventFlagEventIdsWrapped = 0x08
-let kFSEventStreamEventFlagHistoryDone = 0x10
-let kFSEventStreamEventFlagRootChanged = 0x20
-let kFSEventStreamEventIdSinceNow = UInt64.max
-
 typealias NativeEventStream = InotifyStream
-
-/// Drives inotify.
-///
-/// inotify keeps no history, so events have no IDs and a stream cannot replay what happened while none ran. A stream
-/// that takes over roots an earlier one watched reports them as changed instead, and the watcher rescans them.
-final class NativeEventStreamDriver: FSEventStreamDriving, @unchecked Sendable {
-    private let lock = NSLock()
-    private var previouslyWatchedRoots: Set<String> = []
-
-    func currentEventID() -> UInt64 { 0 }
-
-    func create(
-        configuration: FSEventStreamConfiguration,
-        callback: @escaping @Sendable (FSEventDriverBatch) -> Void
-    ) -> FSEventStreamHandle? {
-        let handle = FSEventStreamHandle(callback: callback)
-        guard let stream = InotifyStream(
-            roots: configuration.roots,
-            latency: configuration.latency,
-            maximumEvents: FSEventWatcher.maximumChangedPaths,
-            deliver: { [weak handle] in handle?.deliver($0) }
-        ) else {
-            handle.releaseCallbackContext()
-            return nil
-        }
-        handle.nativeStream = stream
-        return handle
-    }
-
-    func schedule(_ handle: FSEventStreamHandle, on queue: DispatchQueue) {
-        handle.nativeStream?.schedule(on: queue)
-    }
-
-    func start(_ handle: FSEventStreamHandle) -> Bool {
-        guard let stream = handle.nativeStream else { return false }
-        let unobservedRoots = lock.withLock { () -> [String] in
-            defer { previouslyWatchedRoots = Set(stream.roots) }
-            return stream.roots.filter(previouslyWatchedRoots.contains)
-        }
-        return stream.start(reportingChanged: unobservedRoots)
-    }
-
-    /// Nothing to do: whatever is still queued is covered by the rescan the next stream asks for.
-    func flushSync(_ handle: FSEventStreamHandle) {}
-
-    func stop(_ handle: FSEventStreamHandle) {
-        handle.nativeStream?.stop()
-    }
-
-    func invalidate(_ handle: FSEventStreamHandle) {}
-
-    func release(_ handle: FSEventStreamHandle) {
-        handle.nativeStream = nil
-    }
-}
 
 /// One inotify instance over whole directory trees.
 ///
@@ -80,7 +12,7 @@ final class NativeEventStreamDriver: FSEventStreamDriving, @unchecked Sendable {
 ///
 /// The watch table is built before the stream starts and then belongs to its queue; `lock` guards only what `start`
 /// and `stop` change from other threads.
-final class InotifyStream: @unchecked Sendable {
+final class InotifyStream: EventStream, @unchecked Sendable {
     private static let logger = CoreLogger(subsystem: "com.tokenboard.Tokenboard", category: "source-events")
     private static let treeEvents = UInt32(
         IN_MODIFY | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF
@@ -90,39 +22,24 @@ final class InotifyStream: @unchecked Sendable {
     private static let bufferSize = 64 * 1_024
 
     let roots: [String]
-    private let latency: TimeInterval
-    private let maximumEvents: Int
-    private let deliver: @Sendable (FSEventDriverBatch) -> Void
+    let batcher: EventBatcher
     private let descriptor: Int32
 
     private let lock = NSLock()
-    private var queue: DispatchQueue?
     private var source: (any DispatchSourceRead)?
     private var isStopped = false
 
     private var directories: [Int32: String] = [:]
-    private var pending: [FSEventDriverEvent] = []
-    private var pendingPaths: Set<String> = []
-    private var overflowed = false
-    private var lastDelivery: DispatchTime?
-    private var deliveryIsScheduled = false
     private var hasLoggedMissingWatch = false
 
-    init?(
-        roots: [String],
-        latency: TimeInterval,
-        maximumEvents: Int,
-        deliver: @escaping @Sendable (FSEventDriverBatch) -> Void
-    ) {
+    init?(roots: [String], batcher: EventBatcher) {
         descriptor = inotify_init1(Int32(IN_CLOEXEC | IN_NONBLOCK))
         guard descriptor >= 0 else {
             Self.logger.error("inotify is unavailable: error \(errno, privacy: .public)")
             return nil
         }
         self.roots = roots
-        self.latency = latency
-        self.maximumEvents = maximumEvents
-        self.deliver = deliver
+        self.batcher = batcher
         watchEverything()
     }
 
@@ -130,25 +47,17 @@ final class InotifyStream: @unchecked Sendable {
         if let source { source.cancel() } else { SystemCall.close(descriptor) }
     }
 
-    func schedule(on queue: DispatchQueue) {
-        lock.withLock { self.queue = queue }
-    }
-
     func start(reportingChanged changedRoots: [String]) -> Bool {
         lock.withLock {
-            guard let queue, source == nil, !isStopped else { return false }
+            guard let queue = batcher.queue, source == nil, !isStopped else { return false }
             let descriptor = descriptor
             let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
             source.setEventHandler { [weak self] in self?.readEvents() }
             source.setCancelHandler { SystemCall.close(descriptor) }
             self.source = source
             source.activate()
-            if !changedRoots.isEmpty {
-                queue.async { [weak self] in
-                    changedRoots.forEach { self?.report($0, flags: kFSEventStreamEventFlagRootChanged) }
-                    self?.deliverWhenDue()
-                }
-            }
+            changedRoots.forEach { batcher.report($0, flags: kFSEventStreamEventFlagRootChanged) }
+            batcher.start()
             return true
         }
     }
@@ -156,6 +65,7 @@ final class InotifyStream: @unchecked Sendable {
     func stop() {
         lock.withLock {
             isStopped = true
+            batcher.stop()
             source?.cancel()
         }
     }
@@ -181,7 +91,7 @@ final class InotifyStream: @unchecked Sendable {
                 }
             }
         }
-        deliverWhenDue()
+        batcher.deliverWhenDue()
     }
 
     private func process(watch: Int32, mask: UInt32, name: String) {
@@ -189,7 +99,7 @@ final class InotifyStream: @unchecked Sendable {
 
         if has(UInt32(IN_Q_OVERFLOW)) {
             // Directories may have come and gone unseen.
-            overflowed = true
+            batcher.reportOverflow()
             watchEverything()
             return
         }
@@ -202,7 +112,7 @@ final class InotifyStream: @unchecked Sendable {
             // A directory inside a tree is reported by its parent; only a root has to speak for itself.
             guard has(UInt32(IN_DELETE_SELF) | UInt32(IN_MOVE_SELF)), roots.contains(directory) else { return }
             stopWatchingTree(at: directory)
-            report(directory, flags: kFSEventStreamEventFlagRootChanged)
+            batcher.report(directory, flags: kFSEventStreamEventFlagRootChanged)
             return
         }
 
@@ -211,15 +121,15 @@ final class InotifyStream: @unchecked Sendable {
         if roots.contains(path) {
             guard appeared else { return }
             watchTree(at: path)
-            report(path, flags: kFSEventStreamEventFlagRootChanged)
+            batcher.report(path, flags: kFSEventStreamEventFlagRootChanged)
             return
         }
         guard isInsideRoot(path) else { return }
-        report(path)
+        batcher.report(path)
         guard has(UInt32(IN_ISDIR)) else { return }
         if appeared {
             // Files written before the new directory was watched raised no event of their own.
-            for file in watchTree(at: path) { report(file) }
+            for file in watchTree(at: path) { batcher.report(file) }
         } else if has(UInt32(IN_MOVED_FROM)) {
             stopWatchingTree(at: path)
         }
@@ -227,45 +137,6 @@ final class InotifyStream: @unchecked Sendable {
 
     private func isInsideRoot(_ path: String) -> Bool {
         roots.contains { path.hasPrefix($0 == "/" ? "/" : $0 + "/") }
-    }
-
-    // MARK: - Delivering
-
-    private func report(_ path: String, flags: Int = 0) {
-        guard !overflowed, pendingPaths.insert("\(flags):\(path)").inserted else { return }
-        guard pending.count < maximumEvents else {
-            overflowed = true
-            return
-        }
-        pending.append(FSEventDriverEvent(path: path, flags: UInt32(flags)))
-    }
-
-    /// Delivers at once after a quiet period and otherwise at most once per `latency`, as FSEvents does with
-    /// `kFSEventStreamCreateFlagNoDefer`.
-    private func deliverWhenDue() {
-        guard !pending.isEmpty || overflowed, !deliveryIsScheduled else { return }
-        let now = DispatchTime.now()
-        if let lastDelivery, now < lastDelivery + latency {
-            guard let queue = lock.withLock({ queue }) else { return }
-            deliveryIsScheduled = true
-            queue.asyncAfter(deadline: lastDelivery + latency) { [weak self] in
-                self?.deliveryIsScheduled = false
-                self?.deliverWhenDue()
-            }
-            return
-        }
-        guard !lock.withLock({ isStopped }) else { return }
-        let batch = FSEventDriverBatch(
-            events: pending,
-            overflowed: overflowed,
-            highestConsumedEventID: nil,
-            terminalEventID: nil
-        )
-        pending.removeAll()
-        pendingPaths.removeAll()
-        overflowed = false
-        lastDelivery = now
-        deliver(batch)
     }
 
     // MARK: - Watching
@@ -309,7 +180,7 @@ final class InotifyStream: @unchecked Sendable {
                     guard lstat(child, &information) == 0 else { continue }
                     if information.st_mode & S_IFMT == S_IFDIR { unvisited.append(child) } else { fallthrough }
                 default:
-                    if files.count <= maximumEvents { files.append(child) }
+                    if files.count <= batcher.maximumEvents { files.append(child) }
                 }
             }
         }

@@ -56,12 +56,16 @@ network_files=$(cd "$repository_root" && /usr/bin/grep -rlE \
   Sources | /usr/bin/sort)
 [[ "$network_files" == "$online_client" ]] \
   || fail "network APIs are used outside $online_client: $network_files"
-# On Linux, curl makes the same two requests, from one file.
+# On Linux and Windows the system's curl makes the same two requests, from one file each.
 linux_online_client="Sources/TokenboardLinuxSystem/GitHubChecks.swift"
-curl_files=$(cd "$repository_root" && /usr/bin/grep -rlE 'bin/(curl|wget)|"(curl|wget)"|g_socket_|soup_|g_network_' Sources \
+windows_online_client="Sources/TokenboardAppLogic/Online/CurlChecks.swift"
+windows_curl="Sources/TokenboardWindowsSystem/SystemCurl.swift"
+curl_files=$(cd "$repository_root" && /usr/bin/grep -rlE \
+    'bin/(curl|wget)|curl\.exe|"(curl|wget)"|g_socket_|soup_|g_network_|WinHttp|InternetOpen|WSASocket|URLDownload' Sources \
   | /usr/bin/sort)
-[[ "$curl_files" == "$linux_online_client" ]] \
-  || fail "Linux goes online outside $linux_online_client: $curl_files"
+[[ "$curl_files" == "$linux_online_client
+$windows_curl" ]] \
+  || fail "Linux or Windows goes online outside its one client: $curl_files"
 # These read a web address as readily as a file; each use is known to be given a file.
 content_reads=$(cd "$repository_root" && /usr/bin/grep -rnoE '(Data|String|Array|Dictionary)\(contentsOf: *[A-Za-z.]+' Sources \
   | /usr/bin/sed -E 's/:[0-9]+:/:/' | /usr/bin/sort)
@@ -72,6 +76,8 @@ Sources/TokenboardLinuxSystem/AutostartEntry.swift:String(contentsOf: file" ]] \
 online_addresses=$(/usr/bin/grep -ohE 'https?://[^"]+' \
   "$repository_root/$online_client" \
   "$repository_root/$linux_online_client" \
+  "$repository_root/$windows_online_client" \
+  "$repository_root/$windows_curl" \
   "$repository_root/Sources/TokenboardAppLogic/Online/PublishedRelease.swift" \
   "$repository_root/Sources/TokenboardCore/Pricing/PublishedPricingCatalog.swift" | /usr/bin/sort -u)
 [[ "$online_addresses" == 'https://api.github.com/repos/Typiqally/tokenboard/releases/latest

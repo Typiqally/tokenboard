@@ -237,7 +237,7 @@ public struct DatabaseMigrator {
         let standardized = backupDirectory.standardizedFileURL
         guard backupDirectory.isFileURL,
               backupDirectory.path == standardized.path,
-              isSinglePathComponent(standardized.lastPathComponent) else {
+              LocalPath.isSingleComponent(standardized.lastPathComponent) else {
             throw failure(SQLITE_CANTOPEN, "invalid migration backup directory")
         }
         let canonical = SystemCall.resolvingSystemLinks(standardized)
@@ -246,17 +246,12 @@ public struct DatabaseMigrator {
         defer { SystemCall.close(parent) }
 
         let name = canonical.lastPathComponent
-        let createResult = mkdirat(parent, name, S_IRWXU)
-        if createResult != 0, errno != EEXIST {
+        if SystemCall.createDirectory(name, in: parent) != 0, errno != EEXIST {
             throw posixFailure("unable to create migration backup directory")
         }
         try syncDirectory(parent, failureMessage: "unable to sync migration backup parent")
         try backupOperation(.didSyncBackupDirectoryEntry)
-        let directory = openat(
-            parent,
-            name,
-            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
-        )
+        let directory = SystemCall.openDirectory(name, in: parent)
         guard directory >= 0 else { throw posixFailure("unable to open migration backup directory") }
         defer { SystemCall.close(directory) }
         guard directoriesMatch(parent, parent), directoryIsLinked(directory),
@@ -298,15 +293,10 @@ public struct DatabaseMigrator {
         layout: BackupLayout
     ) throws -> CreatedBackup {
         let name = backupName(version)
-        guard DatabaseBackupNaming.isBackupFilename(name), isSinglePathComponent(name) else {
+        guard DatabaseBackupNaming.isBackupFilename(name), LocalPath.isSingleComponent(name) else {
             throw failure(SQLITE_CANTOPEN, "invalid migration backup name")
         }
-        let descriptor = openat(
-            directory,
-            name,
-            O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
-            S_IRUSR | S_IWUSR
-        )
+        let descriptor = SystemCall.createFile(name, in: directory)
         guard descriptor >= 0 else { throw posixFailure("unable to create migration backup") }
         var returned = false
         defer {
@@ -388,11 +378,11 @@ public struct DatabaseMigrator {
         )
         var written = 0
         while written < byteCount {
-            let result = pwrite(
+            let result = SystemCall.write(
                 descriptor,
                 serialized.advanced(by: written),
                 byteCount - written,
-                off_t(written)
+                at: Int64(written)
             )
             guard result > 0 else {
                 if result < 0, errno == EINTR { continue }
@@ -406,15 +396,13 @@ public struct DatabaseMigrator {
             throw failure(closeResult, "unable to close bounded migration backup image")
         }
 
-        var information = stat()
-        guard fstat(descriptor, &information) == 0,
-              information.st_mode & S_IFMT == S_IFREG,
-              information.st_nlink == 1,
-              information.st_size == off_t(byteCount) else {
+        guard let information = SystemCall.information(of: descriptor),
+              information.isUnsharedRegularFile,
+              information.size == Int64(byteCount) else {
             throw failure(SQLITE_CANTOPEN, "unsafe migration backup file")
         }
-        guard fsync(descriptor) == 0 else { throw posixFailure("unable to sync migration backup") }
-        guard fsync(directory) == 0 else { throw posixFailure("unable to sync migration backup directory") }
+        guard SystemCall.sync(descriptor) == 0 else { throw posixFailure("unable to sync migration backup") }
+        guard SystemCall.sync(directory) == 0 else { throw posixFailure("unable to sync migration backup directory") }
         let identity = try DatabaseBackupArtifact.validate(
             descriptor: descriptor,
             maximumBytes: maximumBackupBytes,
@@ -433,11 +421,7 @@ public struct DatabaseMigrator {
     ) throws -> [QuarantinedBackup] {
         let candidates = try listNames(in: directory).compactMap { name -> BackupCandidate? in
             guard DatabaseBackupNaming.isBackupFilename(name) else { return nil }
-            let descriptor = openat(
-                directory,
-                name,
-                O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
-            )
+            let descriptor = SystemCall.openFile(name, in: directory)
             guard descriptor >= 0 else { return nil }
             do {
                 let identity = try DatabaseBackupArtifact.validate(
@@ -495,42 +479,27 @@ public struct DatabaseMigrator {
     }
 
     private func listNames(in directory: Int32) throws -> [String] {
-        let duplicate = dup(directory)
-        guard duplicate >= 0,
-              lseek(duplicate, 0, SEEK_SET) >= 0,
-              let stream = fdopendir(duplicate) else {
-            if duplicate >= 0 { SystemCall.close(duplicate) }
+        guard let names = SystemCall.names(in: directory) else {
             throw posixFailure("unable to enumerate migration backups")
-        }
-        defer { closedir(stream) }
-        var names: [String] = []
-        while let entry = readdir(stream) {
-            let name = DirectoryEntry.name(of: entry)
-            if name != ".", name != ".." { names.append(name) }
         }
         return names
     }
 
     private func unlinkCreatedFile(_ descriptor: Int32, in directory: Int32, name: String) {
-        var descriptorInfo = stat()
-        guard fstat(descriptor, &descriptorInfo) == 0 else { return }
+        guard let descriptorInfo = SystemCall.information(of: descriptor) else { return }
         let candidates = ([name] + ((try? listNames(in: directory)) ?? [])).uniqued()
         for candidate in candidates {
-            var namedInfo = stat()
-            guard fstatat(directory, candidate, &namedInfo, AT_SYMLINK_NOFOLLOW) == 0,
-                  descriptorInfo.st_dev == namedInfo.st_dev,
-                  descriptorInfo.st_ino == namedInfo.st_ino else { continue }
+            guard let namedInfo = SystemCall.information(of: candidate, in: directory),
+                  descriptorInfo.isSameFile(as: namedInfo) else { continue }
             let quarantine = ".tokenboard-cleanup-\(UUID().uuidString.lowercased())"
             guard SystemCall.renameExclusively(in: directory, from: candidate, to: quarantine) == 0 else { continue }
-            var quarantinedInfo = stat()
-            var currentDescriptorInfo = stat()
-            guard fstat(descriptor, &currentDescriptorInfo) == 0,
-                  fstatat(directory, quarantine, &quarantinedInfo, AT_SYMLINK_NOFOLLOW) == 0,
+            guard let currentDescriptorInfo = SystemCall.information(of: descriptor),
+                  let quarantinedInfo = SystemCall.information(of: quarantine, in: directory),
                   sameRegularFile(currentDescriptorInfo, quarantinedInfo) else {
                 restoreQuarantine(quarantine, to: candidate, in: directory)
                 continue
             }
-            if unlinkat(directory, quarantine, 0) == 0 { _ = fsync(directory) }
+            if SystemCall.remove(quarantine, in: directory) == 0 { _ = SystemCall.sync(directory) }
             return
         }
     }
@@ -544,13 +513,12 @@ public struct DatabaseMigrator {
             if errno == ENOENT || errno == EEXIST { return nil }
             throw posixFailure("unable to quarantine migration backup")
         }
-        var quarantinedInfo = stat()
         guard let currentIdentity = try? DatabaseBackupArtifact.validate(
             descriptor: candidate.descriptor,
             maximumBytes: maximumBackupBytes,
             migrations: migrations
         ), currentIdentity == candidate.identity,
-        fstatat(directory, quarantine, &quarantinedInfo, AT_SYMLINK_NOFOLLOW) == 0,
+        let quarantinedInfo = SystemCall.information(of: quarantine, in: directory),
         candidate.identity.binds(quarantinedInfo) else {
             restoreQuarantine(quarantine, to: candidate.name, in: directory)
             return nil
@@ -563,7 +531,7 @@ public struct DatabaseMigrator {
         in directory: Int32
     ) throws {
         for (index, candidate) in quarantined.enumerated() {
-            guard unlinkat(directory, candidate.quarantineName, 0) == 0 else {
+            guard SystemCall.remove(candidate.quarantineName, in: directory) == 0 else {
                 restoreQuarantinedBackups(Array(quarantined[index...]), in: directory)
                 throw posixFailure("unable to prune migration backup")
             }
@@ -588,20 +556,15 @@ public struct DatabaseMigrator {
 
     private func restoreQuarantine(_ quarantine: String, to name: String, in directory: Int32) {
         _ = SystemCall.renameExclusively(in: directory, from: quarantine, to: name)
-        _ = fsync(directory)
+        _ = SystemCall.sync(directory)
     }
 
-    private func sameRegularFile(_ lhs: stat, _ rhs: stat) -> Bool {
-        lhs.st_mode & S_IFMT == S_IFREG
-            && rhs.st_mode & S_IFMT == S_IFREG
-            && lhs.st_nlink == 1
-            && rhs.st_nlink == 1
-            && lhs.st_dev == rhs.st_dev
-            && lhs.st_ino == rhs.st_ino
+    private func sameRegularFile(_ lhs: FileInformation, _ rhs: FileInformation) -> Bool {
+        lhs.isUnsharedRegularFile && rhs.isUnsharedRegularFile && lhs.isSameFile(as: rhs)
     }
 
     private func syncDirectory(_ descriptor: Int32, failureMessage: String) throws {
-        while fsync(descriptor) != 0 {
+        while SystemCall.sync(descriptor) != 0 {
             if errno == EINTR { continue }
             throw posixFailure(failureMessage)
         }
@@ -621,56 +584,39 @@ public struct DatabaseMigrator {
     }
 
     private func openDirectoryPathNoFollow(_ path: String) throws -> Int32 {
-        guard path.hasPrefix("/") else {
+        guard LocalPath.isAbsolute(path) else {
             throw failure(SQLITE_CANTOPEN, "invalid migration backup parent")
         }
-        let descriptor = SystemCall.open(
-            path,
-            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
-        )
+        let descriptor = SystemCall.openCanonicalDirectory(path)
         guard descriptor >= 0 else {
+            guard errno != ELOOP else { throw failure(SQLITE_CANTOPEN, "unsafe migration backup parent") }
             throw posixFailure("unable to open migration backup parent")
-        }
-        guard SystemCall.currentPath(of: descriptor) == path else {
-            SystemCall.close(descriptor)
-            throw failure(SQLITE_CANTOPEN, "unsafe migration backup parent")
         }
         return descriptor
     }
 
     private func directoriesMatch(_ lhs: Int32, _ rhs: Int32) -> Bool {
-        var left = stat()
-        var right = stat()
-        return fstat(lhs, &left) == 0
-            && fstat(rhs, &right) == 0
-            && left.st_mode & S_IFMT == S_IFDIR
-            && right.st_mode & S_IFMT == S_IFDIR
-            && left.st_nlink > 0
-            && right.st_nlink > 0
-            && left.st_dev == right.st_dev
-            && left.st_ino == right.st_ino
-            && left.st_nlink == right.st_nlink
+        guard let left = SystemCall.information(of: lhs), let right = SystemCall.information(of: rhs) else {
+            return false
+        }
+        return isSameLinkedDirectory(left, right)
+    }
+
+    private func isSameLinkedDirectory(_ lhs: FileInformation, _ rhs: FileInformation) -> Bool {
+        lhs.kind == .directory && rhs.kind == .directory
+            && lhs.linkCount > 0 && lhs.linkCount == rhs.linkCount
+            && lhs.isSameFile(as: rhs)
     }
 
     private func directoryIsLinked(_ descriptor: Int32) -> Bool {
-        var information = stat()
-        return fstat(descriptor, &information) == 0
-            && information.st_mode & S_IFMT == S_IFDIR
-            && information.st_nlink > 0
+        guard let information = SystemCall.information(of: descriptor) else { return false }
+        return information.kind == .directory && information.linkCount > 0
     }
 
     private func directoryName(_ name: String, in parent: Int32, binds descriptor: Int32) -> Bool {
-        var expected = stat()
-        var actual = stat()
-        return fstat(descriptor, &expected) == 0
-            && fstatat(parent, name, &actual, AT_SYMLINK_NOFOLLOW) == 0
-            && expected.st_mode & S_IFMT == S_IFDIR
-            && actual.st_mode & S_IFMT == S_IFDIR
-            && expected.st_nlink > 0
-            && actual.st_nlink > 0
-            && expected.st_dev == actual.st_dev
-            && expected.st_ino == actual.st_ino
-            && expected.st_nlink == actual.st_nlink
+        guard let expected = SystemCall.information(of: descriptor),
+              let actual = SystemCall.information(of: name, in: parent) else { return false }
+        return isSameLinkedDirectory(expected, actual)
     }
 
     private func name(
@@ -678,9 +624,7 @@ public struct DatabaseMigrator {
         in directory: Int32,
         binds identity: DatabaseBackupArtifactIdentity
     ) -> Bool {
-        var information = stat()
-        return fstatat(directory, name, &information, AT_SYMLINK_NOFOLLOW) == 0
-            && identity.binds(information)
+        SystemCall.information(of: name, in: directory).map(identity.binds) ?? false
     }
 
     private func corrupt(_ message: String) -> SQLiteFailure {
@@ -693,10 +637,6 @@ public struct DatabaseMigrator {
 
     private func posixFailure(_ message: String) -> SQLiteFailure {
         failure(SQLITE_IOERR, "\(message): \(String(cString: strerror(errno)))")
-    }
-
-    private func isSinglePathComponent(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
     }
 
 }

@@ -1,5 +1,8 @@
 import Dispatch
 import Foundation
+#if os(Windows)
+import CWindowsSupport
+#endif
 
 /// Reports when an entry of one directory is created, removed or renamed, or the directory itself is renamed.
 /// Changes inside an existing file are not reported.
@@ -8,6 +11,9 @@ import Foundation
 final class DirectoryChangeMonitor: @unchecked Sendable {
     #if canImport(Darwin)
     private let source: any DispatchSourceFileSystemObject
+    #elseif os(Windows)
+    private let gate: Gate
+    private let watcher: FolderWatcher
     #else
     private let source: any DispatchSourceRead
     #endif
@@ -23,6 +29,20 @@ final class DirectoryChangeMonitor: @unchecked Sendable {
         )
         source.setCancelHandler { SystemCall.close(descriptor) }
         source.setEventHandler(handler: onChange)
+        #elseif os(Windows)
+        defer { SystemCall.close(descriptor) }
+        guard let path = SystemCall.currentPath(of: descriptor) else { throw StartError(code: errno) }
+        let gate = Gate(queue: queue, onChange: onChange)
+        let name = (path as NSString).lastPathComponent
+        // Only the parent tells that the directory itself is renamed. A drive has none.
+        let parent = (path as NSString).deletingLastPathComponent
+        guard let watcher = FolderWatcher(handler: { gate.receive($0, directoryName: name) }) else {
+            throw StartError(code: errno)
+        }
+        guard watcher.add(descriptor: descriptor) == Gate.directory else { throw StartError(code: errno) }
+        if LocalPath.isAbsolute(parent), parent != path { _ = watcher.add(parent, subtree: false) }
+        self.gate = gate
+        self.watcher = watcher
         #else
         // Watching through the descriptor, not a path, keeps the watch on the directory that was checked.
         defer { SystemCall.close(descriptor) }
@@ -49,7 +69,57 @@ final class DirectoryChangeMonitor: @unchecked Sendable {
         let code: Int32
     }
 
+    #if os(Windows)
+    func start() { gate.open() }
+
+    func cancel() { watcher.stop() }
+
+    /// Holds changes back until `start`, then turns those that came together into one call.
+    private final class Gate: @unchecked Sendable {
+        /// The number of the first folder a watcher is given; any other is the parent.
+        static let directory: Int32 = 1
+
+        private let queue: DispatchQueue
+        private let onChange: @Sendable () -> Void
+        private let lock = NSLock()
+        private var isOpen = false
+        private var hasChanged = false
+
+        init(queue: DispatchQueue, onChange: @escaping @Sendable () -> Void) {
+            self.queue = queue
+            self.onChange = onChange
+        }
+
+        func open() {
+            lock.withLock { isOpen = true }
+            deliver()
+        }
+
+        func receive(_ change: FolderWatcher.Change, directoryName: String) {
+            if change.kind == tokenboard_change_pause {
+                deliver()
+                return
+            }
+            lock.withLock {
+                let isDirectory = change.folder == Self.directory
+                let isRename = change.kind == tokenboard_change_vanished
+                    && change.name.compare(directoryName, options: .caseInsensitive) == .orderedSame
+                if isDirectory || isRename { hasChanged = true }
+            }
+        }
+
+        private func deliver() {
+            let isDue = lock.withLock { () -> Bool in
+                guard isOpen, hasChanged else { return false }
+                hasChanged = false
+                return true
+            }
+            if isDue { queue.async(execute: onChange) }
+        }
+    }
+    #else
     func start() { source.activate() }
 
     func cancel() { source.cancel() }
+    #endif
 }

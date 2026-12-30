@@ -1,3 +1,4 @@
+#if !os(Windows)
 import Foundation
 
 enum DirectoryEntry {
@@ -9,3 +10,4 @@ enum DirectoryEntry {
         }
     }
 }
+#endif

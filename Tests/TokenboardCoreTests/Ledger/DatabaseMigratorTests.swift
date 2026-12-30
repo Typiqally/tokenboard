@@ -671,11 +671,9 @@ final class DatabaseMigratorTests: XCTestCase {
         let directory = try temporaryDirectory()
         let backup = directory.appending(path: "ledger-v1-100.sqlite")
         try validV1BackupBytes().write(to: backup)
-        let descriptor = open(backup.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
-        XCTAssertTrue(descriptor >= 0)
-        defer { if descriptor >= 0 { close(descriptor) } }
-        var original = stat()
-        XCTAssertEqual(fstat(descriptor, &original), 0)
+        let descriptor = try TestFile.open(backup)
+        defer { SystemCall.close(descriptor) }
+        let original = try XCTUnwrap(SystemCall.information(of: descriptor))
 
         XCTAssertThrowsError(try DatabaseBackupArtifact.validate(
             descriptor: descriptor,
@@ -683,12 +681,11 @@ final class DatabaseMigratorTests: XCTestCase {
             migrations: Migrations.all,
             afterDatabaseValidation: {
                 var byte: UInt8 = 0
-                XCTAssertEqual(pread(descriptor, &byte, 1, 100), 1)
+                XCTAssertEqual(SystemCall.read(descriptor, &byte, 1, at: 100), 1)
                 byte ^= 0xff
-                XCTAssertEqual(pwrite(descriptor, &byte, 1, 100), 1)
-                XCTAssertEqual(fsync(descriptor), 0)
-                var timestamps = [original.accessTime, original.modificationTime]
-                XCTAssertEqual(futimens(descriptor, &timestamps), 0)
+                XCTAssertEqual(SystemCall.write(descriptor, &byte, 1, at: 100), 1)
+                XCTAssertEqual(SystemCall.sync(descriptor), 0)
+                try TestFile.restoreModificationTime(of: descriptor, from: original)
             }
         ))
     }
@@ -700,11 +697,9 @@ final class DatabaseMigratorTests: XCTestCase {
         var invalidBytes = validBytes
         invalidBytes[100] ^= 0xff
         try invalidBytes.write(to: backup)
-        let descriptor = open(backup.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
-        XCTAssertTrue(descriptor >= 0)
-        defer { if descriptor >= 0 { close(descriptor) } }
-        var original = stat()
-        XCTAssertEqual(fstat(descriptor, &original), 0)
+        let descriptor = try TestFile.open(backup)
+        defer { SystemCall.close(descriptor) }
+        let original = try XCTUnwrap(SystemCall.information(of: descriptor))
 
         XCTAssertThrowsError(try DatabaseBackupArtifact.validate(
             descriptor: descriptor,
@@ -715,8 +710,7 @@ final class DatabaseMigratorTests: XCTestCase {
             },
             afterDatabaseValidation: {
                 try self.overwrite(descriptor: descriptor, with: invalidBytes)
-                var timestamps = [original.accessTime, original.modificationTime]
-                XCTAssertEqual(futimens(descriptor, &timestamps), 0)
+                try TestFile.restoreModificationTime(of: descriptor, from: original)
             }
         ))
     }
@@ -824,7 +818,7 @@ final class DatabaseMigratorTests: XCTestCase {
             case "regular": try Data("sentinel".utf8).write(to: target)
             case "symlink": try FileManager.default.createSymbolicLink(at: target, withDestinationURL: outside)
             case "hardlink": try FileManager.default.linkItem(at: outside, to: target)
-            default: XCTAssertEqual(mkfifo(target.path, S_IRUSR | S_IWUSR), 0)
+            default: try TestFile.makeSpecial(at: target)
             }
 
             let migrator = DatabaseMigrator(
@@ -863,7 +857,8 @@ final class DatabaseMigratorTests: XCTestCase {
         let fifo = backups.appending(path: "ledger-v1-12.sqlite")
         try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: outside)
         try FileManager.default.linkItem(at: outside, to: hardlink)
-        XCTAssertEqual(mkfifo(fifo.path, S_IRUSR | S_IWUSR), 0)
+        try TestFile.makeSpecial(at: fifo)
+        let fifoKind = try TestFile.information(fifo).kind
 
         try DatabaseMigrator(
             connection: connection,
@@ -874,9 +869,7 @@ final class DatabaseMigratorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: outside), Data("outside".utf8))
         XCTAssertTrue(FileManager.default.fileExists(atPath: symlink.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: hardlink.path))
-        var fifoInfo = stat()
-        XCTAssertEqual(lstat(fifo.path, &fifoInfo), 0)
-        XCTAssertEqual(fifoInfo.st_mode & S_IFMT, S_IFIFO)
+        XCTAssertEqual(try TestFile.information(fifo).kind, fifoKind)
     }
 
     func testBackupDirectoryReplacementFailsBeforeSchemaWriteAndCleansCreatedArtifact() throws {
@@ -991,6 +984,7 @@ final class DatabaseMigratorTests: XCTestCase {
     }
 
     func testFinalBindingFailureRestoresBothOriginalBackupsAndCleansCreatedBackup() throws {
+        try TestFile.skipUnlessOpenFoldersCanMove()
         let directory = try temporaryDirectory()
         let database = directory.appending(path: "ledger.sqlite")
         let backups = directory.appending(path: "Backups")
@@ -1374,11 +1368,11 @@ final class DatabaseMigratorTests: XCTestCase {
         var offset = 0
         try data.withUnsafeBytes { bytes in
             while offset < data.count {
-                let result = pwrite(
+                let result = SystemCall.write(
                     descriptor,
                     bytes.baseAddress!.advanced(by: offset),
                     data.count - offset,
-                    off_t(offset)
+                    at: Int64(offset)
                 )
                 guard result > 0 else {
                     if result < 0, errno == EINTR { continue }
@@ -1387,7 +1381,8 @@ final class DatabaseMigratorTests: XCTestCase {
                 offset += result
             }
         }
-        XCTAssertEqual(ftruncate(descriptor, off_t(data.count)), 0)
-        XCTAssertEqual(fsync(descriptor), 0)
+        // The images are equally long, so there is nothing to cut off.
+        XCTAssertEqual(SystemCall.information(of: descriptor)?.size, Int64(data.count))
+        XCTAssertEqual(SystemCall.sync(descriptor), 0)
     }
 }

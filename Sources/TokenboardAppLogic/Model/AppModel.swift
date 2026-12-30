@@ -16,7 +16,9 @@ package final class AppModel {
     package private(set) var settingsState: AppSettingsState {
         didSet { settingsObservers.forEach { $0() } }
     }
-    package private(set) var discordPresenceEnabled: Bool
+    package private(set) var discordPresenceEnabled: Bool {
+        didSet { if discordPresenceEnabled != oldValue { settingsObservers.forEach { $0() } } }
+    }
     package private(set) var projectTrackingEnabled: Bool
     package var gitLineCountingEnabled: Bool
     private(set) var isBackfillingWorkPatternHistory = false
@@ -235,7 +237,7 @@ package final class AppModel {
         observer(state)
     }
 
-    /// Runs `observer` after every change of `settingsState`, for what is drawn without SwiftUI.
+    /// Runs `observer` after every change of `settingsState` or of sharing on Discord, for what is drawn without SwiftUI.
     package func observeSettings(_ observer: @escaping @MainActor () -> Void) { settingsObservers.append(observer) }
 
     /// Runs `observer` now and whenever this part of the published state becomes a different value.

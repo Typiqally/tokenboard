@@ -231,6 +231,8 @@ public struct PricingCatalogValidator: Sendable {
     }
 
     private func validateOrigin(_ origin: CatalogOrigin) throws {
+        // Foundation on Windows reads a backslash as a slash, so it is gone once the URL is parsed.
+        guard !origin.url.contains("\\") else { throw PricingCatalogValidationError.invalidOrigin }
         let components = try validatedURLComponents(origin.url)
         let host = components.host?.lowercased() ?? ""
         switch origin.kind {
