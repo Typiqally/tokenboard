@@ -21,6 +21,14 @@ final class MenuTests: XCTestCase {
             "Count Lines from Git", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
         XCTAssertEqual(commands(mac), commands(linux), "the same choices behind the words")
+
+        let windows = SettingsMenu.entries(settings(), wording: .windows, statusValue: SystemWording.windows.statusValue)
+        XCTAssertEqual(windows.compactMap(\.title), [
+            "Tooltip Shows", "Headline", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders",
+            "Workload", "Notifications", "Start with Windows", "Track Projects", "Delete Project Detail…",
+            "Count Lines from Git", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
+        ])
+        XCTAssertEqual(commands(mac), commands(windows), "the same choices behind the words")
     }
 
     func testTheStatusValueIsLeftOutWithoutAPlaceForIt() {
@@ -42,10 +50,12 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(TrayGlyph.name(.system("hourglass")), TrayGlyph.dial(0))
     }
 
-    func testLinuxWordsNameNothingFromTheMac() {
-        let text = String(describing: SettingsMenu.entries(settings(denied: true), wording: .linux, statusValue: SystemWording.linux.statusValue))
-        for word in ["macOS", "Finder", "System Settings", "Menu Bar", "⌘", "⚙︎"] {
-            XCTAssertFalse(text.contains(word), word)
+    func testOtherSystemsWordsNameNothingFromTheMac() {
+        for wording in [SystemWording.linux, .windows] {
+            let text = String(describing: SettingsMenu.entries(settings(denied: true), wording: wording, statusValue: wording.statusValue))
+            for word in ["macOS", "Finder", "System Settings", "Menu Bar", "⌘"] + (wording == .linux ? ["⚙︎"] : []) {
+                XCTAssertFalse(text.contains(word), "\(word) in \(wording.statusValue)")
+            }
         }
     }
 

@@ -1,16 +1,17 @@
-#if os(Linux)
+#if !canImport(CoreServices)
 import Dispatch
 import Foundation
 import XCTest
 @testable import TokenboardCore
 
-/// Runs the watcher on real inotify events with its metadata reconciliation off, so nothing else can find a change.
-final class InotifyStreamTests: XCTestCase {
+/// Runs the watcher on the real events of a system without FSEvents, with its metadata reconciliation off, so nothing
+/// else can find a change.
+final class EventStreamTests: XCTestCase {
     private var directory: URL!
     private var root: URL!
 
     override func setUpWithError() throws {
-        directory = canonicalTestTemporaryDirectory.appending(path: "tokenboard-inotify-\(UUID().uuidString)")
+        directory = canonicalTestTemporaryDirectory.appending(path: "tokenboard-events-\(UUID().uuidString)")
         root = directory.appending(path: "logs").standardizedFileURL
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
@@ -121,7 +122,7 @@ final class InotifyStreamTests: XCTestCase {
         await changes.assertReported(root)
     }
 
-    /// inotify cannot replay what happened between two streams, so the next one has to ask for a rescan.
+    /// Neither system can replay what happened between two streams, so the next one has to ask for a rescan.
     func testARestartAsksToRescanOnlyTheRootsItKept() async throws {
         let added = directory.appending(path: "added").standardizedFileURL
         try makeFolder(added)
@@ -141,6 +142,7 @@ final class InotifyStreamTests: XCTestCase {
         XCTAssertFalse(second.reported.contains(added))
     }
 
+    #if os(Linux)
     func testAFullKernelQueueAsksForARescanAndKeepsWatching() async throws {
         let limit = try XCTUnwrap(Int(String(
             contentsOfFile: "/proc/sys/fs/inotify/max_queued_events", encoding: .utf8
@@ -150,11 +152,11 @@ final class InotifyStreamTests: XCTestCase {
         let batches = AsyncStream<FSEventDriverBatch>.makeStream()
         let stream = try XCTUnwrap(InotifyStream(
             roots: [root.path],
-            latency: 0.01,
-            maximumEvents: 64,
-            deliver: { batches.continuation.yield($0) }
+            batcher: EventBatcher(
+                latency: 0.01, maximumEvents: 64, deliver: { batches.continuation.yield($0) }
+            )
         ))
-        stream.schedule(on: queue)
+        stream.batcher.schedule(on: queue)
         // Held until the queue is full.
         queue.suspend()
         XCTAssertTrue(stream.start(reportingChanged: []))
@@ -186,6 +188,7 @@ final class InotifyStreamTests: XCTestCase {
         for _ in 0..<100 where try count() >= before + 25 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertLessThan(try count(), before + 25)
     }
+    #endif
 
     // MARK: - Helpers
 

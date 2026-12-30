@@ -55,4 +55,21 @@ package enum UserDirectories {
         value.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil } ?? fallback()
     }
 }
+#elseif os(Windows)
+import Foundation
+
+package enum UserDirectories {
+    /// Where the ledger is, for the app and the command alike. `LOCALAPPDATA` stays on this computer, where the logs
+    /// are, instead of following the user to others.
+    package static func tokenboard(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        let data = environment["LOCALAPPDATA"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local")
+        return data.appending(path: "Tokenboard").standardizedFileURL
+    }
+
+    /// Windows closes a profile's folders to other users, and what is made in them follows.
+    package static func makePrivate(_ folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+}
 #endif

@@ -370,6 +370,23 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertNotNil(harness.preferences.workloadState(now: harness.clock.now).breakDue.snoozedUntil)
     }
 
+    /// The Windows and Linux apps draw from this, so it has to come after the assessment is made anew.
+    func testObserversSeeTheNewAssessmentAfterAnActionAndAfterASetting() async throws {
+        let harness = try GuardHarness(scenario: .breakDue)
+        await harness.load()
+        var shown: [WorkloadNudgeKind?] = []
+        harness.controller.observeSettings { [controller = harness.controller, clock = harness.clock] _ in
+            shown.append(controller.assessment(at: clock.now)?.nudge?.kind)
+        }
+        XCTAssertEqual(shown, [.breakDue])
+        await harness.controller.apply(.toggleBreakReminders)
+        XCTAssertEqual(shown, [.breakDue, nil])
+        await harness.controller.apply(.toggleBreakReminders)
+        XCTAssertEqual(shown, [.breakDue, nil, .breakDue])
+        await harness.controller.performAction(for: .breakDue)
+        XCTAssertEqual(shown, [.breakDue, nil, .breakDue, nil])
+    }
+
     // MARK: Rendering
 
     /// Renders the real popover in the five approved states for comparison with the mockup.

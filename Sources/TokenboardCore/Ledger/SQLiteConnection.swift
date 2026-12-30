@@ -102,7 +102,9 @@ public final class SQLiteConnection {
         var readCount = 0
         var hasher = ContentDigest()
         while readCount < byteCount {
-            let result = pread(descriptor, bytes.advanced(by: readCount), byteCount - readCount, off_t(readCount))
+            let result = SystemCall.read(
+                descriptor, bytes.advanced(by: readCount), byteCount - readCount, at: Int64(readCount)
+            )
             guard result > 0 else {
                 if result < 0, errno == EINTR { continue }
                 sqlite3_free(allocation)
@@ -148,12 +150,21 @@ public final class SQLiteConnection {
         )
     }
 
+    /// Reads the open file itself, whatever its name leads to by now.
     static func immutableDescriptor(_ descriptor: Int32) throws -> SQLiteConnection {
-        try SQLiteConnection(
+        #if os(Windows)
+        // An open file has no name of its own here, so it is read into memory.
+        guard let size = SystemCall.information(of: descriptor)?.size, let byteCount = Int(exactly: size) else {
+            throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to read the database's size")
+        }
+        return try recoveryConnection(descriptor: descriptor, byteCount: byteCount, maximumBytes: byteCount)
+        #else
+        return try SQLiteConnection(
             filename: "file:/dev/fd/\(descriptor)?immutable=1",
             flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
             configureForLedger: false
         )
+        #endif
     }
 
     func writeSerializedDatabase(to descriptor: Int32, maximumBytes: Int) throws {
@@ -173,12 +184,12 @@ public final class SQLiteConnection {
                     : "unable to access the serialized recovery image"
             )
         }
-        guard ftruncate(descriptor, 0) == 0 else {
+        guard SystemCall.truncate(descriptor) == 0 else {
             throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to truncate staged recovery image")
         }
         var written = 0
         while written < count {
-            let result = pwrite(descriptor, bytes.advanced(by: written), count - written, off_t(written))
+            let result = SystemCall.write(descriptor, bytes.advanced(by: written), count - written, at: Int64(written))
             guard result > 0 else {
                 if result < 0, errno == EINTR { continue }
                 throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to write staged recovery image")

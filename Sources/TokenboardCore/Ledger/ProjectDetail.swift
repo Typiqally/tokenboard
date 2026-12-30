@@ -20,9 +20,15 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
     public let label: String
 
     public init?(_ rawPath: String) {
-        guard rawPath.hasPrefix("/"), rawPath.utf8.count <= Self.maximumPathBytes else { return nil }
+        guard rawPath.utf8.count <= Self.maximumPathBytes else { return nil }
+        // A log from Windows names its folders the Windows way, wherever it is read.
+        let isOnServer = rawPath.hasPrefix("\\\\")
+        let path = isOnServer || WindowsPath.hasDrive(rawPath) ? WindowsPath.normalized(rawPath) : rawPath
+        // The drive is no folder and never becomes a label.
+        let root = isOnServer ? "//" : WindowsPath.hasDrive(path) ? String(path.prefix(3)) : "/"
+        guard path.hasPrefix(root) else { return nil }
         var parts: [Substring] = []
-        for part in rawPath.split(separator: "/") {
+        for part in path.dropFirst(root.count).split(separator: "/") {
             switch part {
             case ".": continue
             case "..": if !parts.isEmpty { parts.removeLast() }
@@ -41,8 +47,8 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
                 .prefix(Self.maximumLabelLength)
         ))
         guard !label.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        normalizedPath = "/" + parts.joined(separator: "/")
-        projectPath = "/" + project.joined(separator: "/")
+        normalizedPath = root + parts.joined(separator: "/")
+        projectPath = root + project.joined(separator: "/")
         self.label = label
     }
 
@@ -67,7 +73,7 @@ public struct ProjectWorkingDirectory: Equatable, Sendable {
         return parts
     }
 
-    /// A home directory (`/Users/<name>`, `/home/<name>`) or the root is never taken for a repository, so a
+    /// A home directory (`/Users/<name>`, `C:/Users/<name>`, `/home/<name>`) or the root is never taken for a repository, so a
     /// global `~/.claude/worktrees` can neither merge unrelated work nor show the account name as a project.
     private static func isRepository(_ parts: ArraySlice<Substring>) -> Bool {
         guard let first = parts.first else { return false }

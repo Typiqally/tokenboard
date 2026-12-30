@@ -1,11 +1,12 @@
 import Foundation
 
 package actor DiscordIPCClient: DiscordPresenceClient {
-    private let environment: [String: String]?
+    private let addresses: [String]?
     private var connection: DiscordSocketConnection?
 
-    package init(environment: [String: String]? = nil) {
-        self.environment = environment
+    /// Tries `addresses` in order, or without them wherever Discord listens on this system.
+    package init(addresses: [String]? = nil) {
+        self.addresses = addresses
     }
 
     package func connect(applicationID: String) async throws {
@@ -13,8 +14,8 @@ package actor DiscordIPCClient: DiscordPresenceClient {
             throw DiscordPresenceClientError.invalidConfiguration
         }
         await disconnect()
-        let candidates = DiscordIPCEndpointDiscovery.candidates(
-            environment: environment ?? ProcessInfo.processInfo.environment
+        let candidates = addresses ?? DiscordIPCEndpointDiscovery.candidates(
+            environment: ProcessInfo.processInfo.environment
         )
         let opened = try await Task.detached(priority: .utility) {
             try DiscordSocketConnection.open(candidates: candidates)
@@ -62,7 +63,7 @@ package actor DiscordIPCClient: DiscordPresenceClient {
         guard let connection else { throw DiscordPresenceClientError.discordNotRunning }
         let message = try DiscordRPCMessage.activity(
             activity,
-            processID: getpid(),
+            processID: ProcessInfo.processInfo.processIdentifier,
             nonce: UUID().uuidString.lowercased()
         )
         let frame = try DiscordIPCFrameCodec.encode(opcode: .frame, payload: message)
@@ -83,31 +84,21 @@ package actor DiscordIPCClient: DiscordPresenceClient {
 }
 
 private final class DiscordSocketConnection: @unchecked Sendable {
-    private let descriptorLock = NSLock()
     private let writeLock = NSLock()
-    private var descriptor: Int32
+    private let connection: LocalConnection
 
-    private init(descriptor: Int32) {
-        self.descriptor = descriptor
+    private init(_ connection: LocalConnection) {
+        self.connection = connection
     }
 
     static func open(candidates: [String]) throws -> DiscordSocketConnection {
         var foundOwnedSocket = false
-        for path in candidates {
-            var metadata = stat()
-            guard lstat(path, &metadata) == 0,
-                  metadata.st_mode & S_IFMT == S_IFSOCK,
-                  metadata.st_uid == geteuid() else { continue }
-            foundOwnedSocket = true
-
-            let descriptor = LocalSocket.open()
-            guard descriptor >= 0 else { continue }
-            guard LocalSocket.connect(descriptor, to: path),
-                  LocalSocket.peerUserID(descriptor) == geteuid() else {
-                LocalSocket.close(descriptor)
-                continue
+        for address in candidates {
+            switch LocalConnection.connect(to: address) {
+            case let .connected(connection): return DiscordSocketConnection(connection)
+            case .failed: foundOwnedSocket = true
+            case .unavailable: continue
             }
-            return DiscordSocketConnection(descriptor: descriptor)
         }
         throw foundOwnedSocket
             ? DiscordPresenceClientError.connectionFailed
@@ -116,13 +107,11 @@ private final class DiscordSocketConnection: @unchecked Sendable {
 
     func send(_ data: Data) throws {
         try writeLock.withLock {
-            let descriptor = try activeDescriptor()
             try data.withUnsafeBytes { rawBuffer in
                 guard var pointer = rawBuffer.baseAddress else { return }
                 var remaining = rawBuffer.count
                 while remaining > 0 {
-                    let written = LocalSocket.send(descriptor, pointer, remaining)
-                    if written < 0, errno == EINTR { continue }
+                    let written = connection.send(pointer, remaining)
                     guard written > 0 else {
                         throw DiscordPresenceClientError.connectionFailed
                     }
@@ -174,16 +163,9 @@ private final class DiscordSocketConnection: @unchecked Sendable {
         return frame
     }
 
+    /// Waits for a write under way, so that a frame is sent whole or not at all.
     func close() {
-        writeLock.withLock {
-            let descriptor = descriptorLock.withLock { () -> Int32 in
-                let current = self.descriptor
-                self.descriptor = -1
-                return current
-            }
-            guard descriptor >= 0 else { return }
-            LocalSocket.shutdownAndClose(descriptor)
-        }
+        writeLock.withLock { connection.shutDown() }
     }
 
     private func readExactly(
@@ -191,30 +173,19 @@ private final class DiscordSocketConnection: @unchecked Sendable {
         timeoutMilliseconds: Int32?
     ) throws -> Data {
         guard count > 0 else { return Data() }
-        let descriptor = try activeDescriptor()
         var result = Data(count: count)
         var offset = 0
         try result.withUnsafeMutableBytes { rawBuffer in
             guard let baseAddress = rawBuffer.baseAddress else { return }
             while offset < count {
-                if let timeoutMilliseconds,
-                   !LocalSocket.waitUntilReadable(descriptor, timeoutMilliseconds: timeoutMilliseconds) {
-                    throw DiscordPresenceClientError.connectionFailed
-                }
-                let received = LocalSocket.receive(descriptor, baseAddress.advanced(by: offset), count - offset)
-                if received < 0, errno == EINTR { continue }
-                guard received > 0 else {
+                guard case let .bytes(received) = connection.receive(
+                    baseAddress.advanced(by: offset), count - offset, timeoutMilliseconds: timeoutMilliseconds
+                ) else {
                     throw DiscordPresenceClientError.connectionFailed
                 }
                 offset += received
             }
         }
         return result
-    }
-
-    private func activeDescriptor() throws -> Int32 {
-        let current = descriptorLock.withLock { descriptor }
-        guard current >= 0 else { throw DiscordPresenceClientError.connectionFailed }
-        return current
     }
 }

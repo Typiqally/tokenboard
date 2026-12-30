@@ -315,7 +315,12 @@ final class AppModelLifecycleTests: XCTestCase {
                 )
             ]
         ))
-        await waitUntil { await setup.query.calls() == callsBeforeEvent + 1 }
+        // Published after the query, so its call count alone comes too early.
+        await waitUntil {
+            if case .warning = setup.model.state.sourceHealth[.codex] { true } else { false }
+        }
+        let callsAfterEvent = await setup.query.calls()
+        XCTAssertEqual(callsAfterEvent, callsBeforeEvent + 1)
 
         guard case let .healthy(fileCount, _) = setup.model.state.sourceHealth[.claudeCode] else {
             return XCTFail("successful provider was not healthy")

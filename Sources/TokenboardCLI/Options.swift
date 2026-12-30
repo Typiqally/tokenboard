@@ -25,7 +25,7 @@ struct Options: Equatable {
 
       --claude FOLDER   First import Claude Code logs from FOLDER, for example ~/.claude/projects
       --codex FOLDER    First import Codex logs from FOLDER, for example ~/.codex/sessions
-      --data FOLDER     Keep the ledger in FOLDER instead of $XDG_DATA_HOME/tokenboard
+      --data FOLDER     Keep the ledger in FOLDER instead of \(defaultDataFolderName)
       --catalog FILE    Take prices from FILE instead of the installed catalog
       --help            Show this text
 
@@ -61,4 +61,10 @@ struct Options: Equatable {
         }
         return .today(options)
     }
+
+    #if os(Windows)
+    private static let defaultDataFolderName = "%LOCALAPPDATA%\\Tokenboard"
+    #else
+    private static let defaultDataFolderName = "$XDG_DATA_HOME/tokenboard"
+    #endif
 }

@@ -1,15 +1,15 @@
 # Linux and Windows
 
-Written 22 December 2026, after porting the core to Linux. Updated 30 December 2026, after building the Linux app.
+Written 22 December 2026, after porting the core to Linux. Updated 30 December 2026, after building the Linux and Windows apps.
 
 ## Recommendation
 
-Stay in Swift and write the logic once. Keep the macOS interface as it is and write a thin one for each other system: GTK 4 on Linux, and later a native one on Windows. Do them in this order:
+Stay in Swift and write the logic once. Keep the macOS interface as it is and write a thin one for each other system: GTK 4 on Linux, and Windows' own interfaces on Windows. It was done in this order:
 
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
 3. Built: the Linux app in GTK 4, installed from one file. The first-run and recovery screens are shared with macOS. Before a release it needs a try on real desktops; see [what is left](#what-is-left).
-4. Port the core to Windows, then add the Windows shell.
+4. The core and the app logic are done on Windows. The app is built and installed from one file, and CI installs it, works it and removes it on Windows 11 and Windows Server 2022. Before a release it needs a try on a real computer; see [what is left on Windows](#what-is-left-on-windows).
 
 | Part | Lines | Written |
 |---|---|---|
@@ -89,20 +89,89 @@ For the GTK app, run Swift's main actor from GTK's loop: watch the descriptor fr
 
 Not measured: a real desktop with a graphics card, a tray icon, and Orca itself. The screen reader result is the accessibility tree that Orca reads.
 
-## What Windows needs beyond this
+## Windows
 
-Swift itself supports Windows. The core does not build there yet, because it relies on POSIX calls that Windows lacks:
+`TokenboardCore`, `TokenboardAppLogic`, the `tokenboard` command and the app build on Windows with Swift 6.4.4. Data goes in `%LOCALAPPDATA%\Tokenboard`. It needs Windows 10 version 1809 or later.
 
-| Area | Today | On Windows |
+### The app
+
+```text
+Sources/CWindowsUI/               every call to Windows, in C++, behind a header without Windows types
+Sources/TokenboardWindowsSystem/  the loop, notifications, screen lock, start with Windows, online checks; no window
+Sources/TokenboardWindows/        the views, the popover, the setup window, dialogs and menus
+Resources/Windows/                the manifest and the installer's script
+```
+
+**Look.** The same popover as on macOS, in Windows' colours, type and icons, beside the notification icon. A click on the icon opens it, a click elsewhere or Escape closes it. The first start and a damaged ledger have an ordinary window of their own. The menus are Windows' own; dialogs are drawn like the rest.
+
+**Views.** `Toolkit` is a small set of views: text, pictures, rows, columns, tables, buttons and scrolling. They are built from the shared presentation and replaced only when it changes. The window keeps what has to last, such as the keyboard's place. Every view a user can read or press is told to screen readers through UI Automation.
+
+**Footprint.** The popover's window and Direct2D exist only while it is open. Drawing is in software: a small window that rarely changes is not worth the memory of a graphics driver. Windows wakes the app for its events; the only timer of its own waits for midnight.
+
+**Main actor.** Swift's main queue is served from Windows' message loop with the two undocumented functions named in [the trial](#the-toolkit-trial). `SystemPartsTests` checks them and that the loop sleeps. Menus and pickers run a loop of their own, so they are opened from the loop and never from a task.
+
+**Going online.** `CurlChecks` runs the `curl.exe` that comes with Windows, with the rules of Linux's `GitHubChecks`. It is in the shared code, so Linux can use it too.
+
+**Packaging.** `Scripts/package-windows.ps1 <version>` makes one installer. It installs for the signed-in user without an administrator, and asks a running copy to end first. Removing the app keeps the history. It is not signed, so Windows warns when it is downloaded.
+
+**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory or 32 threads. It also fails when the app goes online before the user agreed. In between, `Scripts/windows-desktop-tools.ps1` uses the desktop with a real mouse: a notification, the icon behind the arrow and on the taskbar, both menus, a click elsewhere, Enter, dark mode, a scaled screen, a restart of File Explorer and Quit. The pictures it takes are kept with the run.
+
+It passed on 30 December 2026. The program is 88 MB, the installer 21 MB.
+
+| | With only the icon | With the window open |
 |---|---|---|
-| Ledger backup, migration and recovery; pricing folder | `openat`, `fstatat`, `unlinkat`, `mkdirat` relative to an open folder, with owner and mode checks | File handles opened with `FILE_FLAG_OPEN_REPARSE_POINT`, file IDs in place of inode numbers, access control lists in place of modes |
-| Exclusive rename | `renameatx_np`, `renameat2` | `SetFileInformationByHandle` without the replace flag |
-| Reading a log safely | no symbolic links in any part of the path | Also junctions and other reparse points |
-| Running git | `posix_spawn` in its own process group, `poll`, signals | `CreateProcess` in a job object, so the whole tree can be ended |
-| File events | FSEvents, inotify | `ReadDirectoryChangesW`, which watches a whole tree with one handle |
-| Paths | `/` at the start means absolute | Drive letters, backslashes, names that ignore case |
-| SQLite | system library | Bundled, because Windows has none to link to |
+| Windows Server 2022 and 2025 | 0.0 to 0.1% CPU, 5 to 6 MB, 11 threads | 9.5 to 10 MB |
+| Windows 11 on Arm, through its translation of x64 programs | 0.0 to 0.1% CPU, 15 to 30 MB, 12 to 14 threads | 22 to 37 MB |
 
-The first row is the largest. About 100 lines in six files call POSIX directly, and the recovery code depends on their exact guarantees. Move those calls behind a small folder type first, on macOS and Linux with their tests, then write the Windows version. Do not start by adding `#if os(Windows)` to the recovery code.
+### How the core does it
 
-The interface adds a notification-area icon and native views. GTK also runs on Windows, but it does not look native there and has to be shipped with the app; decide when the core builds.
+The logic is the same code as on macOS and Linux. What differs is behind the `Platform` folders, over a small C target, `CWindowsSupport`:
+
+| Area | On Windows |
+|---|---|
+| Files relative to an open folder | `NtCreateFile` with the folder's handle, refusing every link, junction and other reparse point; file IDs in place of inode numbers; an access list for the owner alone in place of modes |
+| Rename and remove | By handle, and only over an existing file when asked to |
+| Running git | `CreateProcess` in a job object, so the whole tree ends together, with only the wanted handles inherited |
+| File events | `ReadDirectoryChangesExW`: one watch for each log folder and one for its parent, on one sleeping thread |
+| Discord | A named pipe, used only when its owner is the same user |
+| Hashing and random numbers | Windows' own CNG |
+| SQLite | Built in, from the copy the Swift project uses, because the one in Windows differs with its version |
+
+### Windows limits
+
+- **Folders on another computer, WSL's included,** may report no changes. The periodic check finds them: 5 seconds for recent files, 15 minutes for new ones.
+- **No event history.** As on Linux, a restart rescans the folders.
+- **Menus have no tooltips,** so an item that is greyed out, such as Discord in a build without its number, does not say why.
+- **arm64 has not been built.** Swift supports it; CI builds x64, which Windows 11 also runs on arm64.
+
+### What is left on Windows
+
+- `package-windows.ps1` depends on a switch of the SQLite package. That package asks for the shared copy of Swift's library, which clashes with the one inside the program, and leaves it out only for one of its own CI jobs, by name. Check it when that package's version changes.
+- Only seen on virtual machines. There Windows 11 rounds no corners, so those of the popover are still to be seen.
+- Not seen working yet, only read and compiled: dialogs over a window that closes, a second screen, and noticing that Discord starts or ends.
+- When notifications are turned off in Windows Settings, the menu does not say so. The app knows it and can open that page; the words are missing in `SystemWording.windows`.
+- A try on Windows 11 on a real computer: with an x64 processor, two screens, a graphics card, Narrator and Discord.
+- Signing the installer, which needs a certificate. Until then SmartScreen warns about it.
+
+### Toolkit
+
+The same small view (nine lines of text and a chart of 24 bars, made-up numbers) was built from Swift with three toolkits and measured on 2026-12-30. Each program sat in the notification area for a while, opened its window, and closed it again. Memory is what the program alone uses (private working set). Each was measured twice, with nearly the same result except for GTK, where both are given.
+
+| | Win32, Direct2D and DirectWrite | WinUI 3 | GTK 4 |
+|---|---|---|---|
+| Memory: icon only / open / closed again | 1.9 / 4.0 / 2.5 MB | 8.2 / 13.0 / 12.9 MB | 13.0 / 14.2 / 14.2 and 9.0 / 10.2 / 10.2 MB |
+| Threads: icon only / closed again | 4 / 1 | 15 / 18 | 18 / 13 |
+| CPU while idle | 0.0% | 0.0% | 0.0% |
+| To ship, besides Swift's own libraries | Nothing | Bindings of about 120 MB in the program, and Microsoft's runtime (60 MB installer) | 29 libraries, 35 MB |
+| Release build | 11 seconds | 16 minutes | Seconds, after installing GTK |
+| Looks like Windows | What we draw | Yes | No |
+| Screen readers | We write the UI Automation provider | Built in | Has to be switched on |
+| Swift support | Windows' own C interface | A community package tied to a preview of an old runtime | Same C interface as on Linux |
+
+Swift's libraries add 56 MB, 22 MB compressed, to each of them; 37 MB is Unicode data. Building them into the program makes no difference in size, but leaves one file, and used slightly less memory (1.6 / 3.6 / 2.1 MB).
+
+**Recommendation: Win32, with Direct2D and DirectWrite.** It uses a quarter of the memory of WinUI 3 while waiting, gives most of what the window took back when it closes, and needs nothing installed. The menus and the notification icon are Windows' own. The price is that the popover's layout, focus and UI Automation provider are ours to write and test. The models, words and presentation stay shared, as on Linux.
+
+GTK would share the drawing code with Linux, but looks foreign on Windows, uses about five times the memory and ships 35 MB more. WinUI 3 would be the choice if its look mattered more than its footprint, and Swift had official bindings.
+
+Limits of the measurement: a GitHub runner with Windows Server 2022 and no graphics card, not Windows 11 on a real computer. A graphics driver adds memory to all three. The programs hold no ledger or logs, so the app itself will use more than this.

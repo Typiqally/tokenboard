@@ -49,8 +49,23 @@ package struct SystemWording: Equatable, Sendable {
         notificationsUnavailable: "This desktop shows no notifications"
     )
 
+    package static let windows = SystemWording(
+        settingsMenu: "⚙︎",
+        statusValue: "Tooltip Shows",
+        launchAtLogin: "Start with Windows",
+        trackProjects: "Track Projects",
+        deleteProjectDetail: "Delete Project Detail…",
+        countGitLines: "Count Lines from Git",
+        shareOnDiscord: "Share Activity on Discord",
+        revealLocalData: "Show Local Data in File Explorer",
+        notificationsRefused: nil,
+        notificationsUnavailable: "Available in the installed Tokenboard app"
+    )
+
     #if os(macOS)
     package static let current = macOS
+    #elseif os(Windows)
+    package static let current = windows
     #else
     package static let current = linux
     #endif

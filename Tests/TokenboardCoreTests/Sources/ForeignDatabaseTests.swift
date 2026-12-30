@@ -4,13 +4,18 @@ import XCTest
 
 final class ForeignDatabaseTests: XCTestCase {
     private var folder: URL!
-    private var database: URL { folder.appending(path: "a tool #1?.db") }
+    #if os(Windows)
+    // Windows allows no question mark in a name.
+    private let fileName = "a tool #1%3F.db"
+    #else
+    private let fileName = "a tool #1?.db"
+    #endif
+    private var database: URL { folder.appending(path: fileName) }
 
     override func setUpWithError() throws {
         let base = FileManager.default.temporaryDirectory.path
-        let real = try XCTUnwrap(realpath(base, nil))
-        defer { free(real) }
-        folder = URL(filePath: String(cString: real)).appending(path: "foreign-\(UUID().uuidString)")
+        let real = try XCTUnwrap(SystemCall.resolvedPath(base))
+        folder = URL(filePath: real).appending(path: "foreign-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -24,7 +29,7 @@ final class ForeignDatabaseTests: XCTestCase {
         XCTAssertEqual(try ids(), ["a"], "an open database whose log is empty")
         try owner.run("INSERT INTO message VALUES ('b', 2);")
         let before = try contents()
-        XCTAssertGreaterThan(before["a tool #1?.db-wal"]?.count ?? 0, 0)
+        XCTAssertGreaterThan(before[fileName + "-wal"]?.count ?? 0, 0)
 
         XCTAssertEqual(try ids(), ["a", "b"])
         XCTAssertEqual(try contents(), before)
@@ -134,8 +139,36 @@ final class ForeignDatabaseTests: XCTestCase {
         private let output = Pipe()
 
         init(database: URL) throws {
+            #if os(Windows)
+            // Windows has SQLite, but no program that runs statements with it.
+            let script = """
+            $sqlite = Add-Type -PassThru -Namespace Test -Name SQLite -MemberDefinition @'
+            [DllImport("winsqlite3.dll")] public static extern int sqlite3_open(byte[] name, out IntPtr database);
+            [DllImport("winsqlite3.dll")] public static extern int sqlite3_exec(
+                IntPtr database, byte[] sql, IntPtr callback, IntPtr context, IntPtr message);
+            [DllImport("winsqlite3.dll")] public static extern int sqlite3_close(IntPtr database);
+            '@
+            function Bytes($text) { [Text.Encoding]::UTF8.GetBytes($text + [char]0) }
+            $none = [IntPtr]::Zero
+            $database = $none
+            if ($sqlite::sqlite3_open((Bytes '\(database.path)'), [ref]$database)) { exit 1 }
+            while ($null -ne ($line = [Console]::In.ReadLine())) {
+                if ($line -eq '.print done') { [Console]::Out.WriteLine('done'); continue }
+                if ($sqlite::sqlite3_exec($database, (Bytes $line), $none, $none, $none)) { exit 1 }
+            }
+            [void]$sqlite::sqlite3_close($database)
+            """
+            process.executableURL = URL(
+                filePath: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+            )
+            process.arguments = [
+                "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                (script.data(using: .utf16LittleEndian) ?? Data()).base64EncodedString(),
+            ]
+            #else
             process.executableURL = URL(filePath: "/usr/bin/sqlite3")
             process.arguments = ["-batch", database.path]
+            #endif
             process.standardInput = input
             process.standardOutput = output
             try process.run()

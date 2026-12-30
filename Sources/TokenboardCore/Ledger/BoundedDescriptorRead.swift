@@ -31,7 +31,7 @@ enum BoundedDescriptorRead {
         while offset < exactByteCount {
             let remaining = exactByteCount - offset
             let requested = min(buffer.count, Int(remaining))
-            let count = pread(descriptor, &buffer, requested, off_t(offset))
+            let count = SystemCall.read(descriptor, &buffer, requested, at: offset)
             if count < 0, errno == EINTR { continue }
             guard count > 0 else {
                 if count == 0 { throw BoundedDescriptorReadError.shortRead }
@@ -43,7 +43,7 @@ enum BoundedDescriptorRead {
 
         var probe: UInt8 = 0
         while true {
-            let count = pread(descriptor, &probe, 1, off_t(exactByteCount))
+            let count = SystemCall.read(descriptor, &probe, 1, at: exactByteCount)
             if count < 0, errno == EINTR { continue }
             if count > 0 { throw BoundedDescriptorReadError.grew }
             if count == 0 { return }

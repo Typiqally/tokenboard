@@ -1,3 +1,4 @@
+#if !os(Windows)
 import Foundation
 #if os(Linux)
 import CLinuxSupport
@@ -52,10 +53,9 @@ enum LocalSocket {
         return poll(&item, 1, timeoutMilliseconds) > 0 && item.revents & Int16(POLLIN) != 0
     }
 
-    /// Ends both directions, which wakes a thread blocked in `receive`, then closes.
-    static func shutdownAndClose(_ descriptor: Int32) {
+    /// Ends both directions, which wakes a thread blocked in `receive`.
+    static func shutDown(_ descriptor: Int32) {
         _ = shutdown(descriptor, Int32(SHUT_RDWR))
-        close(descriptor)
     }
 
     static func close(_ descriptor: Int32) {
@@ -90,3 +90,4 @@ private func systemSend(_ descriptor: Int32, _ bytes: UnsafeRawPointer, _ count:
     send(descriptor, bytes, count, flags)
 }
 private func systemClose(_ descriptor: Int32) { _ = close(descriptor) }
+#endif
