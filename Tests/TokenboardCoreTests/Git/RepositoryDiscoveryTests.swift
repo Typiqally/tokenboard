@@ -277,6 +277,85 @@ final class RepositoryDiscoveryTests: XCTestCase {
         )
     }
 
+    private static func commit(_ index: Int, added: Int64 = 1) -> GitCommit {
+        let hash = String(repeating: "0", count: 32) + String(format: "%08x", index)
+        return GitCommit(
+            hash: hash, authorTime: Int64(now.timeIntervalSince1970), linesAdded: added, linesRemoved: 0,
+            changeSignature: hash
+        )
+    }
+
+    private func today(_ result: GitLineReadResult) throws -> GitLineDay {
+        guard case let .counted(snapshot) = result else {
+            XCTFail("expected a count, got \(result)")
+            return .empty
+        }
+        return snapshot.day(containing: Self.now, calendar: GitLineCounterTests.utc)
+    }
+
+    func testACommitIsCountedOnceAndLaterReadsCountOnlyNewOnes() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/alpha": Self.now])
+        let since = Self.now.addingTimeInterval(-7 * 86_400)
+        // The second one changed only files that are left out; it must not be asked for again either.
+        fixture.counter.logs = ["/synthetic/alpha": .commits([Self.commit(1), Self.commit(2, added: 0)])]
+        let first = try today(await fixture.service.read(since: since))
+        let again = try today(await fixture.service.read(since: since))
+        // 1 was rewritten away and 3 is new.
+        fixture.counter.logs = ["/synthetic/alpha": .commits([Self.commit(3, added: 5), Self.commit(2, added: 0)])]
+        let later = try today(await fixture.service.read(since: since))
+
+        XCTAssertEqual(first.linesAdded, 1)
+        XCTAssertEqual(first.commitCount, 1)
+        XCTAssertEqual(again, first)
+        XCTAssertEqual(later.linesAdded, 5)
+        XCTAssertEqual(later.commitCount, 1)
+        XCTAssertEqual(
+            fixture.counter.countedBatches,
+            [[Self.commit(1).hash, Self.commit(2).hash], [Self.commit(3).hash]]
+        )
+    }
+
+    func testAReadCutShortKeepsWhatItCountedAndGoesOnFromThere() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/busy": Self.now])
+        let since = Self.now.addingTimeInterval(-7 * 86_400)
+        let size = GitLineService.countingBatchSize
+        let commits = (0..<(size * 2 + 1)).map { Self.commit($0) }
+        fixture.counter.logs = ["/synthetic/busy": .commits(commits)]
+        fixture.counter.batchesUntilFailure = 1
+
+        let partial = try today(await fixture.service.read(since: since))
+        fixture.counter.batchesUntilFailure = nil
+        let complete = try today(await fixture.service.read(since: since))
+
+        XCTAssertEqual(partial.commitCount, size)
+        XCTAssertEqual(complete.commitCount, commits.count)
+        XCTAssertEqual(fixture.counter.countedBatches.map(\.count), [size, size, 1])
+        XCTAssertEqual(fixture.counter.countedBatches.flatMap { $0 }, commits.map(\.hash), "newest first, none twice")
+    }
+
+    func testADeletedRepositoryIsNotAFailedReadAndKeepsWhatWasCounted() async throws {
+        let fixture = try await Fixture(roots: [:])
+        defer { fixture.cleanup() }
+        try await fixture.ledger.recordRepositoryRoots(["/synthetic/gone": Self.now])
+        let since = Self.now.addingTimeInterval(-7 * 86_400)
+        fixture.counter.logs = ["/synthetic/gone": .missing]
+        let neverSeen = try today(await fixture.service.read(since: since))
+
+        fixture.counter.logs = ["/synthetic/gone": .commits([Self.commit(1, added: 4)])]
+        _ = await fixture.service.read(since: since)
+        fixture.counter.logs = ["/synthetic/gone": .missing]
+        let afterwards = try today(await fixture.service.read(since: since))
+
+        XCTAssertEqual(neverSeen, .empty)
+        XCTAssertEqual(afterwards.linesAdded, 4)
+        let roots = try await fixture.ledger.repositoryRoots(seenSince: .distantPast)
+        XCTAssertEqual(roots, ["/synthetic/gone"], "an unmounted volume can come back")
+    }
+
     func testADirectoryThatWasNotARepositoryIsAskedAgainLater() async throws {
         let clock = MutableNow(Self.now)
         let fixture = try await Fixture(roots: [:])
@@ -381,7 +460,8 @@ final class RepositoryDiscoveryTests: XCTestCase {
             return directory
         }
 
-        func commits(in root: String, since: Date) async throws -> GitRepositoryLog { .commits([]) }
+        func authoredCommits(in root: String, since: Date) async throws -> GitAuthoredCommits { .hashes([]) }
+        func countLines(of hashes: [String], in root: String) async throws -> [GitCommit] { [] }
     }
 
     final class MutableNow: @unchecked Sendable {
@@ -394,6 +474,12 @@ final class RepositoryDiscoveryTests: XCTestCase {
 
     // MARK: Fixture
 
+    enum FakeLog {
+        case commits([GitCommit])
+        case noIdentity
+        case missing
+    }
+
     final class FakeGitCounter: GitLineCounting, @unchecked Sendable {
         private let lock = NSLock()
         private var _roots: [String: String]
@@ -401,7 +487,9 @@ final class RepositoryDiscoveryTests: XCTestCase {
         private var _resolved: [String] = []
         private var _logRoots: [String] = []
         private var _processes = 0
-        private var _logs: [String: GitRepositoryLog] = [:]
+        private var _logs: [String: FakeLog] = [:]
+        private var _countedBatches: [[String]] = []
+        private var _batchesUntilFailure: Int?
         private var _failing: Set<String> = []
 
         init(roots: [String: String], available: Bool) {
@@ -417,7 +505,13 @@ final class RepositoryDiscoveryTests: XCTestCase {
         var resolvedDirectories: [String] { lock.withLock { _resolved } }
         var logRoots: [String] { lock.withLock { _logRoots } }
         var processCount: Int { lock.withLock { _processes } }
-        var logs: [String: GitRepositoryLog] {
+        var countedBatches: [[String]] { lock.withLock { _countedBatches } }
+        /// How many more batches are counted before every later one times out; `nil` never fails.
+        var batchesUntilFailure: Int? {
+            get { lock.withLock { _batchesUntilFailure } }
+            set { lock.withLock { _batchesUntilFailure = newValue } }
+        }
+        var logs: [String: FakeLog] {
             get { lock.withLock { _logs } }
             set { lock.withLock { _logs = newValue } }
         }
@@ -439,14 +533,33 @@ final class RepositoryDiscoveryTests: XCTestCase {
             }
         }
 
-        func commits(in root: String, since: Date) async throws -> GitRepositoryLog {
-            let (log, fails): (GitRepositoryLog?, Bool) = lock.withLock {
+        func authoredCommits(in root: String, since: Date) async throws -> GitAuthoredCommits {
+            let (log, fails): (FakeLog?, Bool) = lock.withLock {
                 _processes += 1
                 _logRoots.append(root)
                 return (_logs[root], _failing.contains(root))
             }
             if fails { throw GitReadError.timedOut }
-            return log ?? .commits([])
+            switch log {
+            case let .commits(commits): return .hashes(commits.map(\.hash))
+            case .noIdentity: return .noIdentity
+            case .missing: return .missing
+            case nil: return .hashes([])
+            }
+        }
+
+        func countLines(of hashes: [String], in root: String) async throws -> [GitCommit] {
+            try lock.withLock {
+                _processes += 1
+                if let left = _batchesUntilFailure {
+                    guard left > 0 else { throw GitReadError.timedOut }
+                    _batchesUntilFailure = left - 1
+                }
+                _countedBatches.append(hashes)
+                guard case let .commits(commits)? = _logs[root] else { return [] }
+                // A commit without lines stands for one that changed only files that are left out.
+                return commits.filter { hashes.contains($0.hash) && $0.linesAdded > 0 }
+            }
         }
     }
 

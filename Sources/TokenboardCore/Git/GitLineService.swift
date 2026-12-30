@@ -44,7 +44,9 @@ public enum GitLineServiceError: Error, Equatable, Sendable {
 /// Lines from git: remembers the repositories coding agents worked in and reads the user's commits there.
 ///
 /// It runs no process while it knows no repository, and at most one git process at a time per caller. A
-/// repository that fails keeps its last good commits.
+/// repository that fails keeps its last good commits. A commit never changes, so each is counted once and a read
+/// only counts the ones that are new: a busy repository gathers thousands of commits in the read window, far more
+/// than can be counted again every few minutes.
 public actor GitLineService: RepositoryDiscovering {
     /// Repositories, and the logs searched for them, older than this are forgotten.
     public static let retention: TimeInterval = 120 * 86_400
@@ -68,7 +70,10 @@ public actor GitLineService: RepositoryDiscovering {
     private var discoveriesInFlight = 0
     private var discoveryDrainWaiters: [CheckedContinuation<Void, Never>] = []
     private var recorded: [String: Date] = [:]
-    private var lastGood: [String: [GitCommit]] = [:]
+    private var readings: [String: Reading] = [:]
+    /// How many commits one git process counts. What a batch found is kept, so a read that is cut short goes on
+    /// where it stopped.
+    static let countingBatchSize = 100
     private var availability: (checkedAt: Date, isAvailable: Bool)?
     /// How long an answer from `xcode-select` is trusted, so a missing toolchain is not probed on every scan.
     static let availabilityLifetime: TimeInterval = 300
@@ -91,7 +96,7 @@ public actor GitLineService: RepositoryDiscovering {
         pending.removeAll()
         resolved.removeAll()
         recorded.removeAll()
-        lastGood.removeAll()
+        readings.removeAll()
         availability = nil
         let task = drainTask
         task?.cancel()
@@ -225,6 +230,17 @@ public actor GitLineService: RepositoryDiscovering {
 
     // MARK: - Counting
 
+    /// What is known about one repository's commits in the read window.
+    private struct Reading {
+        /// Newest first, as last listed.
+        var hashes: [String] = []
+        /// `.some(nil)`: counted, and only files that are left out changed. A `.gitattributes` edited later changes
+        /// the count of an earlier commit only after a restart.
+        var counted: [String: GitCommit?] = [:]
+
+        var commits: [GitCommit] { hashes.compactMap { counted[$0] ?? nil } }
+    }
+
     /// Reads the user's commits since `since` in every repository an agent worked in during the retention window.
     public func read(since: Date) async -> GitLineReadResult {
         guard enabled else { return .failed }
@@ -237,7 +253,7 @@ public actor GitLineService: RepositoryDiscovering {
             Self.logger.error("Repository roots unreadable: \(String(describing: type(of: error)), privacy: .public)")
             return .failed
         }
-        lastGood = lastGood.filter { roots.contains($0.key) }
+        readings = readings.filter { roots.contains($0.key) }
         guard !roots.isEmpty else { return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: [:])) }
         guard await isGitAvailable() else { return .unavailable }
 
@@ -245,12 +261,16 @@ public actor GitLineService: RepositoryDiscovering {
         for root in roots {
             guard enabled, !Task.isCancelled else { return .failed }
             do {
-                switch try await counter.commits(in: root, since: since) {
-                case let .commits(commits):
-                    lastGood[root] = commits
+                switch try await counter.authoredCommits(in: root, since: since) {
+                case let .hashes(hashes):
+                    try await count(hashes, in: root)
+                    answered = true
+                case .missing:
+                    // Not a failure: agents work in folders that are deleted afterwards. The root stays until it
+                    // ages out, because an unmounted volume can come back.
                     answered = true
                 case .noIdentity:
-                    lastGood[root] = nil
+                    readings[root] = nil
                     answered = true
                     Self.logger.notice("Skipped a repository without user.email: \(root, privacy: .private)")
                 }
@@ -262,7 +282,25 @@ public actor GitLineService: RepositoryDiscovering {
             }
         }
         // Every repository failed and none has a last good answer: that is not a day without commits.
-        guard enabled, answered || !lastGood.isEmpty else { return .failed }
-        return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: lastGood))
+        guard enabled, !Task.isCancelled, answered || !readings.isEmpty else { return .failed }
+        return .counted(GitLineSnapshot(readAt: now(), since: since, repositories: readings.mapValues(\.commits)))
+    }
+
+    /// Counts the commits that are not counted yet, newest first, keeping each batch as it arrives.
+    private func count(_ hashes: [String], in root: String) async throws {
+        let listed = Set(hashes)
+        var reading = Reading(
+            hashes: hashes, counted: (readings[root]?.counted ?? [:]).filter { listed.contains($0.key) }
+        )
+        let new = hashes.filter { !reading.counted.keys.contains($0) }
+        if new.isEmpty { readings[root] = reading }
+        for start in stride(from: 0, to: new.count, by: Self.countingBatchSize) {
+            let batch = Array(new[start..<min(start + Self.countingBatchSize, new.count)])
+            let commits = try await counter.countLines(of: batch, in: root)
+            guard enabled, !Task.isCancelled else { return }
+            for hash in batch { reading.counted.updateValue(nil, forKey: hash) }
+            for commit in commits { reading.counted.updateValue(commit, forKey: commit.hash) }
+            readings[root] = reading
+        }
     }
 }

@@ -23,12 +23,13 @@ final class GitLineCounterTests: XCTestCase {
     }
 
     private func commits(_ repository: TestGitRepository) async throws -> [GitCommit] {
-        let log = try await TestGitRepository.counter().commits(in: repository.path, since: Self.since)
-        guard case let .commits(commits) = log else {
-            XCTFail("expected commits, got \(log)")
+        let counter = TestGitRepository.counter()
+        let listed = try await counter.authoredCommits(in: repository.path, since: Self.since)
+        guard case let .hashes(hashes) = listed else {
+            XCTFail("expected commits, got \(listed)")
             return []
         }
-        return commits
+        return try await counter.countLines(of: hashes, in: repository.path)
     }
 
     func testCountsAddedAndRemovedLinesOfTheUsersOwnCommitsOnly() async throws {
@@ -161,9 +162,50 @@ final class GitLineCounterTests: XCTestCase {
         try repository.write("a.txt", numberedLines(2))
         try repository.commit("base", at: Self.dayOne)
 
-        let log = try await TestGitRepository.counter().commits(in: repository.path, since: Self.since)
+        let log = try await TestGitRepository.counter().authoredCommits(in: repository.path, since: Self.since)
 
         XCTAssertEqual(log, .noIdentity)
+    }
+
+    func testADeletedRepositoryIsMissingRatherThanAFailure() async throws {
+        let log = try await TestGitRepository.counter()
+            .authoredCommits(in: scratch.appending(path: "gone").path, since: Self.since)
+
+        XCTAssertEqual(log, .missing)
+    }
+
+    func testCountsOnlyTheNamedCommitsAndLeavesOutOnesWithoutCountedFiles() async throws {
+        let repository = try TestGitRepository(in: scratch)
+        try repository.write("a.txt", numberedLines(3))
+        try repository.commit("root", at: Self.dayOne)
+        try repository.write("Package.resolved", numberedLines(50))
+        try repository.commit("lockfile only", at: Self.dayOne + 60)
+        try repository.write("b.txt", numberedLines(8))
+        try repository.commit("newest", at: Self.dayOne + 120)
+        let counter = TestGitRepository.counter()
+        guard case let .hashes(hashes) = try await counter.authoredCommits(in: repository.path, since: Self.since) else {
+            return XCTFail("expected commits")
+        }
+        XCTAssertEqual(hashes.count, 3)
+
+        let newest = try await counter.countLines(of: [hashes[0]], in: repository.path)
+        let earlier = try await counter.countLines(of: Array(hashes[1...]), in: repository.path)
+        let none = try await counter.countLines(of: [], in: repository.path)
+
+        XCTAssertEqual(newest.map(\.linesAdded), [8], "not the commits it descends from")
+        XCTAssertEqual(earlier.map(\.linesAdded), [3])
+        XCTAssertEqual(none, [], "naming no commit must not count HEAD")
+    }
+
+    func testRefusesACommitNameThatIsNotAHash() async throws {
+        let runner = RecordingProcessRunner()
+        for name in ["--output=/tmp/x", "HEAD", ""] {
+            do {
+                _ = try await GitLineCounter(runner: runner).countLines(of: [name], in: scratch.path)
+                XCTFail("accepted \(name)")
+            } catch {}
+        }
+        XCTAssertEqual(runner.requests.count, 0)
     }
 
     func testCountsARebasedCopyOnce() async throws {
@@ -232,8 +274,17 @@ final class GitLineCounterTests: XCTestCase {
         XCTAssertEqual(snapshot.day(containing: yesterday, calendar: amsterdam).linesAdded, 0)
     }
 
-    func testTheLogCommandIsolatesTheRepositoryConfiguration() {
-        let arguments = GitLineCounter.logArguments(
+    func testBothLogCommandsIsolateTheRepositoryConfiguration() {
+        let hash = String(repeating: "a", count: 40)
+        let counting = GitLineCounter.countArguments(root: "/tmp/repo", hashes: [hash])
+        XCTAssertEqual(Array(counting.prefix(2)), ["-C", "/tmp/repo"])
+        for flag in ["--no-walk=unsorted", "--no-ext-diff", "--no-textconv", "--no-mailmap", "core.fsmonitor=false",
+                     "log.showSignature=false"] {
+            XCTAssertTrue(counting.contains(flag), flag)
+        }
+        XCTAssertEqual(Array(counting.suffix(GitLineCounter.pathspecs.count + 2)), [hash, "--"] + GitLineCounter.pathspecs)
+
+        let arguments = GitLineCounter.listArguments(
             root: "/tmp/repo",
             email: "a.b+c@example.test",
             since: Date(timeIntervalSince1970: 1_000)
@@ -244,15 +295,15 @@ final class GitLineCounterTests: XCTestCase {
                      "-F", "--author=a.b+c@example.test", "--since=@1000", "core.fsmonitor=false"] {
             XCTAssertTrue(arguments.contains(flag), flag)
         }
-        let separator = try? XCTUnwrap(arguments.firstIndex(of: "--"))
         XCTAssertEqual(arguments.firstIndex(of: "--exclude=refs/stash").map { $0 < arguments.firstIndex(of: "--all")! }, true)
-        XCTAssertEqual(separator.map { Array(arguments[($0 + 1)...]) }, GitLineCounter.pathspecs)
+        XCTAssertEqual(arguments.last, "--")
+        XCTAssertFalse(arguments.contains("--numstat"), "listing reads no file content")
     }
 
     func testGitRunsWithAMinimalEnvironmentThatNeverPromptsLocksOrFetches() async throws {
         let runner = RecordingProcessRunner()
         let counter = GitLineCounter(runner: runner, home: "/Users/synthetic")
-        _ = try? await counter.commits(in: "/tmp/repo", since: Self.since)
+        _ = try? await counter.authoredCommits(in: scratch.path, since: Self.since)
 
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertEqual(request.executable.path, "/usr/bin/git")
@@ -281,12 +332,15 @@ final class GitLineCounterTests: XCTestCase {
         try TestGitRepository.run(["config", "remote.origin.uploadpack", script.path], in: clone)
         try TestGitRepository.run(["config", "user.email", "dev@example.test"], in: clone)
 
-        let log = try? await TestGitRepository.counter().commits(in: clone.path, since: Self.since)
+        let counter = TestGitRepository.counter()
+        guard case let .hashes(hashes) = try await counter.authoredCommits(in: clone.path, since: Self.since) else {
+            return XCTFail("expected commits")
+        }
+        XCTAssertEqual(hashes.count, 1)
+        let commits = try? await counter.countLines(of: hashes, in: clone.path)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "git ran the remote's transport command")
-        if case let .commits(commits)? = log {
-            XCTAssertEqual(commits.map(\.linesAdded), [], "missing blobs are not fetched to count them")
-        }
+        XCTAssertEqual(commits?.map(\.linesAdded) ?? [], [], "missing blobs are not fetched to count them")
     }
 
     func testARepositoryRootMustContainTheDirectoryItWasResolvedFrom() async throws {
@@ -317,7 +371,13 @@ final class GitLineCounterTests: XCTestCase {
     func testAFailedOrSlowLogIsAnErrorNotAnEmptyDay() async throws {
         let counter = GitLineCounter(runner: StubProcessRunner(outcome: .timedOut))
         do {
-            _ = try await counter.commits(in: "/tmp/repo", since: Self.since)
+            _ = try await counter.authoredCommits(in: scratch.path, since: Self.since)
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(error as? GitReadError, .timedOut)
+        }
+        do {
+            _ = try await counter.countLines(of: [String(repeating: "a", count: 40)], in: scratch.path)
             XCTFail("expected an error")
         } catch {
             XCTAssertEqual(error as? GitReadError, .timedOut)
