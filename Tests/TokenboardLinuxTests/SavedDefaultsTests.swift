@@ -11,7 +11,12 @@ final class SavedDefaultsTests: XCTestCase {
     private var suite: String!
     private var file: URL { UserDirectories.configuration().appending(path: "\(suite!).plist") }
 
-    override func setUp() async throws { suite = "SavedDefaultsTests.\(UUID().uuidString)" }
+    override func setUp() async throws {
+        suite = "SavedDefaultsTests.\(UUID().uuidString)"
+        // Tests run in several processes. In a new home they would all make this folder at once, and Foundation gives
+        // up on a save when another was first.
+        try FileManager.default.createDirectory(at: UserDirectories.configuration(), withIntermediateDirectories: true)
+    }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: file) }
 
     func testEveryKindOfChangeIsOnDiskAtOnce() throws {
