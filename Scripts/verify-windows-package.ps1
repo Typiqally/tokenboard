@@ -24,7 +24,11 @@ function Save-Screen([string]$name) {
 function Stop-With([string]$message) { Save-Screen 'failure'; throw "Windows package check failed: $message" }
 function Wait-For([string]$what, [scriptblock]$condition, [int]$seconds = 20) {
   for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
-    $found = & $condition
+    # A window may close while it is read.
+    try { $found = & $condition } catch {
+      if ($_.Exception.GetBaseException() -isnot [System.Windows.Automation.ElementNotAvailableException]) { throw }
+      $found = $null
+    }
     if ($found) { return $found }
   }
   Stop-With "no $what after $seconds seconds"
@@ -82,6 +86,12 @@ $process = Start-Process $app -PassThru
 $null = $process.Handle
 Wait-For 'the found tool' { Find-Element '*Claude Code*' } | Out-Null
 Save-Screen 'first-run'
+# Nothing goes online before the user agreed. The app asks curl to, so both are looked at.
+1..20 | ForEach-Object {
+  if (Get-NetTCPConnection -OwningProcess $process.Id -ErrorAction SilentlyContinue) { Stop-With 'it opened a network connection' }
+  if (Get-CimInstance Win32_Process -Filter "Name='curl.exe' AND ParentProcessId=$($process.Id)") { Stop-With 'it went online unasked' }
+  Start-Sleep -Milliseconds 200
+}
 Invoke-Element 'Show My Day'
 Wait-For 'today' { Find-Element 'Today' } | Out-Null
 Wait-For 'the made-up tokens' { Find-Element 'Usage, *M*' } | Out-Null
@@ -99,7 +109,7 @@ $second = Start-Process $app -PassThru -Wait
 if ($second.ExitCode -ne 0) { Stop-With 'a second start failed' }
 if (@(Get-Process tokenboard-app).Count -ne 1) { Stop-With 'two copies run' }
 
-# With Windows: the icon alone. Everything is remembered, and nothing goes online before the user was asked.
+# With Windows: the icon alone. Everything is remembered.
 & { Start-Process -Wait $app '--quit' }
 if (-not $process.WaitForExit(5000)) { Stop-With 'it did not end' }
 if ($process.ExitCode -ne 0) { Stop-With "it ended with $($process.ExitCode)" }
@@ -108,7 +118,6 @@ $null = $process.Handle
 Start-Sleep $settleSeconds
 if ($process.HasExited) { Stop-With "it ended by itself with $($process.ExitCode)" }
 if (@(Get-Elements).Count) { Stop-With 'it opened a window by itself' }
-if (Get-NetTCPConnection -OwningProcess $process.Id -ErrorAction SilentlyContinue) { Stop-With 'it opened a network connection' }
 $process.Refresh(); $usedBefore = $process.TotalProcessorTime.TotalSeconds; $privateBefore = Get-Private
 Start-Sleep $sampleSeconds
 $process.Refresh(); $private = Get-Private; $threads = $process.Threads.Count
