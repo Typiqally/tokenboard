@@ -136,7 +136,8 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 
 ### What is left on Windows
 
-- The installer. Linking Swift's libraries into the program fails, because something also asks for the shared copy of them ("duplicate symbol", from `swiftCore.lib` and `libswiftCore.lib`). Nothing after that step has run: the installer's script, `verify-windows-package.ps1`, and with it the notification icon, notifications, screen reader support and memory use of the whole app.
+- The installer has never been built to the end. Linking failed because the SQLite package asks for the shared copy of Swift's library while ours goes inside the program. `package-windows.ps1` now switches that off the only way the package offers, by the name of one of its own CI jobs. Its manifest answers as it should; the link itself has not been tried. A change in that package can break this, so check it when its version changes.
+- Nothing after that step has run: the installer's script, `verify-windows-package.ps1`, and with it the notification icon, notifications, screen reader support and memory use of the whole app.
 - The test of the message loop failed on a quit message left over from an earlier run. `loop.cpp` no longer uses one; that fix has not run on Windows.
 - Visual Studio 2026 refuses Swift's compiler by its version. The define in `Package.swift` is meant to allow it and has not been tried.
 - A try on Windows 11 on a real computer: with a scaled screen, two screens, a graphics card, Narrator and Discord.

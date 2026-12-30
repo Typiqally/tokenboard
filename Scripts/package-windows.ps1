@@ -98,8 +98,14 @@ $build = @(
   'build', '--package-path', $root, '--scratch-path', "$root\.build\windows-release", '-c', 'release',
   '--product', 'tokenboard-app', '--static-swift-stdlib'
 ) + (@('/SUBSYSTEM:WINDOWS', '/ENTRY:mainCRTStartup', '/OPT:REF', '/OPT:ICF', "$stage\app.res") | ForEach-Object { '-Xlinker', $_ })
-swift @build
-$folder = swift @build --show-bin-path
+# The SQLite package asks for the shared copy of Swift's library, which clashes with the one that goes inside. Its manifest
+# leaves that out for one job of its own, by this name; there is no other way to say so.
+$job = $env:GITHUB_JOB
+try {
+  $env:GITHUB_JOB = 'embedded-wasm-sdk-build'
+  swift @build
+  $folder = swift @build --show-bin-path
+} finally { $env:GITHUB_JOB = $job }
 Copy-Item "$folder\tokenboard-app.exe", "$root\Resources\tokenboard-pricing.json" $stage
 [ordered]@{ version = $Version; discordApplicationID = $discord } | ConvertTo-Json -Compress |
   Set-Content -Encoding utf8NoBOM "$stage\about.json"
