@@ -7,9 +7,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 case ${1:-} in
   tests)
     swift build --target Crypto
+    # For the release command, which the same job builds.
+    swift build -c release --target Crypto
     ;;
   packages)
-    swift build -c release --target Crypto
     # As in Scripts/package-linux.sh.
     swift build -c release --target Crypto --scratch-path .build/linux-release --static-swift-stdlib
     ;;

@@ -76,6 +76,10 @@ jobs:
           build: tests
       - name: Run tests
         run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
+      - name: Build release command
+        run: |
+          runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
+          runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
 
   linux-packages:
     strategy:
@@ -92,10 +96,6 @@ jobs:
         uses: ./.github/actions/set-up-linux
         with:
           build: packages
-      - name: Build release command
-        run: |
-          runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
-          runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
       - name: Build packages
         run: |
           version=$(grep -A1 CFBundleShortVersionString Resources/Info.plist | sed -n 's/.*<string>\(.*\)<.*/\1/p')
