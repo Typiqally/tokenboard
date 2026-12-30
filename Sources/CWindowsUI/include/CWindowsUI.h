@@ -82,7 +82,7 @@ void tbw_read_appearance(struct tbw_appearance *appearance);
 
 /// Pixels for a small icon on the taskbar's screen.
 int tbw_tray_icon_size(void);
-/// Adds the icon or changes it. `pixels` are `size` rows of premultiplied BGRA. Returns 0 when Windows took it.
+/// Adds the icon or changes it. `pixels` are `size` rows of BGRA, not premultiplied. Returns 0 when Windows took it.
 int tbw_tray_show(const uint32_t *pixels, int size, const char *tip);
 void tbw_tray_remove(void);
 /// Whether the mouse is on the icon.
@@ -244,7 +244,8 @@ void tbw_menu_add_separator(tbw_menu *menu);
 /// The menu owns `submenu` from here on.
 void tbw_menu_add_submenu(tbw_menu *menu, const char *title, const char *detail, tbw_menu *submenu);
 /// Shows the menu, frees it, and returns what was chosen, or 0. Only from the loop, never from a task. With a window
-/// `beside` is in its points and stays uncovered; without one it is in pixels.
+/// `beside` is in its points and stays uncovered; without one it is in pixels, and the taskbar
+/// stays uncovered.
 int tbw_menu_show(tbw_menu *menu, tbw_window *window, tbw_rect beside);
 
 // MARK: - The desktop

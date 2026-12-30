@@ -162,6 +162,9 @@ final class SystemPartsTests: XCTestCase {
         XCTAssertGreaterThan(ink(0.9, isDark: true).count, ink(0.1, isDark: true).count)
         XCTAssertTrue(ink(0.9, isDark: true).isLight)
         XCTAssertFalse(ink(0.9, isDark: false).isLight)
+        // Windows fades the color itself; faded twice, the empty part of the ring is lost on a dark taskbar.
+        let empty = DialPicture.pixels(progress: 0, size: 32, isDark: true).filter { $0 != 0 }
+        XCTAssertTrue(empty.allSatisfy { $0 & 0xFFFFFF == 0xFFFFFF })
     }
 
     func testTheTrayMenuStartsWithWhatAClickDoes() {

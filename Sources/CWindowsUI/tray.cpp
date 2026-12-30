@@ -22,17 +22,24 @@ NOTIFYICONDATAW description() {
     return data;
 }
 
+void set_tip(NOTIFYICONDATAW *data, const std::wstring &tip) {
+    // Cut short by Windows' limit, never in the middle of a pair.
+    size_t length = std::min<size_t>(tip.size(), ARRAYSIZE(data->szTip) - 1);
+    if (length < tip.size() && IS_HIGH_SURROGATE(tip[length - 1])) length--;
+    wmemcpy(data->szTip, tip.data(), length);
+    data->szTip[length] = 0;
+}
+
 /// Adds the icon, or changes the one that is there.
 bool send() {
     NOTIFYICONDATAW data = description();
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = tray_message;
     data.hIcon = shown_icon;
-    // Cut short by Windows' limit, never in the middle of a pair.
-    size_t length = std::min<size_t>(shown_tip.size(), ARRAYSIZE(data.szTip) - 1);
-    if (length < shown_tip.size() && IS_HIGH_SURROGATE(shown_tip[length - 1])) length--;
-    wmemcpy(data.szTip, shown_tip.data(), length);
+    set_tip(&data, shown_tip);
     if (is_shown && Shell_NotifyIconW(NIM_MODIFY, &data)) return true;
+    // Windows 11 keeps the first tooltip as the name of the icon, and tells it to screen readers before the current one.
+    set_tip(&data, L"Tokenboard");
     // Adding fails for an icon that is there already: File Explorer can answer too late, and says it starts again when
     // only the scale of the screen changed.
     is_shown = Shell_NotifyIconW(NIM_ADD, &data) || Shell_NotifyIconW(NIM_MODIFY, &data);
@@ -40,6 +47,8 @@ bool send() {
         // Clicks and keys as Windows 10 and 11 send them, with the place of the icon.
         data.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &data);
+        set_tip(&data, shown_tip);
+        Shell_NotifyIconW(NIM_MODIFY, &data);
     }
     return is_shown;
 }

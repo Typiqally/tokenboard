@@ -22,9 +22,10 @@ std::wstring label(const char *title, const char *detail) {
     return text;
 }
 
-// Windows has no documented call for dark menus. These two, by number, are what File Explorer uses since 1809; a
+// Windows has no documented call for dark menus. These three, by number, are what File Explorer uses since 1809; a
 // Windows without them shows light menus.
 using SetPreferredAppMode = int(WINAPI *)(int);
+using RefreshColorPolicy = void(WINAPI *)();
 using FlushMenuThemes = void(WINAPI *)();
 constexpr int allow_dark = 1;
 
@@ -53,6 +54,8 @@ void prepare_dark_menus() {
 
 void refresh_dark_menus() {
     if (!has_dark_menus()) return;
+    // Else a program that was running when the user chose dark goes on with what it knew.
+    if (auto refresh = reinterpret_cast<RefreshColorPolicy>(reinterpret_cast<void *>(theme_function(104)))) refresh();
     if (auto flush = reinterpret_cast<FlushMenuThemes>(reinterpret_cast<void *>(theme_function(136)))) flush();
 }
 
@@ -87,6 +90,9 @@ int tbw_menu_show(tbw_menu *menu, tbw_window *window, tbw_rect beside) {
         LONG(std::floor(beside.x)), LONG(std::floor(beside.y)), LONG(std::ceil(beside.x + beside.width)),
         LONG(std::ceil(beside.y + beside.height))
     };
+    // The icon's menu stands clear of the whole taskbar, where the other icons are.
+    HWND taskbar = window ? nullptr : FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (taskbar) GetWindowRect(taskbar, &uncovered.rcExclude);
     // Without this a menu of the tray icon stays open when the user clicks elsewhere.
     SetForegroundWindow(owner);
     // The letter of the key that opened it, which the menu would take for a choice.
@@ -94,8 +100,8 @@ int tbw_menu_show(tbw_menu *menu, tbw_window *window, tbw_rect beside) {
     while (PeekMessageW(&letter, owner, WM_CHAR, WM_CHAR, PM_REMOVE)) {}
     UINT style = TPM_RETURNCMD | TPM_NONOTIFY | TPM_VERTICAL | (window ? TPM_RIGHTALIGN | TPM_TOPALIGN : TPM_RIGHTALIGN | TPM_BOTTOMALIGN);
     int chosen = TrackPopupMenuEx(
-        menu->handle, style, uncovered.rcExclude.right, window ? uncovered.rcExclude.bottom : uncovered.rcExclude.top,
-        owner, &uncovered
+        menu->handle, style, int(std::ceil(beside.x + beside.width)),
+        int(window ? std::ceil(beside.y + beside.height) : std::floor(beside.y)), owner, &uncovered
     );
     PostMessageW(owner, WM_NULL, 0, 0);
     DestroyMenu(menu->handle);
