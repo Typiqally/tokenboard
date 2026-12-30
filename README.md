@@ -151,7 +151,7 @@ Read the full [privacy and retention model](PRIVACY.md), including source revoca
 
 ## Discord Activity
 
-When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profile as `Playing Tokenboard` with today's focus, task count and token total, the Tokenboard mark and a **View on GitHub** button. It never sends provider, model, project, path, conversation, cost, timestamps, git data or secrets, and it talks only to the Discord desktop app on your own Mac through its local socket.
+When you turn it on from the ⚙︎ menu, Tokenboard shows on your Discord profile as `Playing Tokenboard` with today's focus, task count and token total, the Tokenboard dial filling up with your focus (full at eight hours) and a **View on GitHub** button. It never sends provider, model, project, path, conversation, cost, timestamps, git data or secrets, and it talks only to the Discord desktop app on your own Mac through its local socket.
 
 ## FAQ
 

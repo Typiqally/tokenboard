@@ -67,7 +67,7 @@ While a database restore or recovery action is in progress, preference items are
 
 ### Discord Activity
 
-- `Playing Tokenboard`, details `Focused 5h 40m today` (or `Today's AI coding usage` without focus), state `46 tasks, 413M tokens` (or `413M tokens today` without tasks, `No usage yet today` at zero), the `tokenboard` mark asset, and a static **View on GitHub** button.
+- `Playing Tokenboard`, details `Focused 5h 40m today` (or `Today's AI coding usage` without focus), state `46 tasks, 413M tokens` (or `413M tokens today` without tasks, `No usage yet today` at zero), the dial filled to the focus time in quarter-hour steps (`tokenboard-dial-00` to `-32`, full at a fixed eight hours), and a static **View on GitHub** button.
 - Consent version 4. Earlier consent never carries over. Lines from git and repository names or paths are never part of the activity.
 
 ## Visual grammar
@@ -79,7 +79,7 @@ While a database restore or recovery action is in progress, preference items are
 | Secondary value | 13 pt secondary label |
 | Separation | Space first, then one hairline; no cards, no boxes, no tinted banners |
 | Rows and buttons | No fill at rest; a soft fill on hover and press |
-| Mark | Dial: a ring at 18–35% ink with an arc from twelve o'clock clockwise, round caps. The brand mark's arc is three quarters; the menu bar's follows the day. Full-colour tile `#F4F3EF` with `#1D1F24` ink for the app icon and Discord. |
+| Mark | Dial: a ring at 18–35% ink with an arc from twelve o'clock clockwise, round caps. The brand mark's arc is three quarters; the menu bar's and Discord's follow the day. Full-colour tile `#F4F3EF` with `#1D1F24` ink for the app icon and Discord. |
 | Colour | Meaning only: lines added/removed, selection, project identity, a model maker's own logo, warnings |
 | Separators in text | A comma, a colon, brackets or a new sentence. Never the middle dot. |
 
@@ -123,7 +123,7 @@ System appearance, increased contrast, reduced motion, Dynamic Type behaviour, k
 - `WorkdayPopoverPresentation` turns `AppPublishedState` into the selected day, timeline, stats, and week strip as plain values; `StatusItemPresentation` does the same for the menu bar. Both are pure and unit-tested.
 - `WorkdayPopoverView` renders them in SwiftUI; `SettingsMenuButton` anchors the native menu to a real AppKit view.
 - `SettingsMenuState` derives the menu's checkmarks, enabled currencies, sources, and Discord status from the model; `SettingsMenuBuilder` builds the `NSMenu` and routes `SettingsMenuCommand`s.
-- `TokenboardMark` is the single source of the dial's geometry for the menu bar glyph, the consent preview, and (through the debug-only `--export-mark` command) the app icon and Discord asset.
+- `TokenboardMark` is the single source of the dial's geometry for the menu bar glyph, the consent preview, and (through the debug-only `--export-mark` command) the app icon and Discord assets.
 - `AppModel` queries and caches only the Today and 7D snapshots. After authoritative imports it refreshes immediately; incremental ingestion refreshes at most once a minute while the popover is open and every five minutes while it is closed.
 - `ProjectDaySplit` (pure) splits one day's blocks by project from `ProjectUsageSnapshot`, which `AppModel` reads with the same instant and calendar as the week snapshot. The scanner replays opt-in project detail into the v10 quarter-hour tables after each usage scan; see `IncrementalScanner.replayProjectDetail`.
 - `WorkPatternCalculator` derives focus blocks (`WorkPatternSnapshot.focusBlocks`), per-day focus, and block counts on demand from activity slices without storing sessions or scores.
