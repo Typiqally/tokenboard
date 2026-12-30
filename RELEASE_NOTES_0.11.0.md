@@ -32,3 +32,24 @@ Until now Tokenboard never made a network request. It can now read two public fi
 ## Upgrading
 
 The database format is the same as in 0.10.0, so your history stays as it is. Homebrew users run `brew upgrade --cask tokenboard`; remove quarantine from the upgraded app again, as on first install.
+
+## Agent-owned acceptance record
+
+- Performer: Claude Code coding agent (Claude Opus 5.6)
+- Date: 2026-12-30
+- Tested source commit: `71885cd99faf4699a660d93998e472177b8a254f`, in a separate worktree without uncommitted files.
+- Isolation: separately identified, ad-hoc-signed copies of the release app (`com.tokenboard.Tokenboard.ResourceGate.*` and `.LiveCheck.*`) with private Application Support directories and empty or synthetic inputs. Release acceptance did not access real source logs, the real Tokenboard ledger, or a real Discord account.
+- Automated suite: 973 tests, 13 opt-in snapshot and benchmark tests skipped, 0 failures. This covers synthetic incremental import, deletion retention, upgrades from every prior schema, Discord payloads and local IPC, clear-on-disable, unavailable and Retry.
+- Synthetic 5,100-file import benchmark: 5.98 seconds of processor time, 9.66 seconds elapsed on a busy machine; 41,009,152 bytes maximum RSS. Passed the 8-second processor time and 512-MiB limits.
+- Five-minute native idle gate: 0.009% average and 2.1% maximum sampled CPU; 90,528 KiB peak RSS; 35,297 KiB peak footprint; 192 KiB footprint growth; 44 file descriptors; 5 threads; no child process; no network socket; prompt shutdown.
+- The idle gate changed during this acceptance. It first failed twice, with 40,928 and 70,560 KiB of RSS growth, on a Mac short of memory. Readings every five seconds showed resident memory falling from 108,720 to about 36,000 KiB while the footprint stayed between 32 and 36 MB: macOS had taken memory back from an idle app, and the gate counted that as growth. It now measures how far the footprint rises, with the same 32-MiB limit.
+- Online checks: an isolated copy with the notice answered read the published price list and newest version from GitHub, kept a synthetic model of its own, and left no socket open. A fresh copy with the notice unanswered opened none.
+- Release bundle: version 0.11.0 (build 22), universal arm64/x86_64, valid signature, expected unsandboxed local-IPC entitlement boundary.
+- Tooling contracts and patch whitespace checks passed.
+- The online checks had a security and a correctness review, and the popover redesign a correctness review. Findings that affected users' data, privacy or shown values were fixed before release.
+- GitHub Actions independently passed the standard CI gate on macOS and Linux for the tested source commit ([run 52760540561](https://github.com/Typiqally/tokenboard/actions/runs/52760540561)).
+- Acceptance logs are retained in `.build/artifacts/0.11.0-acceptance/` in the release workspace.
+
+The temporary acceptance apps, private data and isolated preference files were removed after verification. The `v0.11.0` tag points at the tested source commit itself.
+
+**Full changelog:** https://github.com/Typiqally/tokenboard/compare/v0.10.0...v0.11.0
