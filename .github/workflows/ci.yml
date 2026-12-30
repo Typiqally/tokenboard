@@ -20,11 +20,20 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
   TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
 
-# Jobs run side by side, and each should end within five minutes. macOS has only two, because GitHub often has too few
-# Macs and every further job is one more that may wait for one.
+# Jobs run side by side, and each should end within five minutes. A pull request uses Intel Macs: GitHub often has no
+# Apple silicon one free for a quarter of an hour, and then gives up. Runs on main use Apple silicon, as releases do.
 jobs:
   macos-tests:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel Macs are slower, so two share the tests. What the first runs, the second skips, so none is left out.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"part": "core", "select": "--filter TokenboardCoreTests"}, {"part": "app", "select": "--skip TokenboardCoreTests"}]'
+          || '[{"part": "all", "select": ""}]') }}
+    name: macos-tests (${{ matrix.part }})
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - name: Check out repository
@@ -32,12 +41,16 @@ jobs:
         with:
           fetch-depth: 0
       - name: Run tests
-        run: swift test
+        run: swift test --parallel ${{ matrix.select }}
       - name: Run import resource benchmark
+        # Its limit is for Apple silicon.
+        if: github.event_name != 'pull_request'
         run: Scripts/benchmark-import.sh
       - name: Verify tooling contracts
+        if: matrix.part != 'core'
         run: Scripts/test-tooling-contracts.sh
       - name: Check patch whitespace
+        if: matrix.part != 'core'
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -45,13 +58,13 @@ jobs:
         run: Scripts/ci-diff-check.sh
 
   macos-app:
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
       - name: Build release app
-        # The Intel half doubles the build, so a pull request leaves it to the run on main and to the release.
+        # Both halves take twice as long, so a pull request builds only the one for its own machine.
         run: Scripts/build-app.sh release ${{ github.event_name == 'pull_request' && 'native' || 'universal' }}
       - name: Verify signed bundle
         run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
