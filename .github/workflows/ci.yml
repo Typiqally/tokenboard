@@ -77,8 +77,8 @@ jobs:
           path: .build/artifacts/tokenboard*
           if-no-files-found: error
 
-  # The same parts as on Linux.
-  core-on-windows:
+  # Everything Windows has: the tests, with real windows, and beside them the installer people download.
+  windows:
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -97,3 +97,33 @@ jobs:
         run: |
           swift build -c release --product tokenboard
           & "$(swift build -c release --show-bin-path)\tokenboard.exe" --help
+
+  windows-package:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          source: swift.org
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          build_arch: amd64
+      - name: Build installer
+        run: |
+          $list = Get-Content -Raw Resources/Info.plist
+          $version = [regex]::Match($list, 'CFBundleShortVersionString</key>\s*<string>([^<]+)').Groups[1].Value
+          Scripts/package-windows.ps1 $version
+      - name: Install it, work it and remove it
+        run: Scripts/verify-windows-package.ps1 (Get-Item .build/artifacts/*-setup.exe).FullName
+      - name: Keep the installer and what it looked like
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tokenboard-windows
+          path: |
+            .build/artifacts/Tokenboard*
+            .build/pictures/
+          if-no-files-found: error
