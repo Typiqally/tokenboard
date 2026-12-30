@@ -329,6 +329,16 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertEqual(harness.notifier.delivered.count, 2, "once per work day")
     }
 
+    /// A desktop whose notification service is broken takes seconds to answer.
+    func testLoadingTheHistoryDoesNotWaitForItsReminders() async throws {
+        let harness = try GuardHarness(scenario: .breakDue, notificationsOn: true)
+        let reminders = harness.controller.historyDidLoad(try harness.scenario.history(), calendar: GuardScenario.calendar)
+        XCTAssertEqual(harness.notifier.delivered, [], "still to be sent")
+        XCTAssertFalse(try XCTUnwrap(harness.controller.assessment(at: harness.clock.now)).active.isEmpty, "the day is known")
+        await reminders.value
+        XCTAssertEqual(harness.notifier.delivered.map(\.title), ["Time for a short break"])
+    }
+
     func testEachKindNotifiesOnItsOwnSoAHigherNudgeNeverHoldsBackALowerOne() async throws {
         let harness = try GuardHarness(scenario: .late, notificationsOn: true)
         await harness.load()
@@ -796,8 +806,8 @@ final class GuardHarness {
 
     func load() async {
         let history = try? scenario.history()
-        await controller.historyDidLoad(history, calendar: GuardScenario.calendar)
-        await model.workload.historyDidLoad(history, calendar: GuardScenario.calendar)
+        await controller.historyDidLoad(history, calendar: GuardScenario.calendar).value
+        await model.workload.historyDidLoad(history, calendar: GuardScenario.calendar).value
     }
 }
 

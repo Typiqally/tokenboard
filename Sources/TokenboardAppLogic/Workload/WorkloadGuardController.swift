@@ -116,11 +116,14 @@ package final class WorkloadGuardController {
     // MARK: Inputs
 
     /// Called with each popover snapshot refresh. `nil` keeps the last history (the query failed).
-    package func historyDidLoad(_ history: WorkloadHistory?, calendar: Calendar) async {
+    /// - Returns: what sends the reminders now due. An import must not wait for it: a desktop whose notification
+    ///   service is broken takes many seconds to say so.
+    @discardableResult
+    package func historyDidLoad(_ history: WorkloadHistory?, calendar: Calendar) -> Task<Void, Never> {
         self.calendar = calendar
         if let history { self.history = history }
         invalidate()
-        await evaluate()
+        return Task { await evaluate() }
     }
 
     /// The single action of the nudge on screen.

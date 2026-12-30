@@ -49,7 +49,7 @@ final class WindowTests: XCTestCase {
         model.commitState(try ReadmeScreenshotFixture.state())
         await model.workload.historyDidLoad(
             try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
-        )
+        ).value
         application = gtk_application_new("com.tokenboard.test", G_APPLICATION_NON_UNIQUE)
         g_application_register(tb_application(application), nil, nil)
         home = folder.appending(path: "home")
