@@ -212,7 +212,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE GetFocus(IRawElementProviderFragment **result) override {
         *result = nullptr;
-        if (owner->window && owner->focus != 0) give(owner->focus, result);
+        if (owner->window && owner->find(owner->focus)) give(owner->focus, result);
         return S_OK;
     }
 

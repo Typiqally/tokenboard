@@ -64,6 +64,8 @@ void end_session() {
     send_event(tbw_event_ending);
     ULONGLONG start = GetTickCount64();
     while (!has_quit && GetTickCount64() - start < ending_limit) tbw_pump(50);
+    // The pump took the message that wakes the loop.
+    if (has_quit) PostMessageW(host, WM_NULL, 0, 0);
 }
 
 LRESULT CALLBACK host_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {

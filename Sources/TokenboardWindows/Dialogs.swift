@@ -46,6 +46,14 @@ final class Dialogs: AppSourcePicking {
         open.forEach { $0.close() }
     }
 
+    /// Quitting did not happen after all.
+    func goOn() { isEnding = false }
+
+    /// Answers the questions of a window that is about to close, because Windows takes them along without a word.
+    func close(over surface: Surface) {
+        open.filter { $0.parent === surface }.forEach { $0.close() }
+    }
+
     /// Starts in the folder where the tool keeps its logs.
     func select(provider: Provider) async throws -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -77,6 +85,7 @@ private final class Question {
 
     private let words: Words
     let surface: Surface
+    private(set) weak var parent: Surface?
     private let theme: Theme
     private var answer: (@MainActor (Question, Int?) -> Void)?
 
@@ -84,6 +93,7 @@ private final class Question {
         guard let surface = Surface(.framed, title: "Tokenboard", width: 400, owner: parent, theme: theme) else { return nil }
         self.words = words
         self.surface = surface
+        self.parent = parent
         self.theme = theme
         self.answer = answer
         surface.onClose = { [weak self] in self?.close() }

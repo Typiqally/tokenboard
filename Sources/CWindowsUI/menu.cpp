@@ -89,6 +89,9 @@ int tbw_menu_show(tbw_menu *menu, tbw_window *window, tbw_rect beside) {
     };
     // Without this a menu of the tray icon stays open when the user clicks elsewhere.
     SetForegroundWindow(owner);
+    // The letter of the key that opened it, which the menu would take for a choice.
+    MSG letter;
+    while (PeekMessageW(&letter, owner, WM_CHAR, WM_CHAR, PM_REMOVE)) {}
     UINT style = TPM_RETURNCMD | TPM_NONOTIFY | TPM_VERTICAL | (window ? TPM_RIGHTALIGN | TPM_TOPALIGN : TPM_RIGHTALIGN | TPM_BOTTOMALIGN);
     int chosen = TrackPopupMenuEx(
         menu->handle, style, uncovered.rcExclude.right, window ? uncovered.rcExclude.bottom : uncovered.rcExclude.top,

@@ -27,7 +27,6 @@ final class Surface {
     private var spinning: MainLoop.Timer?
     private var numbers: [String: Int32] = [:]
     private var keys: [Int32: String] = [:]
-    private var place = tbw_place()
 
     init?(_ kind: Kind, title: String, width: Double, owner: Surface? = nil, theme: Theme) {
         self.kind = kind
@@ -82,7 +81,10 @@ final class Surface {
     /// Puts other views in place of the ones shown. The keyboard and the place in a list stay where they are.
     func show(_ root: View) {
         self.root = root
-        if let focused = state.focused, button(focused) == nil { state.focused = nil }
+        if let focused = state.focused, button(focused) == nil {
+            state.focused = nil
+            tbw_window_set_focus(window, 0)
+        }
         layout()
         let spins = theme.showsMotion && contains { $0 is Spinner }
         if spins, spinning == nil {
@@ -104,6 +106,7 @@ final class Surface {
         let used: Double
         switch kind {
         case .popover:
+            var place = tbw_place()
             tbw_tray_place(&place)
             let frame = PopoverPlace.frame(width: width, height: height, place)
             used = frame.height / place.scale

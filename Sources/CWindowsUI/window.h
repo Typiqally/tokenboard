@@ -33,6 +33,8 @@ struct tbw_window {
     HICON icon = nullptr;
     tbw_color background = {1, 1, 1, 1};
     bool was_placed = false, follows_pointer = false;
+    /// Those that wait for an answer; the window takes no input until the last is gone.
+    int dialogs = 0;
     std::shared_ptr<Accessible> accessible;
 
     double scale() const { return scale_of(handle); }

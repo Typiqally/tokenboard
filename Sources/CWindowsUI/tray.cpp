@@ -8,6 +8,7 @@
 namespace {
 
 constexpr UINT icon_identifier = 1;
+constexpr ULONGLONG one_press = 150;
 
 HICON shown_icon;
 std::wstring shown_tip;
@@ -32,7 +33,9 @@ bool send() {
     if (length < shown_tip.size() && IS_HIGH_SURROGATE(shown_tip[length - 1])) length--;
     wmemcpy(data.szTip, shown_tip.data(), length);
     if (is_shown && Shell_NotifyIconW(NIM_MODIFY, &data)) return true;
-    is_shown = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
+    // Adding fails for an icon that is there already: File Explorer can answer too late, and says it starts again when
+    // only the scale of the screen changed.
+    is_shown = Shell_NotifyIconW(NIM_ADD, &data) || Shell_NotifyIconW(NIM_MODIFY, &data);
     if (is_shown) {
         // Clicks and keys as Windows 10 and 11 send them, with the place of the icon.
         data.uVersion = NOTIFYICON_VERSION_4;
@@ -82,9 +85,13 @@ bool icon_frame(RECT *frame) {
 
 void tray_handle(WPARAM wparam, LPARAM lparam) {
     int x = GET_X_LPARAM(wparam), y = GET_Y_LPARAM(wparam);
+    static ULONGLONG last_key;
     switch (LOWORD(lparam)) {
-    case NIN_SELECT:
-    case NIN_KEYSELECT: send_event(tbw_event_tray_clicked, x, y); break;
+    case NIN_KEYSELECT:
+        // Windows can send one press of Enter twice, which would open and close the window.
+        if (GetTickCount64() - std::exchange(last_key, GetTickCount64()) < one_press) break;
+        [[fallthrough]];
+    case NIN_SELECT: send_event(tbw_event_tray_clicked, x, y); break;
     case WM_CONTEXTMENU: send_event(tbw_event_tray_menu, x, y); break;
     }
 }
@@ -112,12 +119,11 @@ int tbw_tray_show(const uint32_t *pixels, int size, const char *tip) {
 }
 
 void tbw_tray_remove(void) {
-    if (is_shown) {
-        NOTIFYICONDATAW data = description();
-        Shell_NotifyIconW(NIM_DELETE, &data);
-        is_shown = false;
-    }
-    if (shown_icon) DestroyIcon(std::exchange(shown_icon, nullptr));
+    if (!shown_icon) return;
+    NOTIFYICONDATAW data = description();
+    Shell_NotifyIconW(NIM_DELETE, &data);
+    is_shown = false;
+    DestroyIcon(std::exchange(shown_icon, nullptr));
 }
 
 int tbw_tray_is_pointed_at(void) {

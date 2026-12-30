@@ -16,7 +16,7 @@ const wchar_t *const window_class = L"Tokenboard.window";
 int window_count;
 
 // Known to Windows 11, and refused without harm by Windows 10.
-constexpr DWORD dark_title_bar = 20, corner_preference = 33, border_color = 34, caption_color = 35;
+constexpr DWORD dark_title_bar = 20, early_dark_title_bar = 19, corner_preference = 33, border_color = 34, caption_color = 35;
 constexpr DWORD round_corners = 2;
 
 COLORREF color_ref(tbw_color color) {
@@ -133,7 +133,8 @@ LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wparam, LPARAM lpar
     case WM_CHAR: return 0;
     case WM_ACTIVATE:
         handler.activated(handler.context, LOWORD(wparam) != WA_INACTIVE);
-        return 0;
+        // Windows gives it the keyboard.
+        break;
     case WM_CLOSE: handler.close(handler.context); return 0;
     case WM_DPICHANGED: {
         window->target.reset();
@@ -166,6 +167,22 @@ RECT work_area_of(HWND window) {
     MONITORINFO monitor = {sizeof monitor};
     GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
     return monitor.rcWork;
+}
+
+/// Puts a new window on the screen the user works on, before that screen's room and scale are read.
+void choose_screen(tbw_window *window) {
+    if (window->was_placed) return;
+    POINT pointer = {};
+    HWND owner = GetWindow(window->handle, GW_OWNER);
+    MONITORINFO monitor = {sizeof monitor};
+    GetCursorPos(&pointer);
+    GetMonitorInfoW(
+        owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY),
+        &monitor
+    );
+    SetWindowPos(
+        window->handle, nullptr, monitor.rcWork.left, monitor.rcWork.top, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE
+    );
 }
 
 TTTOOLINFOW tool_of(tbw_window *window) {
@@ -233,7 +250,7 @@ tbw_window *tbw_window_create(
         DwmExtendFrameIntoClientArea(window->handle, &margins);
     }
     add_tooltip(window);
-    if (owner) EnableWindow(owner->handle, FALSE);
+    if (owner && owner->dialogs++ == 0) EnableWindow(owner->handle, FALSE);
     return window;
 }
 
@@ -245,7 +262,10 @@ void tbw_window_destroy(tbw_window *window) {
     window->target.reset();
     if (window->tooltip) DestroyWindow(window->tooltip);
     // Before this one goes, or Windows would bring some other program forward.
-    if (HWND owner = GetWindow(window->handle, GW_OWNER)) EnableWindow(owner, TRUE);
+    if (HWND handle = GetWindow(window->handle, GW_OWNER)) {
+        auto *owner = reinterpret_cast<tbw_window *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (owner && --owner->dialogs == 0) EnableWindow(handle, TRUE);
+    }
     DestroyWindow(window->handle);
     if (window->icon) DestroyIcon(window->icon);
     delete window;
@@ -262,20 +282,7 @@ void tbw_window_move(tbw_window *window, tbw_rect frame) {
 }
 
 void tbw_window_fit(tbw_window *window, double width, double height) {
-    if (!window->was_placed) {
-        // On the screen the user works on, before its scale is read.
-        POINT pointer = {};
-        HWND owner = GetWindow(window->handle, GW_OWNER);
-        MONITORINFO monitor = {sizeof monitor};
-        GetCursorPos(&pointer);
-        GetMonitorInfoW(
-            owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY),
-            &monitor
-        );
-        SetWindowPos(
-            window->handle, nullptr, monitor.rcWork.left, monitor.rcWork.top, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE
-        );
-    }
+    choose_screen(window);
     RECT frame = frame_around(window, width, height), area = work_area_of(window->handle), now;
     GetWindowRect(window->handle, &now);
     LONG w = frame.right - frame.left, h = frame.bottom - frame.top;
@@ -292,14 +299,17 @@ void tbw_window_fit(tbw_window *window, double width, double height) {
 }
 
 double tbw_window_available_height(tbw_window *window) {
+    choose_screen(window);
     RECT area = work_area_of(window->handle), frame = frame_around(window, 0, 0);
     return (area.bottom - area.top - (frame.bottom - frame.top)) / window->scale();
 }
 
 void tbw_window_show(tbw_window *window) {
     ShowWindow(window->handle, SW_SHOW);
-    SetForegroundWindow(window->handle);
-    SetFocus(window->handle);
+    // The dialog that waits for an answer, if there is one.
+    HWND front = GetLastActivePopup(window->handle);
+    SetForegroundWindow(front);
+    if (front == window->handle) SetFocus(front);
 }
 
 void tbw_window_set_title(tbw_window *window, const char *title) {
@@ -321,7 +331,10 @@ void tbw_window_set_icon(tbw_window *window, const uint32_t *pixels, int size) {
 void tbw_window_use_dark(tbw_window *window, int is_dark, tbw_color background) {
     window->background = background;
     BOOL dark = is_dark != 0;
-    DwmSetWindowAttribute(window->handle, dark_title_bar, &dark, sizeof dark);
+    // Windows 10 before 2004 knows it by another number.
+    if (FAILED(DwmSetWindowAttribute(window->handle, dark_title_bar, &dark, sizeof dark))) {
+        DwmSetWindowAttribute(window->handle, early_dark_title_bar, &dark, sizeof dark);
+    }
     if (window->kind != tbw_window_popover) {
         COLORREF color = color_ref(background);
         DwmSetWindowAttribute(window->handle, caption_color, &color, sizeof color);

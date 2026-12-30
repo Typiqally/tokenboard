@@ -180,6 +180,7 @@ final class WindowsApp {
             running.setup.update()
         } else {
             // What the window was for is done; the day takes its place.
+            if let surface = running.setup.surface { dialogs.close(over: surface) }
             running.setup.close()
             open()
         }
@@ -291,19 +292,27 @@ final class WindowsApp {
 
     // MARK: Ending
 
-    /// Finishes what is being written, then ends.
+    /// Finishes what is being written, then ends. Not while the only copy of a damaged ledger is held by this program:
+    /// its window says so and offers to try again.
     func quit() {
         guard !isQuitting else { return }
+        if running?.model.databaseRecoveryPreservationRetryRequired == true { return open() }
         isQuitting = true
         running?.day.close()
-        running?.setup.close()
         // An open picker holds up a change of folder, which the model waits for.
         dialogs.cancelAll()
         Task {
             if let model = running?.model, await !model.shutdown() {
+                if model.databaseRecoveryPreservationRetryRequired {
+                    isQuitting = false
+                    dialogs.goOn()
+                    return open()
+                }
                 // The ledger's own journal keeps it whole.
                 Self.logger.error("Quitting although the ledger did not close cleanly")
             }
+            // Not before the dialogs that stand on it are gone.
+            running?.setup.close()
             tbw_quit(0)
         }
     }

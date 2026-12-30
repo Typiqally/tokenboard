@@ -108,9 +108,7 @@ int tbw_toast_prepare(
     const char *identifier, const char *name, const char *icon, tbw_toast_handler handler, void *context
 ) {
     static Activator activator;
-    handle_click = handler;
-    click_context = context;
-    if (notifier) return 0;
+    if (notifier) return -1;
     std::wstring app = wide(identifier);
     std::wstring description = L"Software\\Classes\\AppUserModelId\\" + app;
     std::wstring server = std::wstring(L"Software\\Classes\\CLSID\\") + activator_text + L"\\LocalServer32";
@@ -125,7 +123,13 @@ int tbw_toast_prepare(
     ))) return -1;
     Text factory(RuntimeClass_Windows_UI_Notifications_ToastNotificationManager);
     if (FAILED(RoGetActivationFactory(factory.get(), __uuidof(IToastNotificationManagerStatics), manager.out_void()))
-        || FAILED(manager->CreateToastNotifierWithId(Text(app).get(), notifier.out()))) return -1;
+        || FAILED(manager->CreateToastNotifierWithId(Text(app).get(), notifier.out()))) {
+        CoRevokeClassObject(registration);
+        return -1;
+    }
+    // Last, so nothing is called that the app gave up on. A click that came before this waits for the loop.
+    handle_click = handler;
+    click_context = context;
     return 0;
 }
 
