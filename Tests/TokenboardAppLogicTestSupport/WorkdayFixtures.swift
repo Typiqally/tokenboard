@@ -88,7 +88,8 @@ package enum WorkdayFixtures {
     package static func readyState(
         todayUnpricedTokens: Int64 = 0,
         todayModels: [ModelUsageBreakdown] = [],
-        density: WorkDensityProfile = .ungraded
+        density: WorkDensityProfile = .ungraded,
+        coverageStart: Date? = nil
     ) throws -> AppPublishedState {
         let calendar = Self.calendar
         let todayStart = calendar.startOfDay(for: now)
@@ -120,7 +121,7 @@ package enum WorkdayFixtures {
             previousActivity: [],
             currentInterval: current,
             previousInterval: previous,
-            coverageStart: previous.start,
+            coverageStart: coverageStart ?? previous.start,
             now: now,
             calendar: calendar,
             density: density

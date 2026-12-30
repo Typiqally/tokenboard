@@ -285,6 +285,7 @@ package struct AppPublishedState: Equatable, Sendable {
     package var selectedTokenScope: UsageTokenScope = .all
     package var allTokenTodaySnapshot: UsageHistorySnapshot?
     package var menuBarValue: MenuBarValue
+    package var headlineValue: HeadlineValue = .focusTime
     package var selectedDisplayCurrency: DisplayCurrency
     package var densityColorScheme: DensityColorScheme = .default
     package var historyState: UsageHistoryLoadState
@@ -318,6 +319,7 @@ package struct AppPublishedState: Equatable, Sendable {
 
     package static func initial(
         menuBarValue: MenuBarValue = .focusTime,
+        headlineValue: HeadlineValue = .focusTime,
         displayCurrency: DisplayCurrency = .usd,
         tokenScope: UsageTokenScope = .all,
         historicalImportApproved: Bool = false,
@@ -332,6 +334,7 @@ package struct AppPublishedState: Equatable, Sendable {
             historicalImportApproved: historicalImportApproved,
             selectedTokenScope: tokenScope,
             menuBarValue: menuBarValue,
+            headlineValue: headlineValue,
             selectedDisplayCurrency: displayCurrency,
             densityColorScheme: densityColorScheme,
             historyState: .idle,

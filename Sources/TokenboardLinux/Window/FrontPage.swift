@@ -2,16 +2,9 @@ import CGtk
 import TokenboardAppLogic
 import TokenboardCore
 
-/// The answer first: focus and the day, a nudge when there is one, then one row per topic.
+/// The answer first: the headline and the day, a nudge when there is one, then one row per topic.
 @MainActor
 final class FrontPage {
-    private struct Hero: Equatable {
-        let focus: String
-        let detail: String
-        let note: String?
-        let spoken: String
-    }
-
     private enum Nudge: Equatable {
         case banner(WorkloadBannerPresentation)
         case block(WorkloadBlockLinePresentation)
@@ -19,7 +12,7 @@ final class FrontPage {
 
     let widget = Widget.column()
     private let charts: Charts
-    private let hero: Section<Hero>
+    private let hero: Section<WorkdayHeadline>
     private let timeline: Section<WorkdayTimeline>
     private let nudge: Section<Nudge>
     private var rows: [PopoverPage: TopicRow] = [:]
@@ -34,11 +27,10 @@ final class FrontPage {
         self.charts = charts
         hero = Section(tb_group_new(GTK_ORIENTATION_VERTICAL, 0).styled("inset")) { hero in
             [
-                .label(hero.focus, style: "hero").aligned(GTK_ALIGN_START),
-                .label(hero.detail),
+                .label(hero.title, style: "hero").aligned(GTK_ALIGN_START),
+                .label(hero.caption),
             ] + (hero.note.map { [.paragraph($0, style: "quiet")] } ?? [])
         }
-        hero.widget.tip(WorkdayPopoverPresentation.densityWeightHelp)
         timeline = Section(.column(spacing: 7)) { [charts.timeline($0), charts.hours($0.marks)] }
         day = .button(timeline.widget, style: "flat day") { open(.pace) }
         nudge = Section(.row(spacing: 10, style: "inset")) { Self.nudge($0, perform: performNudge) }
@@ -60,9 +52,9 @@ final class FrontPage {
     }
 
     func show(_ day: WorkdayDayPresentation, _ presentation: WorkdayPopoverPresentation, workload: WorkloadPresentation?) {
-        let detail = day.focusDetail.map { "Estimated focus, \($0)" } ?? "Estimated focus"
-        hero.show(Hero(focus: day.focusTitle, detail: detail, note: day.focusNote, spoken: day.focusAccessibilityTitle))
-        hero.widget.named(day.focusAccessibilityTitle)
+        hero.show(day.headline)
+        hero.widget.tip(day.headline.help)
+        hero.widget.named(day.headline.accessibilityTitle)
         timeline.show(day.timeline)
         self.day.named(Self.spoken(day))
         nudge.show(workload?.banner.map(Nudge.banner) ?? workload?.blockLine.map(Nudge.block))

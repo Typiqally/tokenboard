@@ -104,7 +104,7 @@ give that prompt to an agent. Never invent or guess model prices.
 
 The ring in the menu bar fills up with your day: it is full when today's focus reaches your daily limit (8 hours unless you change it in ⚙︎ → Workload).
 
-**The ⚙︎ menu** holds every preference: what the menu bar shows, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
+**The ⚙︎ menu** holds every preference: what the menu bar shows, whether the popover leads with focus or tokens, token scope (All / Input / Output), currency (USD, EUR, JPY, GBP, CNY), density colours, pricing, online checks, log folders, workload limits, notifications, launch at login, project tracking, git line counting and Discord.
 
 ## How is focus time estimated?
 

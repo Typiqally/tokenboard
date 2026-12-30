@@ -11,12 +11,12 @@ final class MenuTests: XCTestCase {
         let mac = SettingsMenu.entries(settings(), wording: .macOS, statusValue: SystemWording.macOS.statusValue)
         let linux = SettingsMenu.entries(settings(), wording: .linux, statusValue: SystemWording.linux.statusValue)
         XCTAssertEqual(mac.compactMap(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders",
+            "Menu Bar Shows", "Headline", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders",
             "Workload", "Notifications", "Launch at Login", "Track projects", "Delete project detail…",
             "Count lines from git", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
         XCTAssertEqual(linux.compactMap(\.title), [
-            "Tray Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders",
+            "Tray Shows", "Headline", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders",
             "Workload", "Notifications", "Start at Login", "Track Projects", "Delete Project Detail…",
             "Count Lines from Git", "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
@@ -25,7 +25,7 @@ final class MenuTests: XCTestCase {
 
     func testTheStatusValueIsLeftOutWithoutAPlaceForIt() {
         let entries = SettingsMenu.entries(settings(), wording: .linux, statusValue: nil)
-        XCTAssertEqual(entries.first?.title, "Tokens")
+        XCTAssertEqual(entries.first?.title, "Headline")
         XCTAssertFalse(commands(entries).contains { if case .menuBarValue = $0 { true } else { false } })
     }
 

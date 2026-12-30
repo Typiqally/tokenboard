@@ -276,7 +276,7 @@ final class NativePresentationTests: XCTestCase {
         let menu = builder.makeMenu(state)
 
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
-            "Menu Bar Shows", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders", "Workload",
+            "Menu Bar Shows", "Headline", "Tokens", "Currency", "Density Colors", "Pricing", "Online Checks", "Log Folders", "Workload",
             "Notifications", "Launch at Login", "Track projects", "Delete project detail…", "Count lines from git",
             "Share Activity on Discord", "About Tokenboard", "Quit Tokenboard",
         ])
@@ -328,6 +328,28 @@ final class NativePresentationTests: XCTestCase {
         let ember = try XCTUnwrap(schemes.item(withTitle: "Ember"))
         _ = (ember.target as? NSObject)?.perform(ember.action, with: ember)
         XCTAssertEqual(commands, [.densityColors(.ember)])
+    }
+
+    func testChoosingTheHeadlinePersistsPublishesAndLeavesTheMenuBarAlone() throws {
+        let setup = try makeModel()
+        defer { setup.cleanup() }
+        var commands: [SettingsMenuCommand] = []
+        let builder = SettingsMenuBuilder { commands.append($0) }
+        let menu = builder.makeMenu(SettingsMenuState.make(model: setup.model, launchAtLogin: false))
+        let parent = try XCTUnwrap(menu.item(withTitle: "Headline"))
+        XCTAssertEqual(parent.badge?.stringValue, "Focus Time")
+        XCTAssertEqual(parent.submenu?.items.map(\.title), ["Focus Time", "Tokens"])
+        XCTAssertEqual(parent.submenu?.items.map(\.state), [.on, .off])
+        let tokens = try XCTUnwrap(parent.submenu?.item(withTitle: "Tokens"))
+        _ = (tokens.target as? NSObject)?.perform(tokens.action, with: tokens)
+        XCTAssertEqual(commands, [.headline(.tokens)])
+
+        setup.model.select(headlineValue: .tokens)
+
+        XCTAssertEqual(setup.model.state.headlineValue, .tokens)
+        XCTAssertEqual(setup.preferences.headlineValue, .tokens)
+        XCTAssertEqual(setup.model.menuBarValue, .focusTime)
+        XCTAssertEqual(SettingsMenuState.make(model: setup.model, launchAtLogin: false).headline, .tokens)
     }
 
     func testChoosingADensityColourSchemePersistsAndPublishes() throws {

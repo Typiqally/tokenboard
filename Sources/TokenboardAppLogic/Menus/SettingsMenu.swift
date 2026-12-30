@@ -21,6 +21,13 @@ package enum SettingsMenu {
         }
         entries += [
             .submenu(
+                title: "Headline",
+                detail: state.headline.title,
+                entries: HeadlineValue.allCases.map {
+                    .item($0.title, .headline($0), checked: $0 == state.headline)
+                }
+            ),
+            .submenu(
                 title: "Tokens",
                 detail: TokenScopePresentation.option(state.tokenScope),
                 entries: UsageTokenScope.allCases.map {

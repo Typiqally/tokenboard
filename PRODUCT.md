@@ -39,7 +39,7 @@ Simple, clean, professional. Quietly confident and direct, with precise language
 
 - **Menu bar:** the dial, filling up as today's focus nears the daily limit, and one value — today's estimated focus (default), tokens, or API equivalent.
 - **Popover:** one local day, chosen with `‹ ›` or the bars of This week: the answer first, then a row per topic that opens its page. See [DESIGN.md](DESIGN.md).
-- **⚙︎ menu:** Menu Bar Shows, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
+- **⚙︎ menu:** Menu Bar Shows, Headline, Tokens, Currency, Pricing, Online Checks, Log Folders, Workload, Notifications, Launch at Login, Share Activity on Discord, About, Quit; Database Recovery… appears only when the ledger needs it.
 - **Onboarding window:** the tools found on this computer, switched on, the online check choice, and Show My Day, which allows reading them.
 - **Database Recovery window:** shown only when the local ledger cannot be opened safely.
 

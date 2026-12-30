@@ -212,6 +212,7 @@ package final class AppModel {
         projectTrackingEnabled = preferences.projectTrackingEnabled
         state = .initial(
             menuBarValue: preferences.menuBarValue,
+            headlineValue: preferences.headlineValue,
             displayCurrency: preferences.selectedDisplayCurrency,
             tokenScope: preferences.selectedTokenScope,
             historicalImportApproved: preferences.historicalImportApproved,
@@ -359,6 +360,15 @@ package final class AppModel {
         if let lastSummary {
             next.presentation = makePresentation(summary: lastSummary, state: next)
         }
+        state = next
+    }
+
+    /// A display preference only: nothing is queried again.
+    package func select(headlineValue: HeadlineValue) {
+        guard headlineValue != state.headlineValue else { return }
+        preferences.headlineValue = headlineValue
+        var next = state
+        next.headlineValue = headlineValue
         state = next
     }
 

@@ -80,6 +80,19 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.densityColorScheme, .aurora)
     }
 
+    func testTheHeadlineIsFocusUntilTokensAreChosen() {
+        let suite = "AppPreferencesTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.headlineValue, .focusTime)
+        preferences.headlineValue = .tokens
+        XCTAssertEqual(defaults.string(forKey: "headlineValue"), "tokens")
+        XCTAssertEqual(AppPreferences(defaults: defaults).headlineValue, .tokens)
+        defaults.set("bogus", forKey: "headlineValue")
+        XCTAssertEqual(preferences.headlineValue, .focusTime)
+    }
+
     func testMenuBarValueCarriesAnEarlierTokensOrAPIValueChoice() {
         for (legacy, expected) in [("tokens", MenuBarValue.tokens), ("api_value", .apiValue), ("bogus", .focusTime)] {
             let suiteName = "AppPreferencesTests.\(UUID().uuidString)"
