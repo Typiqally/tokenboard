@@ -119,8 +119,10 @@ final class TrayMenuObject: DBusConnection.Object {
         .string(title.replacing("_", with: "__"))
     }
 
+    /// - Parameter depth: how many levels below the line to include; every one when negative. It comes from outside.
     private func layout(_ node: Node, depth: Int32) -> Variant {
-        let children = depth == 0 ? [] : node.children.map { Variant.boxed(layout($0, depth: depth - 1)) }
+        let next = depth < 0 ? -1 : depth - 1
+        let children = depth == 0 ? [] : node.children.map { Variant.boxed(layout($0, depth: next)) }
         return .tuple([.int32(node.id), .properties(node.properties), .array(of: "v", children)])
     }
 
