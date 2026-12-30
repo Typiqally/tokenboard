@@ -31,6 +31,8 @@ jobs:
     name: macos-tests (${{ matrix.part }})
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -59,6 +61,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CONFIGURATION: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
     steps:
       - name: Check out repository
