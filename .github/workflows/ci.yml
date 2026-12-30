@@ -76,6 +76,22 @@ jobs:
           build: tests
       - name: Run tests
         run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
+
+  linux-command:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: command
       - name: Build release command
         run: |
           runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"

@@ -7,7 +7,7 @@ Tokenboard's main constraints are part of the product: one native macOS process,
 Use macOS 14 or newer with Apple's Swift 6 toolchain. No package install is required by the macOS build or its CI job.
 
 ```zsh
-swift test
+swift test --parallel
 Scripts/benchmark-import.sh
 Scripts/test-tooling-contracts.sh
 TOKENBOARD_DISCORD_APPLICATION_ID=<public-app-id> Scripts/build-app.sh release universal

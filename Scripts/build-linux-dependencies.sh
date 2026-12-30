@@ -7,7 +7,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 case ${1:-} in
   tests)
     swift build --target Crypto
-    # For the release command, which the same job builds.
+    ;;
+  command)
     swift build -c release --target Crypto
     ;;
   packages)
@@ -15,7 +16,7 @@ case ${1:-} in
     swift build -c release --target Crypto --scratch-path .build/linux-release --static-swift-stdlib
     ;;
   *)
-    echo "usage: Scripts/build-linux-dependencies.sh <tests|packages>" >&2
+    echo "usage: Scripts/build-linux-dependencies.sh <tests|command|packages>" >&2
     exit 64
     ;;
 esac
