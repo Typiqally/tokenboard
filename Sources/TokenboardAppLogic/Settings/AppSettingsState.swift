@@ -79,6 +79,8 @@ package struct AppSettingsState: Equatable, Sendable {
     package var isLoading: Bool
     package var isSourceMutationInProgress: Bool
     package var recoveryBackups: [DatabaseBackup]
+    /// Tells an empty list from one not read yet.
+    package var hasLoadedRecoveryBackups = false
     package var isRestoringDatabase: Bool
     package var databaseRecoveryDisposition: DatabaseRecoveryDisposition
 

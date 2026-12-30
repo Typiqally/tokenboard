@@ -3,16 +3,20 @@ import SwiftUI
 import TokenboardAppLogic
 
 @MainActor
-final class OnboardingWindowController: NSWindowController {
-    init(model: AppModel) {
-        let hostingController = NSHostingController(rootView: OnboardingView(model: model))
+final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
+    private let firstRun: FirstRun
+
+    init(firstRun: FirstRun) {
+        self.firstRun = firstRun
+        let hostingController = NSHostingController(rootView: OnboardingView(firstRun: firstRun))
+        // The window follows the list.
+        hostingController.sizingOptions = .preferredContentSize
         let window = NSWindow(contentViewController: hostingController)
-        window.title = "Set Up Tokenboard"
+        window.title = FirstRunCopy.title
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 520, height: 540))
-        window.center()
         super.init(window: window)
+        window.delegate = self
     }
 
     @available(*, unavailable)
@@ -21,6 +25,9 @@ final class OnboardingWindowController: NSWindowController {
     }
 
     func present() {
+        firstRun.look()
+        window?.layoutIfNeeded()
+        window?.center()
         showWindow(nil)
         window?.orderFrontRegardless()
     }
@@ -32,4 +39,7 @@ final class OnboardingWindowController: NSWindowController {
             window?.orderOut(nil)
         }
     }
+
+    /// Someone who went away to use a tool finds it listed.
+    func windowDidBecomeKey(_ notification: Notification) { firstRun.look() }
 }

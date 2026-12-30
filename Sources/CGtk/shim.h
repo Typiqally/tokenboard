@@ -75,6 +75,10 @@ static inline GtkDrawingArea *tb_drawing_area(GtkWidget *widget) { return GTK_DR
 static inline GtkMenuButton *tb_menu_button(GtkWidget *widget) { return GTK_MENU_BUTTON(widget); }
 static inline GtkStack *tb_stack(GtkWidget *widget) { return GTK_STACK(widget); }
 static inline GtkImage *tb_image(GtkWidget *widget) { return GTK_IMAGE(widget); }
+/// What a click ends in, without the quarter second a button first shows itself pressed.
+static inline void tb_click(GtkWidget *button) { g_signal_emit_by_name(button, "clicked"); }
+static inline GtkSwitch *tb_switch(GtkWidget *widget) { return GTK_SWITCH(widget); }
+static inline GtkScrolledWindow *tb_scrolled(GtkWidget *widget) { return GTK_SCROLLED_WINDOW(widget); }
 static inline GtkSpinner *tb_spinner(GtkWidget *widget) { return GTK_SPINNER(widget); }
 static inline GtkAboutDialog *tb_about_dialog(GtkWidget *widget) { return GTK_ABOUT_DIALOG(widget); }
 static inline GApplication *tb_application(GtkApplication *application) { return G_APPLICATION(application); }

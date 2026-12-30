@@ -20,6 +20,8 @@ struct Palette: Equatable {
     var added: Ink { isDark ? Ink(0x57E389) : Ink(0x136029) }
     var removed: Ink { isDark ? Ink(0xFFA348) : Ink(0x8A3E00) }
     var warning: Ink { isDark ? Ink(0xFFA348) : Ink(0xB35300) }
+    /// The one button that leads on, and a switch that is on; white stands on both.
+    var accent: Ink { Ink(0x1C71D8) }
     var focus: Ink { isDark ? Ink(0x78AEED) : Ink(0x1C71D8) }
 
     /// `nil`, ungraded time, stays neutral in every scheme.
@@ -99,6 +101,32 @@ final class Theme {
         .tokenboard button.line:hover, .tokenboard button.day:hover { background: \(palette.hover.css); }
         .tokenboard button.line:active, .tokenboard button.day:active, .tokenboard button.icon:active,
         .tokenboard button.pill:active { background: \(palette.dim.css); }
+        .tokenboard button.go { min-height: 44px; margin: 12px 20px 0; border-radius: 12px; font-weight: 700;
+            background: \(palette.accent.css); color: white; outline-offset: 2px; }
+        .tokenboard button.go:hover { background: #1a65c1; }
+        .tokenboard button.go:active { background: #1758a8; }
+        .tokenboard button.go:disabled { opacity: 1; background: \(palette.press.css); color: \(palette.quietText.css); }
+        .intro { padding: 6px 20px 14px; }
+        .tools { padding: 0 8px; }
+        .tools .hairline { margin: 8px 12px; }
+        .tool { padding: 6px 12px; min-height: 40px; border-radius: 9px; }
+        .tool:hover { background: \(palette.hover.css); }
+        .tokenboard menubutton.choose > button { padding: 0 12px; min-height: 44px; border-radius: 9px; }
+        .tokenboard menubutton.choose > button:hover { background: \(palette.hover.css); }
+        .tokenboard switch { min-width: 42px; min-height: 24px; padding: 0; border: none; border-radius: 12px; box-shadow: none;
+            background: \(palette.dim.css); outline-offset: 2px; }
+        .tokenboard switch:checked { background: \(palette.accent.css); }
+        .tokenboard switch:focus-visible { outline: 2px solid \(palette.focus.css); }
+        .tokenboard switch > image { color: transparent; }
+        .tokenboard switch > slider { min-width: 18px; min-height: 18px; margin: 3px; border: none; border-radius: 9px;
+            background: white; box-shadow: 0 1px 2px rgba(0,0,0,0.3); }
+        .problem { padding: 10px 12px 0; }
+        .foot { margin: 12px 20px 20px; }
+        .recovery { padding: 6px 20px 20px; }
+        .recovery .fact { margin-top: 14px; }
+        .tokenboard .recovery button.go { margin: 14px 0 0; }
+        .recovery .others { margin-top: 12px; }
+        .tokenboard .recovery button.pill { min-height: 32px; border-radius: 16px; }
         .tokenboard windowcontrols > button { min-width: 26px; min-height: 26px; margin: 0 4px 0 3px; padding: 0; }
         .tokenboard windowcontrols > button > image { min-width: 26px; min-height: 26px; padding: 0; border-radius: 13px;
             background: \(palette.press.css); }

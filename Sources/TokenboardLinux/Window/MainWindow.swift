@@ -21,6 +21,11 @@ final class MainWindow {
     private let front: FrontPage
     private let pages: Pages
     private let notice: Section<WorkdayPopoverPresentation.Content>
+    private let firstRun: FirstRun
+    private let firstRunPage: FirstRunPage
+    private let recoveryPage: RecoveryPage
+    /// Over a screen that is not a day.
+    private let screenTitle = tb_heading_new()!.styled("title screen").aligned(GTK_ALIGN_START, GTK_ALIGN_CENTER)
     private let dayBar: DayBar
     private let pageBar: PageBar
     private let refreshButton: Widget
@@ -37,11 +42,14 @@ final class MainWindow {
     init(
         application: UnsafeMutablePointer<GtkApplication>,
         model: AppModel,
+        firstRun: FirstRun,
         now: @escaping @MainActor () -> Date = { Date() },
+        recover: @escaping @MainActor (DatabaseRecoveryPresentation.Action) -> Void,
         makeSettings: @escaping @MainActor () -> SettingsPopover
     ) {
         self.model = model
         self.now = now
+        self.firstRun = firstRun
         theme = Theme()
         widget = gtk_application_window_new(application)!.styled("tokenboard")
         let relay = Relay()
@@ -56,6 +64,8 @@ final class MainWindow {
             trackProjects: { Task { await model.setProjectTracking(true) } }
         )
         notice = Section(.column(spacing: 12, style: "page")) { Self.notice($0, model) }
+        firstRunPage = FirstRunPage(theme: theme, firstRun: firstRun)
+        recoveryPage = RecoveryPage(perform: recover) { model.revealLocalData() }
         dayBar = DayBar { relay.window?.move(by: $0) }
         pageBar = PageBar { relay.window?.goBack() }
         refreshFace = Section(.row().aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER)) { isInProgress in
@@ -67,6 +77,11 @@ final class MainWindow {
         refreshButton = .button(refreshFace.widget, style: "flat icon") { relay.window?.refresh() }
         menuButton = gtk_menu_button_new()!.named("Main menu").tip("Main menu")
         relay.window = self
+        firstRun.onChange = { [weak self] in self?.update() }
+        model.observeSettings { [weak self] in
+            // The day does not show them.
+            if self?.recoveryPage.widget.isShown == true { self?.update() }
+        }
         build(makeSettings)
     }
 
@@ -95,14 +110,18 @@ final class MainWindow {
         gtk_window_controls_set_decoration_layout(OpaquePointer(close), ":close")
         let bar = gtk_window_handle_new()!
         gtk_window_handle_set_child(OpaquePointer(bar), .row(spacing: 3, [
-            dayBar.widget.filling(), pageBar.widget.filling(), refreshButton.aligned(nil, GTK_ALIGN_CENTER),
+            screenTitle.filling(), dayBar.widget.filling(), pageBar.widget.filling(), refreshButton.aligned(nil, GTK_ALIGN_CENTER),
             menuButton.aligned(nil, GTK_ALIGN_CENTER), close,
         ], style: "bar"))
         gtk_window_set_titlebar(window, bar)
-        gtk_window_set_child(window, Widget.column([notice.widget, front.widget, pages.widget]).sized(width: Self.width))
+        gtk_window_set_child(window, Widget.column([
+            firstRunPage.widget, recoveryPage.widget, notice.widget, front.widget, pages.widget,
+        ]).sized(width: Self.width))
 
         gtk_window_set_hide_on_close(window, 1)
         widget.on("hide") { [weak self] in self?.didHide() }
+        // Someone who went away to use a tool finds it listed.
+        widget.onNotify("is-active") { [weak self] in self?.lookForTools() }
         widget.onKey { [weak self] in self?.pressed($0, $1) == true }
     }
 
@@ -119,10 +138,18 @@ final class MainWindow {
             dayOffset = 0
         }
         self.page = page
+        lookForTools()
         update()
         if let token { gtk_window_set_startup_id(tb_window(widget), token) }
         gtk_window_present(tb_window(widget))
         onShow?()
+    }
+
+    private func lookForTools() {
+        guard isShown, model.onboardingRequired, gtk_window_is_active(tb_window(widget)) != 0 || firstRun.tools.isEmpty else {
+            return
+        }
+        firstRun.look()
     }
 
     func openMenu() { gtk_menu_button_popup(tb_menu_button(menuButton)) }
@@ -165,9 +192,16 @@ final class MainWindow {
         var day: WorkdayDayPresentation?
         if case let .ready(ready) = presentation.content { day = ready }
 
+        let recovery = DatabaseRecoveryPresentation.make(model: model)
+        let isFirstRun = recovery == nil && model.onboardingRequired
+        let hasDay = recovery == nil && !isFirstRun
+        if !hasDay { day = nil }
+        recoveryPage.show(recovery)
+        showFirstRun(isFirstRun)
+
         // A page needs a day; without one the front page says why.
         let page = day == nil ? nil : page
-        notice.show(day == nil ? presentation.content : nil)
+        notice.show(hasDay && day == nil ? presentation.content : nil)
         front.widget.isShown = day != nil && page == nil
         pages.widget.isShown = page != nil
         if let day {
@@ -177,12 +211,30 @@ final class MainWindow {
                 front.show(day, presentation, workload: workload)
             }
         }
-        dayBar.widget.isShown = page == nil
+        screenTitle.isShown = !hasDay
+        gtk_label_set_text(
+            tb_label(screenTitle), isFirstRun ? FirstRunCopy.title : DatabaseRecoveryPresentation.windowTitle
+        )
+        refreshButton.isShown = hasDay
+        menuButton.isShown = hasDay
+        dayBar.widget.isShown = hasDay && page == nil
         pageBar.widget.isShown = page != nil
         dayBar.show(presentation)
         // The week is the same from every day.
         if let page { pageBar.show(page.title, day: page == .week ? nil : presentation.dayTitle) }
         showRefresh(at: date)
+    }
+
+    private func showFirstRun(_ isFirstRun: Bool) {
+        let appears = isFirstRun && !firstRunPage.widget.isShown
+        firstRunPage.widget.isShown = isFirstRun
+        guard isFirstRun else { return }
+        firstRunPage.show()
+        if appears {
+            lookForTools()
+            // Return starts.
+            gtk_widget_grab_focus(firstRunPage.start)
+        }
     }
 
     private func showRefresh(at date: Date) {
@@ -260,10 +312,9 @@ final class MainWindow {
             let spinner = gtk_spinner_new()!
             gtk_spinner_start(tb_spinner(spinner))
             return [.row(spacing: 8, [spinner, .label(title, style: "title")]), .paragraph(detail, style: "quiet")]
-        case let .failed(message, offersRecovery):
-            let action: Widget = offersRecovery
-                ? .button(.label("Database Recovery…"), style: "pill") { model.openDatabaseRecovery() }
-                : .button(.label("Try Again"), style: "pill") { Task { await model.refresh() } }
+        // A damaged ledger has a page of its own.
+        case let .failed(message, _):
+            let action = Widget.button(.label("Try Again"), style: "pill") { Task { await model.refresh() } }
             return [
                 .row(spacing: 8, [.icon("dialog-warning-symbolic"), .label("Usage unavailable", style: "title")]),
                 .paragraph(message, style: "quiet"),

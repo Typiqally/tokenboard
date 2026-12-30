@@ -2,119 +2,128 @@ import SwiftUI
 import TokenboardAppLogic
 import TokenboardCore
 
+/// The tools found on this Mac, switched on, and one button that starts reading them.
 struct OnboardingView: View {
-    static let commonSources: [Provider] = [.claudeCode, .codex]
-    static let otherSources = Provider.allCases.filter { !commonSources.contains($0) }
+    static let width: CGFloat = 360
+    /// More tools than this scroll; the last one in sight is cut in half, which shows that there are more.
+    private static let listHeight: CGFloat = 242
+    private static let scrollsAbove = 5
 
-    let model: AppModel
-    @State private var showsOtherSources: Bool
-
-    init(model: AppModel) {
-        self.model = model
-        _showsOtherSources = State(initialValue: Self.otherSources.contains(where: model.hasActiveGrant))
-    }
-
-    var actionState: OnboardingActionState {
-        OnboardingActionState(state: model.state)
-    }
+    let firstRun: FirstRun
 
     var body: some View {
-        Form {
-            Section {
-                Text(OnboardingCopy.privacy)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section {
-                ForEach(Self.commonSources, id: \.self, content: sourceRow)
-                DisclosureGroup("Other tools", isExpanded: $showsOtherSources) {
-                    ForEach(Self.otherSources, id: \.self, content: sourceRow)
-                }
-            } header: {
-                Text("History folders")
-            } footer: {
-                Text(OnboardingCopy.sourceChoice)
-            }
-
-            Section {
-                Text(OnboardingCopy.coverageNote)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(firstRun.headline)
+                    .font(.title.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(firstRun.explanation)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.bottom, 14)
 
-            if model.online.isAvailable {
-                OnlineChecksSection(online: model.online)
+            if firstRun.tools.count > Self.scrollsAbove {
+                ScrollView { tools }.frame(height: Self.listHeight)
+            } else {
+                tools
             }
+            addFolder.padding(.vertical, 8)
 
-            HStack {
-                Spacer()
-                Button("Start Historical Import") {
-                    Task { await model.startHistoricalImport() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!actionState.canStartHistoricalImport)
+            if firstRun.offersOnlineChecks {
+                Divider().padding(.vertical, 8)
+                online
             }
+            if let problem = firstRun.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            }
+            Button {
+                Task { await firstRun.start() }
+            } label: {
+                Text(FirstRunCopy.start).fontWeight(.semibold).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .disabled(!firstRun.canStart)
+            .padding(.vertical, 12)
+            Text(FirstRunCopy.coverage)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .formStyle(.grouped)
-        .padding()
-        .frame(width: 520)
+        .padding(20)
+        .frame(width: Self.width)
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder
-    private func sourceRow(_ provider: Provider) -> some View {
-        let title = provider.displayName
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                Text(sourceDetail(provider))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    private var tools: some View {
+        VStack(spacing: 0) {
+            ForEach(firstRun.tools) { tool in
+                row {
+                    if let maker = tool.maker {
+                        ModelLogoView(maker: maker)
+                    } else {
+                        Circle().fill(.tertiary).frame(width: 7, height: 7).accessibilityHidden(true)
+                    }
+                } text: {
+                    Text(tool.title)
+                    Text(tool.folder)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(tool.folder)
+                } isOn: {
+                    Binding { tool.isOn } set: { firstRun.set(tool.provider, isOn: $0) }
+                }
+                .disabled(!firstRun.canChange)
             }
-            Spacer()
-            Button(model.hasActiveGrant(for: provider) ? "Change" : "Grant") {
-                Task { await model.chooseSource(provider) }
-            }
-            .disabled(model.isSourceMutationInProgress)
-            .disabled(!actionState.canSelectSources)
-            .accessibilityLabel(
-                model.hasActiveGrant(for: provider)
-                    ? "Change \(title) folder"
-                    : "Grant \(title) folder access"
-            )
         }
     }
 
-    private func sourceDetail(_ provider: Provider) -> String {
-        guard model.hasActiveGrant(for: provider) else { return "Usually ~/\(provider.defaultLogDirectory)" }
-        let count = model.sourceFileCounts[provider, default: 0]
-        return count == 1 ? "1 log found" : "\(count) logs found"
+    private var addFolder: some View {
+        Menu {
+            ForEach(firstRun.choices, id: \.self) { provider in
+                Button("\(provider.displayName)…") { Task { await firstRun.chooseFolder(for: provider) } }
+            }
+        } label: {
+            Label(firstRun.addFolderTitle, systemImage: "folder")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .disabled(!firstRun.canChange)
     }
-}
 
-/// What goes online, with the choice, before Start Historical Import allows it.
-private struct OnlineChecksSection: View {
-    let online: OnlineCheckController
-
-    var body: some View {
-        Section {
-            Toggle("Update model prices", isOn: choice(\.updatesPrices))
-            Toggle("Check for new versions", isOn: choice(\.checksForNewVersions))
-        } header: {
-            Text("Online checks")
-        } footer: {
-            Text(OnlineCheckDisclosure.message)
+    private var online: some View {
+        row {
+            Image(systemName: "arrow.clockwise").foregroundStyle(.secondary).accessibilityHidden(true)
+        } text: {
+            Text(FirstRunCopy.online)
+            Text(FirstRunCopy.onlineDetail)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        } isOn: {
+            Binding { firstRun.checksOnline } set: { isOn in Task { await firstRun.setChecksOnline(isOn) } }
         }
     }
 
-    private func choice(_ check: WritableKeyPath<OnlineCheckSettings, Bool>) -> Binding<Bool> {
-        Binding {
-            online.settings[keyPath: check]
-        } set: { isOn in
-            var next = online.settings
-            next[keyPath: check] = isOn
-            Task { await online.update(next) }
+    private func row(
+        @ViewBuilder mark: () -> some View,
+        @ViewBuilder text: () -> some View,
+        isOn: () -> Binding<Bool>
+    ) -> some View {
+        Toggle(isOn: isOn()) {
+            HStack(spacing: 10) {
+                mark().frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) { text() }
+                Spacer(minLength: 8)
+            }
         }
+        .toggleStyle(.switch)
+        .padding(.vertical, 6)
     }
 }
