@@ -110,6 +110,27 @@ final class WindowTests: XCTestCase {
         }
     }
 
+    /// Two changes a few milliseconds apart, as while an import runs: GTK drops the second on X11.
+    func testTheWindowFitsAfterChangesInQuickSuccession() async throws {
+        let content = try XCTUnwrap(gtk_window_get_child(tb_window(window.widget)))
+        window.show()
+        for gap in [0, 1, 2, 4, 8, 16] {
+            await settle(milliseconds: 150)
+            let before = gtk_widget_get_height(content)
+            let added = [28, 60].map { height -> Widget in
+                let row = Widget.row()
+                gtk_widget_set_size_request(row, -1, gint(height))
+                return row
+            }
+            gtk_box_append(tb_box(content), added[0])
+            await settle(milliseconds: gap)
+            gtk_box_append(tb_box(content), added[1])
+            await settle(milliseconds: 250)
+            XCTAssertEqual(gtk_widget_get_height(content), before + 88, "\(gap) ms apart")
+            added.forEach { gtk_box_remove(tb_box(content), $0) }
+        }
+    }
+
     func testADayOfTheWeekOpensThatDayAndClosingReturnsToToday() async throws {
         window.show(.week)
         await settle()
@@ -350,10 +371,10 @@ final class WindowTests: XCTestCase {
         all(window.widget).filter { String(cString: gtk_widget_get_css_name($0)) == "label" }
     }
 
-    private func leftEdge(_ widget: Widget) -> Double {
-        var x = 0.0, y = 0.0
-        gtk_widget_translate_coordinates(widget, window.widget, 0, 0, &x, &y)
-        return x
+    private func leftEdge(_ widget: Widget) -> Float {
+        var origin = graphene_point_t(x: 0, y: 0), point = graphene_point_t()
+        _ = gtk_widget_compute_point(widget, window.widget, &origin, &point)
+        return point.x
     }
 
     private func text(_ label: Widget) -> String { String(cString: gtk_label_get_text(tb_label(label))) }

@@ -36,6 +36,7 @@ final class MainWindow {
     private var dayOffset = 0
     /// `nil` on the front page, which every opening starts with.
     private var page: PopoverPage?
+    private var heightAskedAgain: gint?
     private var isRefreshPending = false
     private(set) var isShown = false
 
@@ -119,6 +120,9 @@ final class MainWindow {
         ]).sized(width: Self.width))
 
         gtk_window_set_hide_on_close(window, 1)
+        widget.on("realize") { [weak self] in
+            self?.widget.onLayout { self?.checkHeight() }
+        }
         widget.on("hide") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
         widget.onNotify("is-active") { [weak self] in self?.lookForTools() }
@@ -245,6 +249,23 @@ final class MainWindow {
         refreshFace.show(refresh.isInProgress)
         refreshButton.isEnabled = !refresh.isInProgress
         refreshButton.named(refresh.accessibilityTitle).tip(refresh.helpTitle)
+    }
+
+    /// On X11, GTK 4 drops a size it asks for within the few milliseconds the server takes to grant the one before, as
+    /// happens while an import fills the day. The window would keep the older height and cut off the last row.
+    private func checkHeight() {
+        guard let content = gtk_window_get_child(tb_window(widget)) else { return }
+        var needed: gint = 0
+        gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(content), &needed, nil, nil, nil)
+        guard gtk_widget_get_height(content) != needed else {
+            heightAskedAgain = nil
+            return
+        }
+        // Once per height: a desktop that has no room for it answers the same every time.
+        guard heightAskedAgain != needed else { return }
+        heightAskedAgain = needed
+        // Not from within the layout, which would drop it too.
+        Task { gtk_widget_queue_resize(widget) }
     }
 
     // MARK: Moving
