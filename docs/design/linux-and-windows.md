@@ -105,7 +105,7 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 | File events | `ReadDirectoryChangesExW`: one watch for each log folder and one for its parent, on one sleeping thread |
 | Discord | A named pipe, used only when its owner is the same user |
 | Hashing and random numbers | Windows' own CNG |
-| SQLite | Built in, from the copy the Swift project uses, because Windows has none to link to |
+| SQLite | Built in, from the copy the Swift project uses, because the one in Windows differs with its version |
 
 Data goes in `%LOCALAPPDATA%\Tokenboard`. It needs Windows 10 version 1809 or later.
 

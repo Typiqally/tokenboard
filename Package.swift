@@ -6,7 +6,7 @@ import PackageDescription
 // where TokenboardLinuxSystem holds what needs no window, such as the tray icon. Windows has none yet. macOS builds have
 // no dependencies. Linux replaces two things macOS provides: CryptoKit, with Apple's swift-crypto, and a few calls glibc
 // hides from Swift, with a C shim. Windows has its own hashing and brings its file, pipe and process calls in a C target
-// of ours; only SQLite is missing there, so it is built from the copy the Swift project itself uses.
+// of ours. Its SQLite differs with the version of Windows, so ours is built from the copy the Swift project itself uses.
 #if os(Linux)
 let dependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0")
