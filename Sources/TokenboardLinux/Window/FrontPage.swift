@@ -48,7 +48,7 @@ final class FrontPage {
         let topics = Widget.column([.row(style: "hairline")], style: "topics")
         let icons: [(PopoverPage, Widget)] = [
             (.usage, charts.coin()), (.projects, .icon("folder-symbolic", style: "quiet")),
-            (.output, .icon("checkbox-checked-symbolic", style: "quiet")),
+            (.output, .icon("tokenboard-checklist-symbolic", style: "quiet")),
             (.week, .icon("x-office-calendar-symbolic", style: "quiet")),
         ]
         for (page, icon) in icons {
@@ -109,7 +109,7 @@ final class FrontPage {
             ]
         case let .block(line):
             return [
-                .icon("alarm-symbolic", size: 14, style: "quiet"),
+                .icon("tokenboard-clock-symbolic", size: 14, style: "quiet"),
                 .paragraph(line.rowTitle, style: "quiet").named(line.accessibilityLabel).tip(line.text),
             ]
         }

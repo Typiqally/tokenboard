@@ -25,6 +25,7 @@ final class LinuxApp {
         let model: AppModel
         let window: MainWindow
         let tray: TrayIcon?
+        let notifier: DesktopNotifier?
         let events: SystemEvents
         let colorScheme: ColorSchemePreference?
     }
@@ -67,12 +68,18 @@ final class LinuxApp {
             return
         }
         if let failure { gtk_window_present(tb_window(failure)) }
-        running?.window.show()
+        guard let running else { return }
+        Task {
+            // The window belongs beside the icon, which appears a moment after the start.
+            await running.tray?.settle()
+            running.window.show()
+        }
     }
 
     private func makeRunning() throws -> Running {
         let sessionBus = DBusConnection(.session), systemBus = DBusConnection(.system)
         let environment = ProcessInfo.processInfo.environment
+        let notifier = sessionBus.map { DesktopNotifier(bus: $0) }
         let services = try AppServices(
             paths: ApplicationPaths(root: UserDirectories.tokenboard(environment: environment)),
             bundledCatalog: installation.pricingCatalog
@@ -93,7 +100,7 @@ final class LinuxApp {
                 configuration: about?.discordApplicationID.flatMap(DiscordApplicationConfiguration.init),
                 client: DiscordIPCClient()
             ),
-            notifications: NotificationHub(makeNotifier: { sessionBus.map(DesktopNotifier.init) }),
+            notifications: NotificationHub(makeNotifier: { notifier }),
             screenLock: SessionLockMonitor(bus: systemBus),
             gitLines: services.gitLines,
             onlineChecks: GitHubChecks(),
@@ -106,15 +113,18 @@ final class LinuxApp {
         let window = MainWindow(
             application: application,
             model: model,
+            placement: TrayPlacement(desktop: desktop),
             firstRun: FirstRun(model: model, home: UserDirectories.home(environment: environment)),
             recover: { [weak self] in self?.recover($0) },
             makeSettings: { [unowned self] in makeSettings() }
         )
         model.onOpenDatabaseRecovery = { [weak window] in window?.show() }
         dialogs.parent = window.widget
+        window.isHeldOpen = { [dialogs] in dialogs.isOpen }
         window.onShow = { [weak self] in self?.windowDidShow() }
 
         let tray = sessionBus.flatMap { makeTray(on: $0, model: model, window: window) }
+        window.hasTray = { [weak tray] in tray?.isShown == true }
         // A desktop still starting at login may have been too busy to say whether it shows notifications.
         tray?.onPresenceChange = { isShown in
             guard isShown else { return }
@@ -144,7 +154,7 @@ final class LinuxApp {
             }
         }
         return Running(
-            model: model, window: window, tray: tray, events: events,
+            model: model, window: window, tray: tray, notifier: notifier, events: events,
             colorScheme: sessionBus.map { ColorSchemePreference(bus: $0) { [weak window] in window?.use(isDark: $0) } }
         )
     }
@@ -167,7 +177,8 @@ final class LinuxApp {
                 },
                 onActivate: { [weak window] token in
                     guard let window else { return }
-                    if window.isShown { window.close() } else { window.show(activationToken: token) }
+                    // The click that took the focus from it has closed it already.
+                    if window.isShown || window.hasJustLeft { window.close() } else { window.show(activationToken: token) }
                 },
                 perform: { [weak self, weak window] command in
                     switch command {
@@ -258,6 +269,7 @@ final class LinuxApp {
         // An open picker holds up a change of folder, which the model waits for.
         dialogs.cancelAll()
         Task {
+            await running?.notifier?.withdrawAll()
             if let model = running?.model, await !model.shutdown() {
                 // The ledger's own journal keeps it whole.
                 Self.logger.error("Quitting although the ledger did not close cleanly")

@@ -33,6 +33,8 @@ package final class TrayIcon {
     private var registration: Task<Void, Never>?
     /// Whether a desktop is showing the icon; `onPresenceChange` runs after each change.
     package private(set) var isShown = false
+    /// Whether the desktop has answered yet, whatever it said.
+    private var isSettled = false
     package var onPresenceChange: (@MainActor (Bool) -> Void)?
 
     package init(
@@ -61,6 +63,12 @@ package final class TrayIcon {
         bus.own(name)
         // Also after the desktop's shell restarts, which forgets every icon.
         bus.watch(Self.watcher) { [weak self] isRunning in self?.watcherChanged(isRunning) }
+    }
+
+    /// Returns once it is known whether a desktop shows the icon, and after a second in any case.
+    package func settle() async {
+        let end = ContinuousClock.now.advanced(by: .seconds(1))
+        while !isSettled, ContinuousClock.now < end, (try? await Task.sleep(for: .milliseconds(10))) != nil {}
     }
 
     package func show(_ appearance: TrayAppearance) {
@@ -107,6 +115,7 @@ package final class TrayIcon {
     }
 
     private func setShown(_ shown: Bool) {
+        isSettled = true
         guard shown != isShown else { return }
         isShown = shown
         onPresenceChange?(shown)

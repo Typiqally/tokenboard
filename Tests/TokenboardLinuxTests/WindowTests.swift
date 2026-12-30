@@ -55,7 +55,8 @@ final class WindowTests: XCTestCase {
         home = folder.appending(path: "home")
         firstRun = FirstRun(model: model, home: home)
         window = MainWindow(
-            application: application, model: model, firstRun: firstRun, now: { now },
+            application: application, model: model, placement: TrayPlacement(desktop: Desktop(current: "KDE")),
+            firstRun: firstRun, now: { now },
             recover: { [unowned self] in recoveryActions.append($0) }
         ) { [model] in
             SettingsPopover(SettingsMenu.entries(
@@ -163,11 +164,68 @@ final class WindowTests: XCTestCase {
     func testEveryIconTheAppNamesExists() throws {
         let theme = gtk_icon_theme_get_for_display(gdk_display_get_default())
         let names = Array(Icons.names.values) + (0...TrayGlyph.steps).map(TrayGlyph.dial) + [
-            TrayGlyph.unavailable, BuildInfo.bundleIdentifier, "alarm-symbolic", "checkbox-checked-symbolic",
+            TrayGlyph.unavailable, BuildInfo.bundleIdentifier, "tokenboard-checklist-symbolic", "tokenboard-clock-symbolic",
             "dialog-information-symbolic", "dialog-warning-symbolic", "folder-symbolic", "go-next-symbolic",
-            "go-previous-symbolic", "open-menu-symbolic", "view-refresh-symbolic", "x-office-calendar-symbolic",
+            "go-previous-symbolic", "tokenboard-settings-symbolic", "view-refresh-symbolic", "x-office-calendar-symbolic",
         ]
         for name in names { XCTAssertNotEqual(gtk_icon_theme_has_icon(theme, name), 0, name) }
+    }
+
+    // MARK: Popover
+
+    func testWithATrayItOpensInTheCornerAndGrowsFromThere() async throws {
+        try XCTSkipUnless(TrayPlacement.isPossible, "needs X11")
+        window.hasTray = { true }
+        window.show()
+        await settle()
+        XCTAssertTrue(window.isPopover)
+        XCTAssertTrue(all(window.widget).allSatisfy { String(cString: gtk_widget_get_css_name($0)) != "windowcontrols" })
+        let place = try XCTUnwrap(TrayPlacement(desktop: Desktop(current: "KDE")).find())
+        XCTAssertEqual(TrayPlacement.position(of: window.widget), place.origin(width: width, height: height))
+        let front = height
+        window.open(.pace)
+        await settle()
+        XCTAssertNotEqual(height, front)
+        XCTAssertEqual(TrayPlacement.position(of: window.widget), place.origin(width: width, height: height))
+        XCTAssertEqual(width, 360)
+    }
+
+    func testAPopoverClosesWhenTheUserGoesElsewhereButNotForADialog() async throws {
+        try XCTSkipUnless(TrayPlacement.isPossible, "needs X11")
+        window.hasTray = { true }
+        var hasDialog = true
+        window.isHeldOpen = { hasDialog }
+        window.show()
+        await eventually("the focus") { gtk_window_is_active(tb_window(window.widget)) != 0 }
+        let other = gtk_window_new()!
+        defer { gtk_window_destroy(tb_window(other)) }
+        gtk_window_present(tb_window(other))
+        await eventually("the other window") { gtk_window_is_active(tb_window(window.widget)) == 0 }
+        await settle()
+        XCTAssertTrue(window.isShown, "a dialog is open")
+
+        hasDialog = false
+        gtk_window_present(tb_window(window.widget))
+        await eventually("the focus again") { gtk_window_is_active(tb_window(window.widget)) != 0 }
+        gtk_window_present(tb_window(other))
+        await eventually("closing") { !window.isShown }
+        XCTAssertTrue(window.hasJustLeft, "a click on the tray that caused it does not open it again")
+    }
+
+    func testTheFirstRunADamagedLedgerAndNoTrayGetAnOrdinaryWindow() async throws {
+        window.show()
+        XCTAssertFalse(window.isPopover, "no tray")
+        window.close()
+        window.hasTray = { true }
+        requireFirstRun()
+        window.show()
+        XCTAssertFalse(window.isPopover, "the first run")
+        window.close()
+        damageLedger()
+        window.show()
+        XCTAssertFalse(window.isPopover, "a damaged ledger")
+        await settle()
+        XCTAssertTrue(all(window.widget).contains { String(cString: gtk_widget_get_css_name($0)) == "windowcontrols" })
     }
 
     // MARK: First run

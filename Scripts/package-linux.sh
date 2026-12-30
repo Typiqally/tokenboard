@@ -83,7 +83,7 @@ Homepage: https://github.com/Typiqally/tokenboard
 Section: utils
 Priority: optional
 Installed-Size: $(du -sk --exclude=DEBIAN "$tree" | cut -f1)
-Depends: libgtk-4-1 (>= 4.14), libsqlite3-0, libstdc++6, libc6 (>= 2.38), adwaita-icon-theme, hicolor-icon-theme, librsvg2-common, curl, ca-certificates
+Depends: libgtk-4-1 (>= 4.14), libx11-6, libsqlite3-0, libstdc++6, libc6 (>= 2.38), adwaita-icon-theme, hicolor-icon-theme, librsvg2-common, curl, ca-certificates
 Description: Your AI coding day, read from the logs on this computer
  Shows today's focus time, tokens and estimated cost of Claude Code, Codex
  and other AI coding tools, from the tray and in a small window. Everything

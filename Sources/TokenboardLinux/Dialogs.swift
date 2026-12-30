@@ -10,6 +10,9 @@ import TokenboardLinuxSystem
 final class Dialogs: AppSourcePicking {
     /// What the dialogs stand on.
     var parent: Widget?
+    /// While one is open the window under it stays.
+    var isOpen: Bool { openCount > 0 }
+    private var openCount = 0
     /// Ends what is open when the app quits, and lives as long.
     private let cancellable = g_cancellable_new()!
 
@@ -18,7 +21,9 @@ final class Dialogs: AppSourcePicking {
     /// - Parameter answers: from left to right; the first is what Escape gives.
     /// - Returns: the chosen answer's place, or `nil` when the dialog was dismissed.
     func ask(_ title: String, _ message: String, answers: [String], preferred: Int) async -> Int? {
-        await withCheckedContinuation { continuation in
+        openCount += 1
+        defer { openCount -= 1 }
+        return await withCheckedContinuation { continuation in
             let dialog = tb_alert_new(title, message)!
             defer { g_object_unref(gpointer(dialog)) }
             var labels: [UnsafePointer<CChar>?] = answers.map { UnsafePointer(strdup($0)) } + [nil]
@@ -45,6 +50,8 @@ final class Dialogs: AppSourcePicking {
         let home = UserDirectories.home()
         let suggested = home.appending(path: provider.defaultLogDirectory, directoryHint: .isDirectory)
         let start = FileManager.default.fileExists(atPath: suggested.path) ? suggested : home
+        openCount += 1
+        defer { openCount -= 1 }
         let path: String? = await withCheckedContinuation { continuation in
             let dialog = gtk_file_dialog_new()!
             defer { g_object_unref(gpointer(dialog)) }
@@ -79,6 +86,8 @@ final class Dialogs: AppSourcePicking {
         gtk_about_dialog_set_website_label(dialog, "Tokenboard on GitHub")
         gtk_window_set_transient_for(tb_window(about), parent.flatMap(tb_window))
         gtk_window_set_modal(tb_window(about), 1)
+        openCount += 1
+        about.on("destroy") { [weak self] in self?.openCount -= 1 }
         gtk_window_present(tb_window(about))
     }
 }
