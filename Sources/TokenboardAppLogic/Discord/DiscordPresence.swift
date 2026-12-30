@@ -335,6 +335,9 @@ package enum DiscordIPCFrameCodec {
 }
 
 package enum DiscordIPCEndpointDiscovery {
+    /// Where Discord keeps its sockets inside Linux's session folder: directly, as a Flatpak, or as a Snap.
+    package static let runtimeFolders = ["", "app/com.discordapp.Discord", "snap.discord"]
+
     package static func candidates(environment: [String: String]) -> [String] {
         #if os(Windows)
         // Pipes have one namespace, whatever the environment says.
@@ -342,6 +345,9 @@ package enum DiscordIPCEndpointDiscovery {
         #else
         let names = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
         var roots = names.compactMap { environment[$0] }
+        if let runtime = environment["XDG_RUNTIME_DIR"] {
+            roots.insert(contentsOf: runtimeFolders.dropFirst().map { "\(runtime)/\($0)" }, at: 1)
+        }
         roots.append("/tmp")
         var seen: Set<String> = []
         return roots.flatMap { root -> [String] in

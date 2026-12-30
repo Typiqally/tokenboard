@@ -192,7 +192,7 @@ final class WorkloadGuardAppTests: XCTestCase {
         settings.notifications = false
         var commands: [SettingsMenuCommand] = []
         let builder = SettingsMenuBuilder { commands.append($0) }
-        let item = builder.workloadSubmenu(WorkloadMenuState(settings: settings))
+        let item = builder.makeItem(SettingsMenu.workload(WorkloadMenuState(settings: settings)))
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(item.title, "Workload")
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
@@ -293,13 +293,13 @@ final class WorkloadGuardAppTests: XCTestCase {
         XCTAssertFalse(harness.controller.settings.notifications)
         XCTAssertTrue(harness.controller.notificationsDenied)
         let menu = try XCTUnwrap(SettingsMenuBuilder { _ in }
-            .notificationsSubmenu(NotificationsMenuState(
+            .makeItem(SettingsMenu.notifications(NotificationsMenuState(
                 workloadReminders: harness.controller.settings.notifications,
                 alerts: .default,
                 available: harness.controller.notificationsAvailable,
                 denied: harness.controller.notificationsDenied,
                 currency: .usd
-            )).submenu)
+            ), wording: .macOS)).submenu)
         XCTAssertNotNil(menu.item(withTitle: "macOS doesn’t allow Tokenboard’s notifications"))
         let allow = try XCTUnwrap(menu.item(withTitle: "Allow in System Settings…"))
         XCTAssertTrue(allow.isEnabled)

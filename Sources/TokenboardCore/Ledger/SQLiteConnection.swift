@@ -28,6 +28,8 @@ public final class SQLiteConnection {
         )
     }
 
+    private static let lockTimeoutMilliseconds: Int32 = 5_000
+
     private init(
         filename: String,
         flags: Int32,
@@ -50,6 +52,8 @@ public final class SQLiteConnection {
 
         handle = pointer
         if configureForLedger {
+            // The app and the `tokenboard` command may have the ledger open at once; each waits for the other's write.
+            sqlite3_busy_timeout(handle, Self.lockTimeoutMilliseconds)
             try execute("PRAGMA foreign_keys = ON;")
             try execute("PRAGMA journal_mode = WAL;")
         }

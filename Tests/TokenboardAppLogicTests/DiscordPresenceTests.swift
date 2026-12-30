@@ -166,10 +166,12 @@ final class DiscordPresenceTests: XCTestCase {
             "TEMP": "relative-path",
         ])
 
-        XCTAssertEqual(candidates.count, 30)
+        XCTAssertEqual(candidates.count, 50)
         XCTAssertEqual(candidates.first, "/runtime/discord-ipc-0")
         XCTAssertEqual(candidates[9], "/runtime/discord-ipc-9")
-        XCTAssertEqual(candidates[10], "/temporary/discord-ipc-0")
+        XCTAssertEqual(candidates[10], "/runtime/app/com.discordapp.Discord/discord-ipc-0")
+        XCTAssertEqual(candidates[20], "/runtime/snap.discord/discord-ipc-0")
+        XCTAssertEqual(candidates[30], "/temporary/discord-ipc-0")
         XCTAssertEqual(candidates.last, "/tmp/discord-ipc-9")
         XCTAssertFalse(candidates.contains { $0.contains("relative-path") })
         #endif

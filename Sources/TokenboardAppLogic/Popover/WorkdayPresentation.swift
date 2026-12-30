@@ -163,6 +163,26 @@ package struct WorkdayDensityRun: Equatable, Sendable {
     package let startFraction: Double
     package let endFraction: Double
     package let tier: WorkDensityTier?
+
+    package struct GradientStop: Equatable, Sendable {
+        package let fraction: Double
+        package let tier: WorkDensityTier?
+    }
+
+    /// Each tier blends into the next over a short stretch instead of a hard edge. Without runs, neutral throughout.
+    package static func gradientStops(_ runs: [WorkdayDensityRun]) -> [GradientStop] {
+        guard !runs.isEmpty else { return [GradientStop(fraction: 0, tier: nil)] }
+        func width(_ index: Int) -> Double { runs[index].endFraction - runs[index].startFraction }
+        return runs.indices.flatMap { index in
+            let run = runs[index]
+            let leading = index == 0 ? 0 : min(0.04, width(index) / 3, width(index - 1) / 3)
+            let trailing = index == runs.count - 1 ? 0 : min(0.04, width(index) / 3, width(index + 1) / 3)
+            return [
+                GradientStop(fraction: run.startFraction + leading, tier: run.tier),
+                GradientStop(fraction: run.endFraction - trailing, tier: run.tier),
+            ]
+        }
+    }
 }
 
 /// One focus block on the day timeline, as fractions of the visible span.
@@ -977,7 +997,7 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
         }).sorted()
         let details = models.isEmpty ? "" : "\n\nMissing or incomplete pricing for:\n"
             + models.map { "• \($0)" }.joined(separator: "\n")
-        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from ⚙︎ → Pricing."
+        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from \(SystemWording.current.settingsMenu) → Pricing."
     }
 
     package static func spokenDuration(_ minutes: Int) -> String {

@@ -39,25 +39,6 @@ enum WorkdayProjectPalette {
     }
 }
 
-/// What the popover shows instead of its front page.
-enum PopoverPage: CaseIterable, Hashable {
-    case pace
-    case usage
-    case projects
-    case output
-    case week
-
-    var title: String {
-        switch self {
-        case .pace: "Pace"
-        case .usage: "Usage"
-        case .projects: "Projects"
-        case .output: "Output"
-        case .week: "This week"
-        }
-    }
-}
-
 struct WorkdayPopoverView: View {
     let model: AppModel
     @ObservedObject var visibility: PopoverVisibility

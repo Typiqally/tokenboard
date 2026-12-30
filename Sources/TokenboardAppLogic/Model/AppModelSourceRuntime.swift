@@ -40,7 +40,7 @@ extension AppModel {
         switch request {
         case let .choose(provider):
             do {
-                guard let url = try sourcePicker.select(provider: provider) else { return }
+                guard let url = try await sourcePicker.select(provider: provider) else { return }
                 guard acceptsSourceMutation(generation: generation, id: mutationID) else { return }
                 await launchReplacement(
                     provider: provider,

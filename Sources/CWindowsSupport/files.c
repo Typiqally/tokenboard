@@ -714,8 +714,9 @@ int tokenboard_resolved_path(const wchar_t *path, wchar_t *buffer, uint32_t capa
     }
     DWORD written = GetFullPathNameW(path, size, full, NULL);
     if (!written || written >= size) {
+        DWORD error = written ? ERROR_INVALID_NAME : GetLastError();
         free(full);
-        return tokenboard_fail(written ? ERROR_INVALID_NAME : GetLastError());
+        return tokenboard_fail(error);
     }
     HANDLE handle = tokenboard_open_path(full, FILE_READ_ATTRIBUTES, 0);
     free(full);

@@ -3,7 +3,7 @@ import Observation
 import TokenboardCore
 
 /// Changes from ⚙︎ → Workload.
-package enum WorkloadMenuCommand: Equatable {
+package enum WorkloadMenuCommand: Equatable, Sendable {
     case toggleBreakReminders
     case toggleEveningWindDown
     /// `nil` is Auto.

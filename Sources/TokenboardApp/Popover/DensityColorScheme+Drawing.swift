@@ -22,22 +22,8 @@ extension DensityColorScheme {
 
     func color(_ tier: WorkDensityTier?) -> Color { Color(nsColor: nsColor(tier)) }
 
-    /// The runs as gradient stops, each tier blending into the next over a short stretch instead of a hard edge.
     func gradient(_ runs: [WorkdayDensityRun]) -> Gradient {
-        guard !runs.isEmpty else { return Gradient(colors: [color(nil)]) }
-        var stops: [Gradient.Stop] = []
-        for (index, run) in runs.enumerated() {
-            let width = run.endFraction - run.startFraction
-            let leading = index == 0
-                ? 0
-                : min(0.04, width / 3, (runs[index - 1].endFraction - runs[index - 1].startFraction) / 3)
-            let trailing = index == runs.count - 1
-                ? 0
-                : min(0.04, width / 3, (runs[index + 1].endFraction - runs[index + 1].startFraction) / 3)
-            stops.append(Gradient.Stop(color: color(run.tier), location: run.startFraction + leading))
-            stops.append(Gradient.Stop(color: color(run.tier), location: run.endFraction - trailing))
-        }
-        return Gradient(stops: stops)
+        Gradient(stops: WorkdayDensityRun.gradientStops(runs).map { .init(color: color($0.tier), location: $0.fraction) })
     }
 
     /// A small trickle → peak swatch for the menu item, drawn in the menu's appearance.

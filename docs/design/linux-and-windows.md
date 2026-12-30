@@ -1,6 +1,6 @@
 # Linux and Windows
 
-Written 22 December 2026, after porting the core to Linux. Updated 30 December 2026, after moving the app logic out of the Mac app and trying one view on Linux.
+Written 22 December 2026, after porting the core to Linux. Updated 30 December 2026, after building the Linux app.
 
 ## Recommendation
 
@@ -8,7 +8,7 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
-3. Build the Linux app in GTK 4.
+3. Built: the Linux app in GTK 4, installed from one file. Before a release it needs its first-run screen, its database recovery window and a try on real desktops; see [what is left](#what-is-left).
 4. Done: the core and the app logic build on Windows. Next is the Windows app; see [Windows](#windows).
 
 | Part | Lines | Written |
@@ -34,21 +34,39 @@ Measured in a container on an Apple silicon Mac, with 40,000 synthetic records i
 - **No event history.** inotify cannot replay changes missed while the watcher was stopped. After a restart the watcher rescans the folders it kept. Unchanged files are skipped, so this is cheap.
 - **One watch per folder.** When `fs.inotify.max_user_watches` runs out, the remaining folders are found by the periodic check: 5 seconds for recent files, 15 minutes for new ones. This is logged once.
 - **Compressed filesystems.** A backup is refused when a file takes less disk space than its size, as a guard against sparse files. Compression on btrfs or ZFS can look the same. This has not been tested there and should be before a release.
-- **One program at a time.** The ledger has no wait for a lock held by another process. A tray app and the command running together need one, or the command should ask the app.
+- **Two programs at once.** The app and `tokenboard today` may use the ledger together; one waits up to 5 seconds for the other.
 - **git at `/usr/bin/git`.** Line counts look only there, as on macOS. NixOS keeps it elsewhere.
 - **glibc 2.34 or newer** (Ubuntu 22.04, Debian 12, Fedora 35), for closing inherited files in child processes.
 
 ## Linux tray app
 
-**Shared logic.** `AppModel` publishes its state through Observation, and `observeState` for what is drawn another way, such as a tray icon. The app hands it what only the system can do: a folder picker, the clipboard, showing files, notifications, the screen lock and a way to remember access to a folder. `Sources/TokenboardApp/MacAppModel.swift` does that for macOS. The online checks work the same way: the shared code decides when to check, and the Mac app's `GitHubClient` makes the request. It reads the answer in pieces, which Foundation on Linux cannot do, so Linux needs its own. Linux still needs its own versions, and a data folder: use the one `tokenboard today` uses.
+```text
+Sources/TokenboardLinuxSystem/  the tray icon, notifications, screen lock, start at login, online checks; no window
+Sources/TokenboardLinux/        the window, its menu and dialogs, in GTK 4
+Sources/CGtk/                   GTK's C interface for Swift, with the few calls Swift cannot make itself
+Resources/Linux/                the launcher entry and the icons, drawn by Scripts/generate-linux-icons.sh
+```
 
-**Toolkit.** GTK 4, called directly from Swift. See [the trial](#the-toolkit-trial).
+**Shared logic.** `AppServices` builds the ledger, the import and the price list the same way for both apps. `AppModel` publishes its state; `observeState` redraws the tray and, while it is visible, the window. The texts of every page, menu and tooltip come from `TokenboardAppLogic`.
 
-**Tray.** Implement `org.freedesktop.StatusNotifierItem` over D-Bus. KDE shows it as is. GNOME needs the AppIndicator extension, which Ubuntu includes. Without it there is no icon, so the app also needs a normal launcher.
+**Tray.** The app implements StatusNotifierItem and its menu over D-Bus, under the `org.kde.*` names every desktop uses, with no library. KDE, Xfce and others show it as is: a click opens the window, a right click the menu. GNOME needs the AppIndicator extension, which Ubuntu includes. It opens the menu on a click, so the menu holds the day's answers and leads to each page. Without the extension there is no icon; the launcher opens the window, which has everything. Nothing has to be installed beside the app.
 
-**No popover beside the icon.** Wayland does not let an app place its own window. Expect a small normal window, with the main number in the tray menu. This differs from macOS, so it needs a mockup round first.
+**Window.** Wayland does not let an app place its own window, so the popover is a small normal window with the same pages. Closing hides it. A hidden window does no work.
 
-**Packaging.** Start with a `.deb` and a tarball with the Swift libraries built in. Flatpak isolates apps from the home folder, so reading `~/.claude` would need an explicit permission.
+**Memory.** GTK loads the graphics driver at the start, window or not. `SoftwareRendering` keeps it out, which lowered private memory from 43 to 12 MB and threads from 44 to 7. Swift's own libraries are built in.
+
+**Going online.** Foundation on Linux cannot read an answer in pieces, and would load a network library into an app that stays in the background. `GitHubChecks` runs `/usr/bin/curl` with fixed arguments instead, at most once a day each, after the same question as on macOS.
+
+**Packaging.** `Scripts/package-linux.sh <version>` makes a `.deb` of 19 MB and a `.tar.gz` that unpacks into `~/.local`. They need GTK 4.14 and glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 40. Flatpak isolates apps from the home folder, so reading `~/.claude` would need an explicit permission.
+
+**Checks.** `Scripts/test-linux.sh` runs every test with a virtual screen, the real window included. `Scripts/verify-linux-package.sh` starts an installed copy in an empty home and fails over 1% CPU, 40 MB private memory, 24 threads or any network connection.
+
+### What is left
+
+- The first-run screen, where the log folders are chosen and reading them is allowed. Until it exists a fresh install keeps saying it is importing and reads nothing, so there is no Linux release yet.
+- The database recovery window.
+- A try on real GNOME and KDE desktops, with a graphics card, a scaled screen and Orca. So far a stand-in tray read the icon, its menu and its tooltip over D-Bus.
+- Discord as a Flatpak or Snap is found when its folder exists at the app's start, and otherwise when the computer next wakes.
 
 ### The toolkit trial
 

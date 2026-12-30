@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TokenboardAppLogic
+import TokenboardCore
 
 @MainActor
 final class GlobalMouseDownMonitor {
@@ -107,7 +108,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         model.observeState { [weak self] _ in self?.updateStatus() }
         model.workload.observeSettings { [weak self] _ in self?.updateStatus() }
         model.notifications.onOpen = { [weak self] in self?.showPopover() }
-        model.alerts.onShowRelease = { NSWorkspace.shared.open(GitHubClient.releasePage(for: $0)) }
+        model.alerts.onShowRelease = { NSWorkspace.shared.open(PublishedRelease.page(for: $0)) }
         Task { await model.prepareNotifications() }
     }
 
@@ -207,76 +208,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     private func perform(_ command: SettingsMenuCommand) {
         guard let model else { return }
-        switch command {
-        case let .menuBarValue(value):
-            model.select(menuBarValue: value)
-        case let .tokenScope(scope):
-            Task { await model.select(tokenScope: scope) }
-        case let .currency(currency):
-            model.select(displayCurrency: currency)
-        case let .densityColors(scheme):
-            model.select(densityColorScheme: scheme)
-        case .copyPricingPrompt:
-            Task { await model.copyAgentPrompt() }
-        case let .changeSource(provider):
-            popover.performClose(nil)
-            Task { await model.changeSource(provider) }
-        case let .revokeSource(provider):
-            Task { await model.revokeSource(provider) }
-        case .revealLocalData:
-            model.revealLocalData()
-        case .toggleLaunchAtLogin:
-            try? launchAtLogin.setEnabled(!launchAtLogin.isEnabled)
-            if let message = launchAtLogin.errorMessage {
-                showError(title: "Couldn't change Launch at Login", message: message)
-            }
-        case .toggleProjectTracking:
-            let enabled = !model.projectTrackingEnabled
-            Task { await model.setProjectTracking(enabled) }
-        case .deleteProjectDetail:
-            confirmProjectDetailDeletion(model)
-        case .toggleGitLineCounting:
-            let enabled = !model.gitLineCountingEnabled
-            Task { await model.setGitLineCounting(enabled) }
-        case .toggleDiscord:
-            toggleDiscord(model)
-        case .retryDiscord:
-            Task { await model.retryDiscordPresence() }
-        case .openDatabaseRecovery:
-            popover.performClose(nil)
-            model.openDatabaseRecovery()
-        case let .workload(command):
-            Task { await model.workload.apply(command) }
-        case let .alerts(command):
-            Task { await model.alerts.apply(command) }
-        case .openNotificationSettings:
-            popover.performClose(nil)
-            NSWorkspace.shared.open(NotificationHub.systemSettingsURL)
-        case let .online(command):
-            perform(command, model)
-        case .about:
-            popover.performClose(nil)
-            NSApplication.shared.activate()
-            NSApplication.shared.orderFrontStandardAboutPanel(nil)
-        case .quit:
-            NSApplication.shared.terminate(nil)
-        }
-    }
-
-    private func perform(_ command: OnlineCheckMenuCommand, _ model: AppModel) {
-        var settings = model.online.settings
-        switch command {
-        case .togglePrices: settings.updatesPrices.toggle()
-        case .toggleNewVersions: settings.checksForNewVersions.toggle()
-        case .checkNow:
-            Task { await model.online.checkOnRequest() }
-            return
-        case let .showRelease(version):
-            popover.performClose(nil)
-            NSWorkspace.shared.open(GitHubClient.releasePage(for: version))
-            return
-        }
-        Task { await model.online.update(settings) }
+        SettingsCommandRouter(model: model, host: self).perform(command)
     }
 
     /// Asks once before anything goes online. Someone new reads the same words in the first-run window; this is for
@@ -304,60 +236,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         showPopover()
     }
 
-    private func toggleDiscord(_ model: AppModel) {
-        guard !model.discordPresenceEnabled else {
-            Task { await model.setDiscordPresenceEnabled(false) }
-            return
-        }
-        guard model.discordPresenceRequiresConsent else {
-            Task { await model.setDiscordPresenceEnabled(true) }
-            return
-        }
-        let preview = model.discordPresencePreview
-        let alert = NSAlert()
-        alert.messageText = "Share your activity on Discord?"
-        alert.informativeText = """
-        Playing Tokenboard
-        \(preview.details)
-        \(preview.state)
-
-        \(DiscordPresencePresentation.disclosure)
-        """
-        alert.icon = TokenboardMark.tileImage(pixels: 128)
-        alert.addButton(withTitle: "Share")
-        alert.addButton(withTitle: "Cancel")
-        NSApplication.shared.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await model.confirmAndEnableDiscordPresence() }
-    }
-
-    private func confirmProjectDetailDeletion(_ model: AppModel) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = ProjectDetailDeletionPrompt.title
-        alert.informativeText = ProjectDetailDeletionPrompt.message
-        alert.addButton(withTitle: ProjectDetailDeletionPrompt.confirm)
-        alert.buttons.first?.hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        NSApplication.shared.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task {
-            guard await !model.deleteProjectDetail() else { return }
-            showError(
-                title: "Couldn't delete project detail",
-                message: "Try again once Tokenboard has finished importing."
-            )
-        }
-    }
-
-    private func showError(title: String, message: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        alert.runModal()
-    }
-
     /// Opens the popover, as clicking a delivered notification does; a popover already shown stays as it is.
     func showPopover() {
         guard let button = statusItem.button, !popover.isShown else { return }
@@ -373,5 +251,57 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             activateApplication()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
+    }
+}
+
+extension StatusItemController: SettingsCommandHost {
+    func confirm(_ prompt: ConfirmationPrompt, then action: @escaping @MainActor () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = prompt.title
+        alert.informativeText = prompt.message
+        alert.addButton(withTitle: prompt.confirm)
+        if prompt.isDestructive {
+            alert.alertStyle = .warning
+            alert.buttons.first?.hasDestructiveAction = true
+        } else {
+            alert.icon = TokenboardMark.tileImage(pixels: 128)
+        }
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        action()
+    }
+
+    func showProblem(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    func closePopover() {
+        popover.performClose(nil)
+    }
+
+    func toggleLaunchAtLogin() throws {
+        try launchAtLogin.setEnabled(!launchAtLogin.isEnabled)
+    }
+
+    func openNotificationSettings() {
+        NSWorkspace.shared.open(NotificationHub.systemSettingsURL)
+    }
+
+    func openReleasePage(for version: ReleaseVersion) {
+        NSWorkspace.shared.open(PublishedRelease.page(for: version))
+    }
+
+    func showAbout() {
+        NSApplication.shared.activate()
+        NSApplication.shared.orderFrontStandardAboutPanel(nil)
+    }
+
+    func quit() {
+        NSApplication.shared.terminate(nil)
     }
 }

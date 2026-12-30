@@ -1,7 +1,7 @@
 import Foundation
 import TokenboardCore
 
-/// Everything the ⚙︎ menu shows, derived from model state so it can be checked without AppKit.
+/// Everything the ⚙︎ menu shows, derived from model state so it can be checked without a toolkit.
 package struct SettingsMenuState: Equatable {
     package struct CurrencyOption: Equatable {
         package let currency: DisplayCurrency
@@ -112,7 +112,7 @@ package struct SettingsMenuState: Equatable {
 }
 
 /// Commands the ⚙︎ menu sends; the popover controller routes them to the model.
-package enum SettingsMenuCommand: Equatable {
+package enum SettingsMenuCommand: Equatable, Sendable {
     case menuBarValue(MenuBarValue)
     case tokenScope(UsageTokenScope)
     case currency(DisplayCurrency)

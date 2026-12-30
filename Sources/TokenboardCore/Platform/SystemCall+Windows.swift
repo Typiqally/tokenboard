@@ -126,7 +126,7 @@ enum SystemCall {
 
     /// The path with every link resolved, written as the disk has it.
     static func resolvedPath(_ path: String) -> String? {
-        guard isUsable(path) else { return nil }
+        guard LocalPath.isAbsolute(path), !path.utf8.contains(0) else { return nil }
         return WindowsText.withNativePath(path) { native in
             WindowsText.path { tokenboard_resolved_path(native, $0, $1) }
         }

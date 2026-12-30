@@ -5,7 +5,8 @@ import TokenboardCore
 
 @MainActor
 package protocol AppSourcePicking: Sendable {
-    func select(provider: Provider) throws -> URL?
+    /// `nil` when the user chose nothing.
+    func select(provider: Provider) async throws -> URL?
 }
 
 @MainActor

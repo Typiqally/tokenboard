@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tokenboard
+Comment=Your AI coding day, read from the logs on this computer
+Exec=tokenboard-app
+Icon=com.tokenboard.Tokenboard
+Categories=Development;Utility;GTK;
+Keywords=Claude;Codex;AI;tokens;focus;
+StartupNotify=true
