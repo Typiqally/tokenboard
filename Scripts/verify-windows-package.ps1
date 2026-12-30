@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { [Console]::Error.WriteLine('This changes your own Tokenboard. It only runs on CI.'); exit 64 }
 $maximumCPUPercent = 1; $maximumPrivateMB = 40; $maximumGrowthMB = 4; $maximumThreads = 32
 $settleSeconds = 10; $sampleSeconds = 20
+$began = Get-Date
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $automation = [System.Windows.Automation.AutomationElement]
@@ -21,7 +22,14 @@ function Save-Screen([string]$name) {
   [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
   $image.Save("$Pictures\$name.png")
 }
-function Stop-With([string]$message) { Save-Screen 'failure'; throw "Windows package check failed: $message" }
+function Stop-With([string]$message) {
+  Save-Screen 'failure'
+  if ($process -and $process.HasExited) { $message += '; it had ended with 0x{0:X8}' -f $process.ExitCode }
+  elseif ($process) { $message += "; it shows: $(@(Get-Elements | ForEach-Object { $_.Current.Name }) -join ' | ')" }
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = $began } -ErrorAction SilentlyContinue |
+    Where-Object Message -like '*tokenboard*' | ForEach-Object { Write-Host $_.Message }
+  throw "Windows package check failed: $message"
+}
 function Wait-For([string]$what, [scriptblock]$condition, [int]$seconds = 20) {
   for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
     # A window may close while it is read.

@@ -112,5 +112,8 @@ Copy-Item "$folder\tokenboard-app.exe", "$root\Resources\tokenboard-pricing.json
 
 & $installerCompiler /Qp "/DVersion=$Version" "/DFiles=$stage" "/DOutput=$Output" "$root\Resources\Windows\installer.iss"
 $sum = (Get-FileHash $setup).Hash.ToLower()
-"$sum  $(Split-Path -Leaf $setup)" | Tee-Object -FilePath "$setup.sha256"
+# With the line ending that shasum reads on every system.
+$line = "$sum  $(Split-Path -Leaf $setup)"
+Set-Content -NoNewline -Encoding ascii "$setup.sha256" "$line`n"
+$line
 'program {0:N1} MB, installer {1:N1} MB' -f ((Get-Item "$stage\tokenboard-app.exe").Length / 1MB), ((Get-Item $setup).Length / 1MB)
