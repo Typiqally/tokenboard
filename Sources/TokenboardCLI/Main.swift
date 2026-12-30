@@ -6,8 +6,7 @@ enum Main {
         do {
             let request = try Options.parse(
                 Array(CommandLine.arguments.dropFirst()),
-                environment: ProcessInfo.processInfo.environment,
-                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+                environment: ProcessInfo.processInfo.environment
             )
             switch request {
             case .help:

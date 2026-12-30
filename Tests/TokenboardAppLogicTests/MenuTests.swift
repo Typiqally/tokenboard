@@ -29,6 +29,19 @@ final class MenuTests: XCTestCase {
         XCTAssertFalse(commands(entries).contains { if case .menuBarValue = $0 { true } else { false } })
     }
 
+    func testTheTraysDialIsEmptyAndFullOnlyWhenTheDayIs() throws {
+        XCTAssertEqual([0, 0.001, 0.5, 0.999, 1].map(TrayGlyph.step), [0, 1, 12, 23, 24])
+        let icons = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../Resources/Linux/icons/hicolor/scalable/status").standardizedFileURL
+        let names = (0...TrayGlyph.steps).map(TrayGlyph.dial) + [TrayGlyph.unavailable]
+        XCTAssertEqual(
+            Set(try FileManager.default.contentsOfDirectory(atPath: icons.path)), Set(names.map { "\($0).svg" })
+        )
+        XCTAssertEqual(TrayGlyph.name(.dial(progress: 0.3)), "tokenboard-dial-07-symbolic")
+        XCTAssertEqual(TrayGlyph.name(.system("exclamationmark.triangle")), TrayGlyph.unavailable)
+        XCTAssertEqual(TrayGlyph.name(.system("hourglass")), TrayGlyph.dial(0))
+    }
+
     func testLinuxWordsNameNothingFromTheMac() {
         let text = String(describing: SettingsMenu.entries(settings(denied: true), wording: .linux, statusValue: SystemWording.linux.statusValue))
         for word in ["macOS", "Finder", "System Settings", "Menu Bar", "⌘", "⚙︎"] {

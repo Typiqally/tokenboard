@@ -117,15 +117,17 @@ final class TodayCommandTests: XCTestCase {
     // MARK: - Options
 
     func testParsesOptions() throws {
-        let home = URL(fileURLWithPath: "/home/synthetic")
         func parse(_ arguments: [String], _ environment: [String: String] = [:]) throws -> Options.Request {
-            try Options.parse(arguments, environment: environment, homeDirectory: home)
+            try Options.parse(
+                arguments, environment: environment.merging(["HOME": "/home/synthetic"]) { given, _ in given }
+            )
         }
         func dataPath(_ environment: [String: String]) throws -> String? {
             guard case let .today(options) = try parse(["today"], environment) else { return nil }
             return options.dataDirectory.path
         }
         XCTAssertEqual(try dataPath([:]), "/home/synthetic/.local/share/tokenboard")
+        XCTAssertEqual(try dataPath(["HOME": "/elsewhere"]), "/elsewhere/.local/share/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "/data"]), "/data/tokenboard")
         XCTAssertEqual(try dataPath(["XDG_DATA_HOME": "relative"]), "/home/synthetic/.local/share/tokenboard")
         XCTAssertEqual(try parse(["--help"]), .help)

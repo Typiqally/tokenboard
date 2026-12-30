@@ -32,10 +32,11 @@ struct Options: Equatable {
 
     static func parse(
         _ arguments: [String],
-        environment: [String: String],
-        homeDirectory: URL
+        environment: [String: String]
     ) throws(UsageError) -> Request {
-        var options = Options(dataDirectory: defaultDataDirectory(environment: environment, home: homeDirectory))
+        var options = Options(
+            dataDirectory: UserDirectories.tokenboard(environment: environment)
+        )
         var remaining = arguments[...]
         if remaining.first == "today" { remaining.removeFirst() }
         while let argument = remaining.popFirst() {
@@ -55,12 +56,5 @@ struct Options: Equatable {
             }
         }
         return .today(options)
-    }
-
-    /// `$XDG_DATA_HOME/tokenboard`; the specification says to ignore a value that is not absolute.
-    private static func defaultDataDirectory(environment: [String: String], home: URL) -> URL {
-        let base = environment["XDG_DATA_HOME"].flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
-            ?? home.appending(path: ".local/share")
-        return base.appending(path: "tokenboard").standardizedFileURL
     }
 }
