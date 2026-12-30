@@ -262,18 +262,26 @@ final class LinuxApp {
 
     // MARK: Ending
 
-    /// Finishes what is being written, then ends.
+    /// Finishes what is being written, then ends. Not while the only copy of a damaged ledger is held by this process:
+    /// the window says so and offers to try again.
     func quit() {
         guard !isQuitting else { return }
+        if let running, running.model.databaseRecoveryPreservationRetryRequired { return running.window.show() }
         isQuitting = true
         // An open picker holds up a change of folder, which the model waits for.
         dialogs.cancelAll()
         Task {
-            await running?.notifier?.withdrawAll()
-            if let model = running?.model, await !model.shutdown() {
+            if let running, await !running.model.shutdown() {
+                // A restore that was still under way can end like this.
+                if running.model.databaseRecoveryPreservationRetryRequired {
+                    isQuitting = false
+                    dialogs.goOn()
+                    return running.window.show()
+                }
                 // The ledger's own journal keeps it whole.
                 Self.logger.error("Quitting although the ledger did not close cleanly")
             }
+            await running?.notifier?.withdrawAll()
             g_application_quit(tb_application(application))
         }
     }
