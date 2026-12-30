@@ -20,11 +20,17 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
   TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
 
-# Jobs run side by side, and each should end within five minutes. macOS has only two, because GitHub often has too few
-# Macs and every further job is one more that may wait for one.
+# Jobs run side by side, and each should end within five minutes. A pull request uses Intel Macs: GitHub often has no
+# Apple silicon one free for a quarter of an hour, and then gives up. Runs on main use Apple silicon, as releases do.
 jobs:
   macos-tests:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel Macs are slower, so two share the tests, and each builds only its half. Package.swift draws the line.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["core", "app"]' || '["all"]') }}
+    name: macos-tests (${{ matrix.part }})
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - name: Check out repository
@@ -32,12 +38,18 @@ jobs:
         with:
           fetch-depth: 0
       - name: Run tests
-        run: swift test
+        env:
+          TOKENBOARD_TEST_PART: ${{ matrix.part }}
+        run: swift test --parallel
       - name: Run import resource benchmark
+        # Its limit is for Apple silicon.
+        if: github.event_name != 'pull_request'
         run: Scripts/benchmark-import.sh
       - name: Verify tooling contracts
+        if: matrix.part != 'core'
         run: Scripts/test-tooling-contracts.sh
       - name: Check patch whitespace
+        if: matrix.part != 'core'
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -45,18 +57,21 @@ jobs:
         run: Scripts/ci-diff-check.sh
 
   macos-app:
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 15
+    env:
+      CONFIGURATION: ${{ github.event_name == 'pull_request' && 'debug' || 'release' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Build release app
-        # The Intel half doubles the build, so a pull request leaves it to the run on main and to the release.
-        run: Scripts/build-app.sh release ${{ github.event_name == 'pull_request' && 'native' || 'universal' }}
+      - name: Build app
+        # The compiler takes over three minutes to optimize the app on an Intel Mac, so a pull request checks the debug
+        # build. main builds what a release does.
+        run: Scripts/build-app.sh ${{ github.event_name == 'pull_request' && 'debug native' || 'release universal' }}
       - name: Verify signed bundle
-        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
+        run: Scripts/verify-entitlements.sh ".build/$CONFIGURATION/Tokenboard.app"
       - name: Verify idle runtime resources
-        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
+        run: Scripts/verify-runtime-resources.sh ".build/$CONFIGURATION/Tokenboard.app"
 
   # Everything Linux has, on both processors: tests with a virtual screen, and the packages people install.
   linux-tests:
@@ -77,6 +92,26 @@ jobs:
       - name: Run tests
         run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
 
+  linux-command:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: command
+      - name: Build release command
+        run: |
+          runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
+          runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
+
   linux-packages:
     strategy:
       fail-fast: false
@@ -92,10 +127,6 @@ jobs:
         uses: ./.github/actions/set-up-linux
         with:
           build: packages
-      - name: Build release command
-        run: |
-          runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
-          runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
       - name: Build packages
         run: |
           version=$(grep -A1 CFBundleShortVersionString Resources/Info.plist | sed -n 's/.*<string>\(.*\)<.*/\1/p')

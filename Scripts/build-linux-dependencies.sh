@@ -8,13 +8,15 @@ case ${1:-} in
   tests)
     swift build --target Crypto
     ;;
-  packages)
+  command)
     swift build -c release --target Crypto
+    ;;
+  packages)
     # As in Scripts/package-linux.sh.
     swift build -c release --target Crypto --scratch-path .build/linux-release --static-swift-stdlib
     ;;
   *)
-    echo "usage: Scripts/build-linux-dependencies.sh <tests|packages>" >&2
+    echo "usage: Scripts/build-linux-dependencies.sh <tests|command|packages>" >&2
     exit 64
     ;;
 esac
