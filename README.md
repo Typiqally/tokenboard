@@ -20,10 +20,10 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#what-does-tokenboard-show">Features</a> ·
-  <a href="#faq">FAQ</a> ·
-  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="#install">Install</a> |
+  <a href="#what-does-tokenboard-show">Features</a> |
+  <a href="#faq">FAQ</a> |
+  <a href="PRIVACY.md">Privacy</a> |
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -32,11 +32,11 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-week-light.png"><img src="docs/design/popover-week-dark.png" width="350" alt="Tokenboard's This week page with synthetic data: 15h 40m of work against a usual 34 hours and a 48 hour limit, a bar per day, and insights against the user's typical week, such as 14 deep stretches up 40% and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [eight other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your Mac.
+**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [thirteen other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your Mac.
 
 ## Latest release
 
-**Tokenboard 0.10.0** (December 2026) replaces the history window and companions with the single-day popover shown above, and adds work density, Insights, workload reminders, notifications, a per-project split and line counts from git. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.10.0).
+**Tokenboard 0.11.0** (December 2026) redesigns the popover so it opens on the answer, with a page per topic, counts thirteen more coding agents, shows which models did the work, and keeps model prices current by itself once you allow it. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.11.0).
 
 ## Install
 
@@ -120,7 +120,7 @@ Token totals are exact sums of what the logs record, split into input (including
 
 The **API-equivalent cost** is what those tokens would cost at standard public API list prices. It is not your bill: it cannot reflect subscriptions, discounts, credits or batch pricing. A model is priced at its maker's list price whichever tool ran it. Prices are effective-dated, so old usage keeps the price of its day; a model without a known price stays visibly unpriced instead of being guessed.
 
-Prices stay current by themselves: from 0.11.0, Tokenboard reads the [price list in this repository](Resources/tokenboard-pricing.json) about once a day, checks it completely and applies it in one step. If you had prices researched yourself, the newer list decides a price both have, and models only yours has are kept. You can turn this off in ⚙︎ → Online Checks. To price a model before the list has it, ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
+Prices stay current by themselves: once you allow it, Tokenboard reads the [price list in this repository](Resources/tokenboard-pricing.json) about once a day, checks it completely and applies it in one step. If you had prices researched yourself, the newer list decides a price both have, and models only yours has are kept. You can turn this off in ⚙︎ → Online Checks. To price a model before the list has it, ⚙︎ → Pricing → Copy Pricing Update Prompt gives you a constrained prompt for Claude Code or Codex; the agent researches official first-party sources and writes a local candidate, which Tokenboard validates and applies in one step while keeping the full price history.
 
 ## Workload reminders and notifications
 
@@ -139,7 +139,7 @@ Local parsers
       ↓ token and activity aggregates per quarter hour
 Local SQLite ledger  ←  your own commit counts from local git
       ↓
-Menu bar · Popover
+Menu bar and popover
 ```
 
 - It stores token and activity aggregates, model IDs, price history and your preferences. It does **not** store prompts, responses, tool output or session IDs, and never edits or deletes your agents' logs.
@@ -177,7 +177,7 @@ These, combined into one day, subagent sessions included:
 | ZCode | `~/.zcode/cli/db` | |
 | Cline | `~/.cline/data/sessions` | Since September 2026 Cline leaves separately reported reasoning tokens out of its files, so output can read low. For the extension before version 4, choose its `tasks` folder instead |
 
-Claude Code and Codex are checked against real logs. The others arrive with 0.11.0, which is not released yet; until then they need a [build from source](#build-from-source). They are built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
+Claude Code and Codex are checked against real logs. The others are new in 0.11.0. They are built from each tool's published source and tested on synthetic logs only, so compare their first totals with the tool's own and [report what looks off](https://github.com/Typiqally/tokenboard/issues).
 
 Claude cache writes made through a tool that logs them as one number (Copilot CLI and the last five in the table) have no price, because their price depends on a lifetime the log leaves out.
 
@@ -189,7 +189,7 @@ No. It reads files that are already on your Mac and never uploads them or anythi
 
 ### Does Tokenboard go online?
 
-Version 0.10.0 and earlier never do. From 0.11.0, which is not released yet, Tokenboard asks once and then reads two public files from GitHub about once a day:
+Version 0.10.0 and earlier never do. From 0.11.0, Tokenboard asks once and then, if you allow it, reads two public files from GitHub about once a day:
 
 | What | Where | Why |
 | --- | --- | --- |
