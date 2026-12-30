@@ -20,8 +20,10 @@ final class ViewObservationTests: XCTestCase {
         let ready = popover.settledHeight()
         XCTAssertGreaterThan(ready, empty + 100, "the day, its timeline and the week appear")
 
+        let withoutProjects = try popover.settledPixels()
+        XCTAssertEqual(try popover.settledPixels(), withoutProjects, "nothing else moves")
         harness.model.commitState(try WorkdayFixtures.projectState())
-        XCTAssertNotEqual(popover.settledHeight(), ready, "the project rows appear")
+        XCTAssertNotEqual(try popover.settledPixels(), withoutProjects, "the Projects row names the leading project")
     }
 
     func testAnOpenPopoverShowsTheWorkloadOnceItsHistoryIsRead() async throws {
@@ -33,7 +35,7 @@ final class ViewObservationTests: XCTestCase {
 
         await harness.load()
         XCTAssertNotNil(harness.model.workload.presentation(selectedDay: scenario.now, now: scenario.now))
-        XCTAssertGreaterThan(popover.settledHeight(), before, "the pace meter appears")
+        XCTAssertGreaterThan(popover.settledHeight(), before, "the week appears on its row")
     }
 
     func testTheOpenFirstRunWindowFollowsTheModelAndTheOnlineChecks() async throws {

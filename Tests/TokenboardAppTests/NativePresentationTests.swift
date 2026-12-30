@@ -7,6 +7,11 @@ import XCTest
 import TokenboardAppLogicTestSupport
 import TokenboardCore
 
+/// Draws at two pixels per point on any display, so the README images come out the same everywhere.
+private final class RetinaWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
 @MainActor
 final class NativePresentationTests: XCTestCase {
     override func setUp() async throws {
@@ -430,11 +435,44 @@ final class NativePresentationTests: XCTestCase {
     }
 
     func testMenuBarGlyphIsAnEighteenPointTemplate() {
-        let image = TokenboardMark.menuBarImage()
+        let image = TokenboardMark.menuBarImage(progress: 0.5)
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
         XCTAssertNotNil(TokenboardMark.pngData(pixels: 128))
     }
+
+    func testOnlyAFullDialIsAClosedRing() {
+        func degrees(_ progress: Double) -> CGFloat {
+            TokenboardMark.arcDegrees(progress: progress, radius: 6.5, lineWidth: 2.2)
+        }
+        XCTAssertEqual(degrees(0), 0)
+        XCTAssertEqual(degrees(0.25), 90)
+        XCTAssertEqual(degrees(TokenboardMark.brandProgress), 270)
+        XCTAssertLessThan(degrees(0.99), 340, "the round caps would close it")
+        XCTAssertEqual(degrees(1), 360)
+    }
+
+    /// Opt-in: the menu bar dial from empty to past full, on a light and a dark bar, eight times its size.
+    func testRenderMenuBarDialForDesignReview() throws {
+        guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render the dial")
+        }
+        let steps = [0, 0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 1]
+        let row = { (scheme: ColorScheme) in
+            HStack(spacing: 6) {
+                ForEach(steps, id: \.self) { Image(nsImage: TokenboardMark.menuBarImage(progress: $0)) }
+            }
+            .padding(6)
+            .foregroundStyle(scheme == .dark ? .white : .black)
+            .background(scheme == .dark ? Color(white: 0.15) : Color(white: 0.92))
+        }
+        let renderer = ImageRenderer(content: VStack(spacing: 0) { row(.dark); row(.light) })
+        renderer.scale = 8
+        let image = try XCTUnwrap(renderer.cgImage)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: directory).appending(path: "dial.png"))
+    }
+
 
     /// Renders the real popover with fixture data for visual review against the approved mockup.
     /// Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
@@ -474,6 +512,64 @@ final class NativePresentationTests: XCTestCase {
         }
     }
 
+    /// Clicks through the popover the way a person does. Each page is told apart by its height.
+    func testRowsOpenTheirPageAndBackReturnsToTheFrontPage() async throws {
+        let setup = try makeModel(calendar: ReadmeScreenshotFixture.calendar)
+        defer { setup.cleanup() }
+        setup.model.commitState(try ReadmeScreenshotFixture.state())
+        await setup.model.workload.historyDidLoad(
+            try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
+        )
+        let visibility = PopoverVisibility()
+        visibility.isPresented = true
+        let view = NSHostingView(rootView: WorkdayPopoverView(
+            model: setup.model, visibility: visibility, showSettingsMenu: { _ in }, fixedNow: ReadmeScreenshotFixture.now
+        ))
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        // SwiftUI only handles clicks in an ordered window; far off screen, nobody sees it.
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        func settle() async throws {
+            try await Task.sleep(for: .milliseconds(150))
+            window.setContentSize(view.fittingSize)
+            view.layoutSubtreeIfNeeded()
+        }
+        /// `y` counts down from the top, or up from the bottom when negative.
+        func click(x: CGFloat, y: CGFloat) async throws {
+            let point = NSPoint(x: x, y: y < 0 ? -y : view.bounds.height - y)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )))
+            }
+            try await settle()
+        }
+        try await settle()
+        let front = view.fittingSize.height
+
+        // The four rows from the bottom up, then the timeline.
+        var heights: Set<CGFloat> = [front]
+        for (name, y) in [("week", -30), ("output", -70), ("projects", -110), ("usage", -150), ("pace", 190)] as [(String, CGFloat)] {
+            try await click(x: 150, y: y)
+            let page = view.fittingSize.height
+            XCTAssertTrue(heights.insert(page).inserted, "\(name) shows a page of its own (\(page) pt)")
+            try await click(x: 25, y: 25)
+            XCTAssertEqual(view.fittingSize.height, front, "back from \(name)")
+        }
+
+        // Closing on a page starts the next opening at the front.
+        try await click(x: 150, y: -30)
+        XCTAssertNotEqual(view.fittingSize.height, front)
+        visibility.isPresented = false
+        try await settle()
+        XCTAssertEqual(view.fittingSize.height, front)
+    }
+
     /// Renders the README screenshots from `ReadmeScreenshotFixture`'s synthetic week.
     /// Opt-in: set TOKENBOARD_README_SNAPSHOT_DIR to an existing directory, such as `docs/images`.
     func testRenderReadmeScreenshots() async throws {
@@ -483,35 +579,45 @@ final class NativePresentationTests: XCTestCase {
         let setup = try makeModel(calendar: ReadmeScreenshotFixture.calendar)
         defer { setup.cleanup() }
         setup.model.commitState(try ReadmeScreenshotFixture.state())
-        for tab in [WeekTab.week, .insights] {
+        await setup.model.workload.historyDidLoad(
+            try ReadmeScreenshotFixture.workloadHistory(), calendar: ReadmeScreenshotFixture.calendar
+        )
+        for page in [nil, PopoverPage.week] {
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
                 let view = NSHostingView(rootView: WorkdayPopoverView(
                     model: setup.model,
                     visibility: PopoverVisibility(),
                     showSettingsMenu: { _ in },
                     fixedNow: ReadmeScreenshotFixture.now,
-                    initialWeekTab: tab
+                    initialPage: page
                 ))
                 view.appearance = NSAppearance(named: appearance)
                 view.frame = NSRect(origin: .zero, size: view.fittingSize)
-                let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                let window = RetinaWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: appearance)
                 window.backgroundColor = appearance == .darkAqua
                     ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.93, alpha: 1)
                 window.contentView = view
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))
-                let representation = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                // Always two pixels per point, whichever display the render runs on.
+                let representation = try XCTUnwrap(NSBitmapImageRep(
+                    bitmapDataPlanes: nil,
+                    pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+                ))
+                representation.size = view.bounds.size
                 view.cacheDisplay(in: view.bounds, to: representation)
                 let data = try XCTUnwrap(representation.representation(using: .png, properties: [:]))
-                let name = "popover-\(tab == .week ? "today" : "insights")-\(appearance == .darkAqua ? "dark" : "light").png"
+                let name = "popover-\(page.map { "\($0)" } ?? "today")-\(appearance == .darkAqua ? "dark" : "light").png"
                 try data.write(to: URL(fileURLWithPath: directory).appending(path: name))
             }
         }
     }
 
-    /// Renders the Models list over the README fixture's day: priced, unpriced, partly priced, free and folded
-    /// models, and the Projects tab beside it. Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
+    /// Renders the Usage page over the README fixture's day: priced, unpriced, partly priced, free and folded
+    /// models, and the Projects page without tracking. Opt-in: set TOKENBOARD_POPOVER_SNAPSHOT_DIR to an existing directory.
     func testRenderModelSplitForDesignReview() async throws {
         guard let directory = ProcessInfo.processInfo.environment["TOKENBOARD_POPOVER_SNAPSHOT_DIR"] else {
             throw XCTSkip("set TOKENBOARD_POPOVER_SNAPSHOT_DIR to render popover snapshots")
@@ -535,18 +641,20 @@ final class NativePresentationTests: XCTestCase {
         ]
         let setup = try makeModel(calendar: ReadmeScreenshotFixture.calendar)
         defer { setup.cleanup() }
-        for (name, models, split) in [
-            ("usual", usual, DaySplitTab.models), ("many", many, .models), ("projects-off", usual, .projects),
-            ("unknown", [model(.codex, "mystery-model", 312_447_903, "0", 312_447_903)], .models),
+        for (name, models, page) in [
+            ("usual", usual, PopoverPage.usage), ("many", many, .usage), ("projects-off", usual, .projects),
+            ("unknown", [model(.codex, "mystery-model", 312_447_903, "0", 312_447_903)], .usage),
         ] {
-            setup.model.commitState(try ReadmeScreenshotFixture.state(todayModels: models))
+            setup.model.commitState(try ReadmeScreenshotFixture.state(
+                todayModels: models, tracksProjects: name != "projects-off"
+            ))
             for appearance in [NSAppearance.Name.darkAqua, .aqua] {
                 let view = NSHostingView(rootView: WorkdayPopoverView(
                     model: setup.model,
                     visibility: PopoverVisibility(),
                     showSettingsMenu: { _ in },
                     fixedNow: ReadmeScreenshotFixture.now,
-                    initialDaySplit: split
+                    initialPage: page
                 ))
                 view.appearance = NSAppearance(named: appearance)
                 view.frame = NSRect(origin: .zero, size: view.fittingSize)

@@ -25,7 +25,6 @@ package struct WorkdayModelsPresentation: Equatable, Sendable {
     /// Models listed by name; when more than one is left, the rest share a row.
     package static let visibleModelCount = 4
 
-    package let caption: String
     package let rows: [WorkdayModelRow]
 
     /// `nil` when no model has tokens in the scope.
@@ -67,7 +66,7 @@ package struct WorkdayModelsPresentation: Equatable, Sendable {
                 help: folded.map(format.help).joined(separator: "\n")
             ))
         }
-        return WorkdayModelsPresentation(caption: "\(scopeLabel), estimate", rows: rows)
+        return WorkdayModelsPresentation(rows: rows)
     }
 
     // MARK: - Grouping
@@ -180,18 +179,5 @@ package struct WorkdayModelsPresentation: Equatable, Sendable {
                 ? ", \(ValueFormatter.exactTokens(usage.unpricedTokens)) tokens without a price" : ""
             return ("≈ \(value)", "about \(value) API equivalent\(spokenGap)", warning)
         }
-    }
-}
-
-/// What the day's split section shows.
-package enum DaySplitTab: Hashable, Sendable {
-    case projects
-    case models
-
-    /// The user's choice; until they make one, projects when they are tracked and models otherwise.
-    package static func shown(choice: DaySplitTab?, projects: WorkdayProjectsPresentation) -> DaySplitTab {
-        if let choice { return choice }
-        if case .offer = projects { return .models }
-        return .projects
     }
 }

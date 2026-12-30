@@ -22,7 +22,9 @@ package final class WorkloadGuardController {
     /// cannot spin.
     package static let minimumTimerDelay: TimeInterval = 30
 
-    package private(set) var settings: WorkloadSettings
+    package private(set) var settings: WorkloadSettings {
+        didSet { settingsObservers.forEach { $0(settings) } }
+    }
     package private(set) var state: WorkloadNudgeState
     package private(set) var history: WorkloadHistory?
     /// When the timer will next evaluate; `nil` while idle.
@@ -39,6 +41,7 @@ package final class WorkloadGuardController {
     /// Filled while views read, so it is not observed; `revision` tells them when it is out of date.
     @ObservationIgnored private var cache: (key: CacheKey, assessment: WorkloadAssessment?)?
     private var isEvaluating = false
+    @ObservationIgnored private var settingsObservers: [@MainActor (WorkloadSettings) -> Void] = []
 
     package init(
         preferences: AppPreferences,
@@ -128,6 +131,12 @@ package final class WorkloadGuardController {
         preferences.setWorkloadState(state)
         invalidate()
         await evaluate()
+    }
+
+    /// Runs `observer` now and after every change, for what is drawn without SwiftUI, such as the menu bar.
+    package func observeSettings(_ observer: @escaping @MainActor (WorkloadSettings) -> Void) {
+        settingsObservers.append(observer)
+        observer(settings)
     }
 
     package func apply(_ command: WorkloadMenuCommand) async {

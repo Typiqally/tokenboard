@@ -26,6 +26,21 @@ final class DiscordPresenceTests: XCTestCase {
         XCTAssertFalse(DiscordPresencePresentation.disclosure.localizedCaseInsensitiveContains("companion"))
     }
 
+    func testTheDialImageFillsOncePerHourOfFocusUpToEight() {
+        func key(_ minutes: Int?, showsDial: Bool = true) -> String {
+            DiscordPresencePresentation.activity(
+                tokenTotal: 42, estimatedFocusMinutes: minutes, showsDial: showsDial
+            ).largeImageKey
+        }
+        XCTAssertEqual(key(nil), "tokenboard-dial-0")
+        XCTAssertEqual(key(59), "tokenboard-dial-0")
+        XCTAssertEqual(key(60), "tokenboard-dial-1")
+        XCTAssertEqual(key(479), "tokenboard-dial-7")
+        XCTAssertEqual(key(480), "tokenboard-dial-8")
+        XCTAssertEqual(key(1_300), "tokenboard-dial-8")
+        XCTAssertEqual(key(300, showsDial: false), "tokenboard", "the still mark until the images are uploaded")
+    }
+
     func testDailySummaryHandlesSingularMissingFocusMissingTasksAndZeroUsage() {
         let single = DiscordPresencePresentation.activity(tokenTotal: 42, estimatedFocusMinutes: 5, taskCount: 1)
         XCTAssertEqual(single.details, "Focused 5m today")

@@ -11,7 +11,7 @@ public enum WorkDensityTier: Int, CaseIterable, Comparable, Sendable {
     case light
     case steady
     case dense
-    /// Well past the user's typical pace. Counts the same as dense; only the colour tells it apart.
+    /// Well past the user's typical pace. Counts the same as dense; only how it is drawn tells it apart.
     case peak
 
     public static func < (lhs: WorkDensityTier, rhs: WorkDensityTier) -> Bool { lhs.rawValue < rhs.rawValue }

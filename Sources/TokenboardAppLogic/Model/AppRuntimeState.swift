@@ -121,7 +121,7 @@ package struct AppHistoryQueryResult: Sendable {
     /// Whether any adapter has ever counted agent activity; `nil` when the read failed.
     package let agentActivityCounted: Bool?
     package var workload: WorkloadHistory?
-    /// The Insights tab's 41 days; `nil` when the read failed.
+    /// Insights' 41 days; `nil` when the read failed.
     package var insights: WorkInsightHistory?
 }
 
@@ -292,7 +292,7 @@ package struct AppPublishedState: Equatable, Sendable {
     /// False while no adapter has ever counted a task, tool call or line, so those read as unknown, not zero.
     package var agentActivityCounted = true
     package var gitLines: GitLinesLoadState = .off
-    /// The Insights tab's history; a failed read keeps the previous one.
+    /// Insights' history; a failed read keeps the previous one.
     package var insightHistory: WorkInsightHistory?
     package var health: TokenboardHealth
     package var isImporting: Bool

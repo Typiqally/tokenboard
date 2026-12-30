@@ -2,39 +2,35 @@ import SwiftUI
 import TokenboardAppLogic
 import TokenboardCore
 
-/// The Insights tab: three rows of paired stats, each with a five-window mini chart and its change against the
-/// user's typical, the last row pairing deep stretches with peak hours.
+/// Insights: what changed unusually in words, then three rows of paired stats, each with a five-window mini chart and
+/// its change against the user's typical, the last row pairing deep stretches with peak hours.
 struct WorkdayInsightsView: View {
     let insights: WorkdayInsightsPresentation
     @Environment(\.densityColorScheme) private var densityColors
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let learning = insights.learningMessage {
-                Text(learning)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 14) {
+            if let line = insights.note?.text ?? insights.learningMessage {
+                Text(line)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(insights.pairs.enumerated()), id: \.offset) { index, pair in
-                if index > 0 { Divider() }
-                HStack(alignment: .top, spacing: 14) {
+            ForEach(Array(insights.pairs.enumerated()), id: \.offset) { _, pair in
+                HStack(alignment: .top, spacing: 16) {
                     ForEach(pair) { cell($0) }
                 }
-                .padding(.vertical, 9)
             }
-            Divider()
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 cell(insights.deepStretches)
                 peakCell
             }
-            .padding(.vertical, 9)
         }
     }
 
     private func cell(_ cell: WorkdayInsightCell) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            eyebrow(cell.title)
+            statTitle(cell.title)
             HStack(alignment: .lastTextBaseline, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(cell.valueTitle)
@@ -79,7 +75,7 @@ struct WorkdayInsightsView: View {
     @ViewBuilder
     private var peakCell: some View {
         VStack(alignment: .leading, spacing: 2) {
-            eyebrow("Peak hours")
+            statTitle("Peak hours")
             if let peak = insights.peak {
                 Text(peak.title)
                     .font(.system(size: 17, weight: .semibold, design: .rounded))
@@ -108,10 +104,9 @@ struct WorkdayInsightsView: View {
         .accessibilityLabel(insights.peak?.accessibilityLabel ?? "Peak hours, under an hour of focus")
     }
 
-    private func eyebrow(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.6)
+    private func statTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -141,53 +136,13 @@ struct InsightSparkline: View {
     }
 }
 
-/// The one-line note under the hero; clicking it opens the Insights tab.
-struct WorkdayInsightNoteButton: View {
-    let note: WorkdayInsightNote
-    let open: () -> Void
-    @Environment(\.densityColorScheme) private var densityColors
-
-    var body: some View {
-        Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                icon.font(.system(size: 11))
-                Text(note.text)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .background(background, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(RoundedRectangle(cornerRadius: 7))
-        }
-        .buttonStyle(.plain)
-        .help("Open Insights")
-        .accessibilityLabel(note.text)
-        .accessibilityHint("Opens Insights")
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        switch note.tone {
-        case .warning:
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
-        case .positive:
-            Image(systemName: "sparkle").foregroundStyle(densityColors.color(.dense))
-        case .neutral:
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
-        }
-    }
-
-    private var background: Color {
-        switch note.tone {
-        case .warning: Color(nsColor: .systemOrange).opacity(0.14)
-        case .positive, .neutral: Color(nsColor: .labelColor).opacity(0.07)
+extension WorkdayInsightNote.Tone {
+    /// The dot on the This week row.
+    func color(_ densityColors: DensityColorScheme) -> Color {
+        switch self {
+        case .warning: Color(nsColor: .systemOrange)
+        case .positive: densityColors.color(.dense)
+        case .neutral: Color(nsColor: .secondaryLabelColor)
         }
     }
 }

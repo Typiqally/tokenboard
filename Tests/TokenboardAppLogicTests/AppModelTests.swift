@@ -45,7 +45,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(reads.first, expectedStart)
         XCTAssertEqual(
             setup.model.calendar.dateComponents([.day], from: expectedStart, to: setup.model.now()).day, 41,
-            "the 41 days the Insights tab compares, plus one of margin"
+            "the 41 days Insights compares, plus one of margin"
         )
         guard case .counted = setup.model.state.gitLines else {
             return XCTFail("expected a count, got \(setup.model.state.gitLines)")

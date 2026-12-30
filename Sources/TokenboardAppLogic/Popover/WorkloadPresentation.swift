@@ -1,7 +1,7 @@
 import Foundation
 import TokenboardCore
 
-/// The pace meter under the hero: the selected day's estimated focus against the user's typical band.
+/// The pace meter on the Pace page: the selected day's estimated focus against the user's typical band.
 package struct WorkloadPacePresentation: Equatable, Sendable {
     package enum Standing: Equatable, Sendable {
         case learning(days: Int, of: Int)
@@ -21,6 +21,7 @@ package struct WorkloadPacePresentation: Equatable, Sendable {
     package let label: String
     /// The word of `label` drawn in the warning colour, if any.
     package let emphasis: String?
+    /// The typical band and the daily limit, under the meter.
     package let detail: String
     package let accessibilityLabel: String
 }
@@ -30,6 +31,8 @@ package struct WorkloadBannerPresentation: Equatable, Sendable {
     package let symbol: String
     package let title: String
     package let message: String
+    /// The nudge in a few words, for the popover's one-line row. Notifications and the tooltip use the full text.
+    package let rowTitle: String
     package let actionTitle: String
 
     package var accessibilityLabel: String { "\(title). \(message)" }
@@ -37,6 +40,8 @@ package struct WorkloadBannerPresentation: Equatable, Sendable {
 
 /// The quiet line shown on today when there is no nudge: the block in progress and when a break is due.
 package struct WorkloadBlockLinePresentation: Equatable, Sendable {
+    /// `Break suggested in 20m`, or the block's length when no break is ahead.
+    package let rowTitle: String
     package let text: String
     package let accessibilityLabel: String
 }
@@ -46,12 +51,12 @@ package struct WorkloadWeekPresentation: Equatable, Sendable {
     package let value: String
     package let lacksRestDay: Bool
     package let detail: String
-    /// `detail` without the usual week, for when the full line does not fit; the meter keeps the usual tick.
-    package let compactDetail: String
     package let fillFraction: Double
     package let usualFraction: Double?
     package let limitFraction: Double
     package let isOverLimit: Bool
+    /// `At your 48h limit, no rest day`: shown under the meter only when something is off.
+    package let warning: String?
     package let accessibilityLabel: String
 }
 
@@ -154,6 +159,7 @@ package struct WorkloadPresentation: Equatable, Sendable {
                 symbol: "cup.and.saucer",
                 title: "Time for a short break",
                 message: "\(ValueFormatter.duration(minutes: minutes)) without a pause. Step away for 5–10 min.",
+                rowTitle: "\(ValueFormatter.duration(minutes: minutes)) without a pause",
                 actionTitle: "Snooze 30m"
             )
         case let .lateEvening(usual, over):
@@ -169,6 +175,7 @@ package struct WorkloadPresentation: Equatable, Sendable {
                 symbol: "moon",
                 title: usual == nil ? "Time to wind down" : "Past your usual finish",
                 message: message,
+                rowTitle: usual == nil ? "Past 22:00, time to stop" : "Past your usual finish",
                 actionTitle: "Done for today"
             )
         case let .longDay(span, limit):
@@ -177,6 +184,7 @@ package struct WorkloadPresentation: Equatable, Sendable {
                 symbol: "moon",
                 title: "Long day",
                 message: "\(ValueFormatter.duration(minutes: span)) of work today, past your \(hours(limit)) daily limit.",
+                rowTitle: "Long day, time to stop",
                 actionTitle: "Done for today"
             )
         case let .heavyWeek(load, limit, consecutive, lacksRest):
@@ -204,6 +212,7 @@ package struct WorkloadPresentation: Equatable, Sendable {
                 symbol: "flag",
                 title: title,
                 message: "\(lead)\(loadTitle) this week — \(reason).",
+                rowTitle: title,
                 actionTitle: "Plan a day off"
             )
         case let .restDay(consecutive):
@@ -214,6 +223,7 @@ package struct WorkloadPresentation: Equatable, Sendable {
                 message: consecutive >= WorkloadResearch.consecutiveWorkDaysForRest
                     ? "\(consecutive) days in a row. A full day off helps you recover."
                     : "You worked through your days off this week. A full day off helps you recover.",
+                rowTitle: "Time for a rest day",
                 actionTitle: "Plan a day off"
             )
         }
@@ -228,11 +238,15 @@ package struct WorkloadPresentation: Equatable, Sendable {
         let block = "\(ValueFormatter.duration(minutes: minutes)) in this block"
         let spokenBlock = "\(WorkdayPopoverPresentation.spokenDuration(minutes)) in this block"
         guard settings.breakReminders else {
-            return WorkloadBlockLinePresentation(text: block, accessibilityLabel: spokenBlock)
+            return WorkloadBlockLinePresentation(rowTitle: block, text: block, accessibilityLabel: spokenBlock)
         }
         let threshold = today.breakThresholdMinutes
         let source = baseline.isBreakRhythmPersonal ? " (your rhythm)" : ""
+        // A snoozed break is already due: the row then says how long the block is instead of counting below zero.
         return WorkloadBlockLinePresentation(
+            rowTitle: threshold > minutes
+                ? "Break suggested in \(ValueFormatter.duration(minutes: threshold - minutes))"
+                : block,
             text: "\(block), break suggested at \(ValueFormatter.duration(minutes: threshold))\(source)",
             accessibilityLabel: "\(spokenBlock). Break suggested at \(WorkdayPopoverPresentation.spokenDuration(threshold))\(source)."
         )
@@ -255,15 +269,21 @@ package struct WorkloadPresentation: Equatable, Sendable {
         if let usual { spoken.append("Your usual week is \(WorkdayPopoverPresentation.spokenDuration(Int((Double(usual) / 60).rounded()) * 60))") }
         spoken.append("Weekly limit \(WorkdayPopoverPresentation.spokenDuration(limit))")
         if week.lacksRestDay { spoken.append("No rest day yet") }
+        let warning: String? = switch (load >= limit, week.lacksRestDay) {
+        case (true, true): "\(load > limit ? "Past" : "At") your \(hours(limit)) limit, no rest day"
+        case (true, false): "\(load > limit ? "Past" : "At") your \(hours(limit)) limit"
+        case (false, true): "No rest day yet"
+        case (false, false): nil
+        }
         return WorkloadWeekPresentation(
             value: ValueFormatter.duration(minutes: load),
             lacksRestDay: week.lacksRestDay,
             detail: detail,
-            compactDetail: "limit \(hours(limit))",
             fillFraction: fraction(load),
             usualFraction: usual.map(fraction),
             limitFraction: fraction(limit),
             isOverLimit: load >= limit,
+            warning: warning,
             accessibilityLabel: spoken.joined(separator: ". ") + "."
         )
     }

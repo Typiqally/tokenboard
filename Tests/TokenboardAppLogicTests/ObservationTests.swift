@@ -56,6 +56,14 @@ final class ObservationTests: XCTestCase {
         XCTAssertTrue(changed.isSet)
     }
 
+    func testAWorkloadObserverHearsTheSettingsNowAndAfterEveryChange() async throws {
+        let workload = try makeModel().workload
+        var heard: [Int] = []
+        workload.observeSettings { heard.append($0.dailyLimitMinutes) }
+        await workload.apply(.dailyLimit(6))
+        XCTAssertEqual(heard, [WorkloadSettings().dailyLimitMinutes, 360])
+    }
+
     private func invalidates(_ read: () -> Void, when change: () -> Void) -> Bool {
         let changed = Flag()
         withObservationTracking(read) { changed.isSet = true }
