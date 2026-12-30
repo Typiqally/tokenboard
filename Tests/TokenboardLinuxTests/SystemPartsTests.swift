@@ -76,6 +76,7 @@ final class SystemPartsTests: XCTestCase {
           <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/>
             <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/>
             <arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+          <method name="CloseNotification"><arg type="u" direction="in"/></method>
         </interface></node>
         """)
         desktop.own(name)
@@ -102,6 +103,13 @@ final class SystemPartsTests: XCTestCase {
         }
         await eventually("the answers") { responses.count == 2 }
         XCTAssertEqual(responses, [.open, .action(.workload(.breakDue))])
+
+        try await pumping { await notifier.withdrawAll() }
+        XCTAssertEqual(service.calls.last?.method, "CloseNotification")
+        XCTAssertEqual(service.calls.last?.arguments[0]?.uint32, 7)
+        let count = service.calls.count
+        try await pumping { await notifier.withdrawAll() }
+        XCTAssertEqual(service.calls.count, count, "nothing is left to take down")
     }
 
     func testWithoutANotificationServiceNothingCountsAsDelivered() async throws {

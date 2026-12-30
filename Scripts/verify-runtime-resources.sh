@@ -16,7 +16,7 @@ sample_seconds=${TOKENBOARD_RESOURCE_SAMPLE_SECONDS:-15}
 maximum_average_cpu=${TOKENBOARD_RESOURCE_MAX_AVERAGE_CPU:-1.0}
 maximum_sample_cpu=${TOKENBOARD_RESOURCE_MAX_SAMPLE_CPU:-5.0}
 maximum_rss_kib=${TOKENBOARD_RESOURCE_MAX_RSS_KIB:-262144}
-maximum_rss_growth_kib=${TOKENBOARD_RESOURCE_MAX_RSS_GROWTH_KIB:-32768}
+maximum_footprint_growth_kib=${TOKENBOARD_RESOURCE_MAX_FOOTPRINT_GROWTH_KIB:-32768}
 maximum_file_descriptors=${TOKENBOARD_RESOURCE_MAX_FILE_DESCRIPTORS:-128}
 maximum_threads=${TOKENBOARD_RESOURCE_MAX_THREADS:-64}
 if (( sample_seconds < 5 || sample_seconds > 300 )); then
@@ -112,7 +112,13 @@ for (( sample = 1; sample <= sample_seconds; sample++ )); do
     exit 1
   fi
   require_no_network_socket
-  /bin/ps -p "$probe_pid" -o %cpu=,rss= >> "$sample_file"
+  footprint_bytes=$(/usr/bin/footprint -f bytes -p "$probe_pid" 2>/dev/null \
+    | /usr/bin/sed -nE 's/^.*Footprint: ([0-9]+) B .*$/\1/p')
+  if [[ -z "$footprint_bytes" ]]; then
+    print -u2 "unable to read the memory footprint of the isolated Tokenboard process"
+    exit 1
+  fi
+  print -r -- "$(/bin/ps -p "$probe_pid" -o %cpu=,rss=) $footprint_bytes" >> "$sample_file"
   /bin/sleep 1
 done
 
@@ -131,22 +137,8 @@ resource_summary=$(/usr/bin/awk \
   -v maximum_average_cpu="$maximum_average_cpu" \
   -v maximum_sample_cpu="$maximum_sample_cpu" \
   -v maximum_rss="$maximum_rss_kib" \
-  -v maximum_growth="$maximum_rss_growth_kib" '
-  NR == 1 { min_rss = $2; max_rss = $2 }
-  {
-    cpu_sum += $1
-    if ($1 > cpu_max) cpu_max = $1
-    if ($2 < min_rss) min_rss = $2
-    if ($2 > max_rss) max_rss = $2
-  }
-  END {
-    average_cpu = cpu_sum / NR
-    growth = max_rss - min_rss
-    printf "average_cpu=%.3f max_cpu=%.3f max_rss_kib=%d rss_growth_kib=%d", average_cpu, cpu_max, max_rss, growth
-    if (average_cpu > maximum_average_cpu || cpu_max > maximum_sample_cpu ||
-        max_rss > maximum_rss || growth > maximum_growth) exit 1
-  }
-' "$sample_file") || {
+  -v maximum_growth="$maximum_footprint_growth_kib" \
+  -f "$script_dir/summarize-idle-samples.awk" "$sample_file") || {
   print -u2 "Tokenboard idle resource budget exceeded: $resource_summary"
   exit 1
 }

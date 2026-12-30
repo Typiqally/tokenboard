@@ -1,11 +1,13 @@
 import CGtk
+import CX11Window
 import Foundation
 import TokenboardAppLogic
 import TokenboardCore
 import TokenboardLinuxSystem
 
-/// The day in one small window: the front page, or one of its pages in its place. Closing hides it, and a hidden
-/// window does no work.
+/// The day in one small window: the front page, or one of its pages in its place. With a tray icon it is a popover, as
+/// on macOS: beside the icon, not in the taskbar, and gone when the user goes elsewhere. The first run, a damaged ledger
+/// and a desktop without a tray get an ordinary window. Closing hides it, and a hidden window does no work.
 @MainActor
 final class MainWindow {
     private static let width = 360
@@ -15,7 +17,20 @@ final class MainWindow {
     let widget: Widget
     let theme: Theme
     var onShow: (@MainActor () -> Void)?
+    var hasTray: @MainActor () -> Bool = { false }
+    /// While a dialog stands over it, a popover stays without the focus.
+    var isHeldOpen: @MainActor () -> Bool = { false }
+    /// Decided at each opening. It ends early only when the first run or a damaged ledger takes the day's place.
+    private(set) var isPopover = false
 
+    /// How long a loss of focus has to last, and for how long after it a click on the tray is the one that caused it.
+    private static let focusLoss = Duration.milliseconds(100), leaving = Duration.milliseconds(400)
+
+    private let placement: TrayPlacement
+    private var place: PopoverPlacement?
+    private var placedSize: (width: Int, height: Int)?
+    private var leftAt: ContinuousClock.Instant?
+    private let closeButton = gtk_window_controls_new(GTK_PACK_END)!.aligned(nil, GTK_ALIGN_CENTER)
     private let model: AppModel
     private let now: @MainActor () -> Date
     private let front: FrontPage
@@ -43,12 +58,14 @@ final class MainWindow {
     init(
         application: UnsafeMutablePointer<GtkApplication>,
         model: AppModel,
+        placement: TrayPlacement,
         firstRun: FirstRun,
         now: @escaping @MainActor () -> Date = { Date() },
         recover: @escaping @MainActor (DatabaseRecoveryPresentation.Action) -> Void,
         makeSettings: @escaping @MainActor () -> SettingsPopover
     ) {
         self.model = model
+        self.placement = placement
         self.now = now
         self.firstRun = firstRun
         theme = Theme()
@@ -76,7 +93,7 @@ final class MainWindow {
             return [spinner]
         }
         refreshButton = .button(refreshFace.widget, style: "flat icon") { relay.window?.refresh() }
-        menuButton = gtk_menu_button_new()!.named("Main menu").tip("Main menu")
+        menuButton = gtk_menu_button_new()!.named("Settings").tip("Settings")
         relay.window = self
         firstRun.onChange = { [weak self] in self?.update() }
         model.observeSettings { [weak self] in
@@ -96,7 +113,7 @@ final class MainWindow {
         gtk_window_set_icon_name(window, BuildInfo.bundleIdentifier)
         gtk_window_set_resizable(window, 0)
 
-        gtk_menu_button_set_icon_name(tb_menu_button(menuButton), "open-menu-symbolic")
+        gtk_menu_button_set_icon_name(tb_menu_button(menuButton), "tokenboard-settings-symbolic")
         gtk_menu_button_set_primary(tb_menu_button(menuButton), 1)
         // The settings are read when the menu opens; until then the button has an empty one.
         let handler: GtkMenuButtonCreatePopupFunc = { _, data in Callback.run(data) }
@@ -107,12 +124,11 @@ final class MainWindow {
             self.settings = settings
         }.retained, { Callback.release($0) })
         // Not GTK's header bar: it keeps its middle centred, which would make the window wider than its pages.
-        let close = gtk_window_controls_new(GTK_PACK_END)!.aligned(nil, GTK_ALIGN_CENTER)
-        gtk_window_controls_set_decoration_layout(OpaquePointer(close), ":close")
+        gtk_window_controls_set_decoration_layout(OpaquePointer(closeButton), ":close")
         let bar = gtk_window_handle_new()!
         gtk_window_handle_set_child(OpaquePointer(bar), .row(spacing: 3, [
             screenTitle.filling(), dayBar.widget.filling(), pageBar.widget.filling(), refreshButton.aligned(nil, GTK_ALIGN_CENTER),
-            menuButton.aligned(nil, GTK_ALIGN_CENTER), close,
+            menuButton.aligned(nil, GTK_ALIGN_CENTER), closeButton,
         ], style: "bar"))
         gtk_window_set_titlebar(window, bar)
         gtk_window_set_child(window, Widget.column([
@@ -121,11 +137,21 @@ final class MainWindow {
 
         gtk_window_set_hide_on_close(window, 1)
         widget.on("realize") { [weak self] in
-            self?.widget.onLayout { self?.checkHeight() }
+            self?.widget.onLayout {
+                self?.checkHeight()
+                self?.keepPlace()
+            }
         }
+        // Some window managers choose a place when a window appears, whatever it asked for.
+        widget.on("map") { [weak self] in self?.takePlace() }
         widget.on("hide") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
-        widget.onNotify("is-active") { [weak self] in self?.lookForTools() }
+        widget.onNotify("is-active") { [weak self] in
+            self?.lookForTools()
+            self?.leaveIfUnused()
+        }
+        // The open menu held it.
+        menuButton.onNotify("active") { [weak self] in self?.leaveIfUnused() }
         widget.onKey { [weak self] in self?.pressed($0, $1) == true }
     }
 
@@ -133,7 +159,8 @@ final class MainWindow {
 
     /// - Parameter token: from the click that asked for the window; without one, some desktops keep it in the background.
     func show(_ page: PopoverPage? = nil, activationToken token: String? = nil) {
-        if !isShown {
+        let opens = !isShown
+        if opens {
             isShown = true
             dayOffset = 0
             model.historyPresentationDidAppear()
@@ -144,13 +171,75 @@ final class MainWindow {
         self.page = page
         lookForTools()
         update()
+        if opens { becomePopoverOrWindow() }
         if let token { gtk_window_set_startup_id(tb_window(widget), token) }
         gtk_window_present(tb_window(widget))
         onShow?()
     }
 
+    private func becomePopoverOrWindow() {
+        isPopover = TrayPlacement.isPossible && hasTray() && !model.onboardingRequired
+            && DatabaseRecoveryPresentation.make(model: model) == nil
+        place = isPopover ? placement.find() : nil
+        leftAt = nil
+        gtk_widget_realize(widget)
+        showWhatItIs()
+        takePlace()
+    }
+
+    private func showWhatItIs() {
+        closeButton.isShown = !isPopover
+        tb_x11_set_listed(widget, !isPopover)
+    }
+
+    /// Stays where it is. Right after the start it is not known yet that the first run is due.
+    private func becomeWindow() {
+        guard isPopover else { return }
+        isPopover = false
+        place = nil
+        showWhatItIs()
+    }
+
+    private func takePlace() {
+        guard let place else { return }
+        let size = self.size
+        placedSize = size
+        TrayPlacement.move(widget, to: place.origin(width: size.width, height: size.height))
+    }
+
+    /// A page of another height, or an import that fills the day, must not push it over the tray's bar.
+    private func keepPlace() {
+        guard place != nil, placedSize.map({ $0 != size }) ?? true else { return }
+        takePlace()
+    }
+
+    private var size: (width: Int, height: Int) {
+        let width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget)
+        guard width <= 0 || height <= 0 else { return (Int(width), Int(height)) }
+        // Not laid out yet.
+        var natural = (width: gint(0), height: gint(0))
+        gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, nil, &natural.width, nil, nil)
+        gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, natural.width, nil, &natural.height, nil, nil)
+        return (Int(natural.width), Int(natural.height))
+    }
+
+    /// Closes a popover whose user went elsewhere.
+    private func leaveIfUnused() {
+        guard isPopover, isShown, !isActive else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.focusLoss)
+            guard let self, isPopover, isShown, !isActive, !isHeldOpen(), menu?.isShown != true else { return }
+            leftAt = .now
+            close()
+        }
+    }
+
+    private var isActive: Bool { gtk_window_is_active(tb_window(widget)) != 0 }
+    /// Whether it closed by itself a moment ago.
+    var hasJustLeft: Bool { leftAt.map { ContinuousClock.now - $0 < Self.leaving } ?? false }
+
     private func lookForTools() {
-        guard isShown, model.onboardingRequired, gtk_window_is_active(tb_window(widget)) != 0 || firstRun.tools.isEmpty else {
+        guard isShown, model.onboardingRequired, isActive || firstRun.tools.isEmpty else {
             return
         }
         firstRun.look()
@@ -172,6 +261,8 @@ final class MainWindow {
         clock = nil
         page = nil
         dayOffset = 0
+        place = nil
+        placedSize = nil
         model.historyPresentationDidDisappear()
     }
 
@@ -199,7 +290,10 @@ final class MainWindow {
         let recovery = DatabaseRecoveryPresentation.make(model: model)
         let isFirstRun = recovery == nil && model.onboardingRequired
         let hasDay = recovery == nil && !isFirstRun
-        if !hasDay { day = nil }
+        if !hasDay {
+            day = nil
+            becomeWindow()
+        }
         recoveryPage.show(recovery)
         showFirstRun(isFirstRun)
 

@@ -26,10 +26,12 @@ let platformTargets: [Target] = [
     .executableTarget(name: "TokenboardCLI", dependencies: ["TokenboardCore"]),
     .testTarget(name: "TokenboardCLITests", dependencies: ["TokenboardCLI", "TokenboardCore"]),
     .systemLibrary(name: "CGtk", pkgConfig: "gtk4", providers: [.apt(["libgtk-4-dev"])]),
+    // Uses GTK's headers, so it needs the flags that come with CGtk.
+    .target(name: "CX11Window", dependencies: ["CGtk"], linkerSettings: [.linkedLibrary("X11")]),
     .target(name: "TokenboardLinuxSystem", dependencies: ["CGtk", "TokenboardAppLogic", "TokenboardCore"]),
     .executableTarget(
         name: "TokenboardLinux",
-        dependencies: ["CGtk", "TokenboardLinuxSystem", "TokenboardAppLogic", "TokenboardCore"]
+        dependencies: ["CGtk", "CX11Window", "TokenboardLinuxSystem", "TokenboardAppLogic", "TokenboardCore"]
     ),
     .testTarget(
         name: "TokenboardLinuxTests",

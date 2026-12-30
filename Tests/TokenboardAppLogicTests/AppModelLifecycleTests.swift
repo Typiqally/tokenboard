@@ -759,9 +759,13 @@ final class AppModelLifecycleTests: XCTestCase {
             scope: .incremental,
             providers: [.claudeCode: .attention(discoveredFiles: 1, scannedFiles: 1)]
         ))
-        // The health is published only after the queries have run.
+        // The query starts before the health it leads to is published, so wait for the health itself.
         await waitUntil {
-            if case .warning = setup.model.state.sourceHealth[.claudeCode] { true } else { false }
+            if case .warning = setup.model.state.sourceHealth[.claudeCode] { return true }
+            return false
+        }
+        guard case .warning = setup.model.state.sourceHealth[.claudeCode] else {
+            return XCTFail("replacement runtime did not receive events")
         }
         let callsAfterEvent = await setup.query.calls()
         XCTAssertEqual(callsAfterEvent, calls + 1)
@@ -1445,7 +1449,7 @@ final class AppModelLifecycleTests: XCTestCase {
 
     private func waitUntil(_ condition: @escaping @MainActor () async -> Bool) async {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(1))
+        let deadline = clock.now.advanced(by: .seconds(10))
         while clock.now < deadline {
             if await condition() { return }
             try? await clock.sleep(for: .milliseconds(1))

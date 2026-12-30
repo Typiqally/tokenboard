@@ -1,4 +1,5 @@
 import CGtk
+import CX11Window
 import Foundation
 import TokenboardCore
 import TokenboardLinuxSystem
@@ -36,6 +37,8 @@ enum Main {
     @MainActor
     private static func run(_ installation: Installation, inBackground: Bool) -> Int32 {
         SoftwareRendering.use()
+        // Only there can the window stand beside the tray.
+        tb_x11_prefer()
         g_set_prgname(BuildInfo.bundleIdentifier)
         g_set_application_name("Tokenboard")
         let application = gtk_application_new(BuildInfo.bundleIdentifier, G_APPLICATION_DEFAULT_FLAGS)!
