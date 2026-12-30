@@ -57,3 +57,24 @@ jobs:
         run: |
           runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
           runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
+
+  # The same parts as on Linux.
+  core-on-windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          source: swift.org
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          build_arch: amd64
+      - name: Run tests
+        run: swift test
+      - name: Build release command
+        run: |
+          swift build -c release --product tokenboard
+          & "$(swift build -c release --show-bin-path)\tokenboard.exe" --help
