@@ -70,10 +70,18 @@ final class LinuxApp {
         if let failure { gtk_window_present(tb_window(failure)) }
         guard let running else { return }
         Task {
-            // The window belongs beside the icon, which appears a moment after the start.
-            await running.tray?.settle()
+            await Self.settle(running)
             running.window.show()
         }
+    }
+
+    /// The day belongs beside the icon, the first run in the middle, and a moment after the start neither is known.
+    /// Returns once both are, and after a second in any case.
+    private static func settle(_ running: Running) async {
+        let end = ContinuousClock.now.advanced(by: .seconds(1))
+        await running.tray?.settle()
+        while running.model.isStarting, ContinuousClock.now < end,
+              (try? await Task.sleep(for: .milliseconds(10))) != nil {}
     }
 
     private func makeRunning() throws -> Running {

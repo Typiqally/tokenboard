@@ -217,10 +217,16 @@ final class WindowTests: XCTestCase {
         try XCTSkipUnless(TrayPlacement.isPossible, "needs X11")
         window.hasTray = { true }
         window.show()
+        await settle()
         XCTAssertTrue(window.isPopover)
         requireFirstRun()
         XCTAssertFalse(window.isPopover)
         await settle()
+        let screen = try XCTUnwrap(TrayPlacement(desktop: Desktop(current: "KDE")).find())
+        XCTAssertEqual(
+            TrayPlacement.position(of: window.widget), screen.middle(width: width, height: height),
+            "from the corner it could grow off the screen"
+        )
         XCTAssertTrue(all(window.widget).contains { String(cString: gtk_widget_get_css_name($0)) == "windowcontrols" })
     }
 
@@ -253,6 +259,11 @@ final class WindowTests: XCTestCase {
         XCTAssertFalse(texts().contains("Today"), "the day waits")
         let start = try XCTUnwrap(buttons("go").first)
         XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), start, "Return starts")
+        window.close()
+        await settle()
+        window.show()
+        await settle()
+        XCTAssertEqual(gtk_window_get_focus(tb_window(window.widget)), start, "and does after opening it again")
 
         let switches = all(window.widget).filter { String(cString: gtk_widget_get_css_name($0)) == "switch" }
         XCTAssertEqual(switches.count, 3, "two tools and the online checks")
