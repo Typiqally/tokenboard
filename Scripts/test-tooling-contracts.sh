@@ -77,6 +77,26 @@ if (( $(/usr/bin/grep -c -- '^ *require_no_network_socket$' "$runtime_gate") < 2
   fail "runtime resource gate must look for sockets from launch on, not only at the end"
 fi
 
+# An idle app that macOS squeezes for other programs must pass, and a leak must fail, also when it starts after a dip
+# or is compressed so that resident memory falls. Columns: CPU percent, resident KiB, footprint bytes.
+expect_idle_samples() {
+  local expected_status=$1
+  print -rl -- "${@:2}" > "$test_root/idle-samples"
+  expect_status "$expected_status" /usr/bin/awk -v maximum_average_cpu=1.0 -v maximum_sample_cpu=5.0 \
+    -v maximum_rss=262144 -v maximum_growth=32768 \
+    -f "$repository_root/Scripts/summarize-idle-samples.awk" "$test_root/idle-samples"
+}
+expect_idle_samples 0 '0.0 108720 37000000' '0.3 77984 36000000' '0.0 36160 33000000' '0.0 38512 33000000'
+expect_idle_samples 1 '0.0 108720 37000000' '0.0 108720 55000000' '0.0 108720 75000000'
+expect_idle_samples 1 '0.0 108720 60000000' '0.0 77984 30000000' '0.0 77984 65000000'
+expect_idle_samples 1 '0.0 108720 37000000' '0.0 60000 75000000'
+expect_idle_samples 1 '0.0 262145 37000000'
+expect_idle_samples 1 '5.1 108720 37000000' '0.0 108720 37000000' '0.0 108720 37000000' '0.0 108720 37000000' \
+  '0.0 108720 37000000' '0.0 108720 37000000'
+expect_idle_samples 1 '1.5 108720 37000000'
+expect_idle_samples 2 '0.0 108720'
+expect_idle_samples 2 ''
+
 benchmark_gate="$repository_root/Scripts/benchmark-import.sh"
 /usr/bin/grep -q -- 'xcrun xctest' "$benchmark_gate" \
   || fail "import benchmark includes SwiftPM orchestration in its timed interval"
