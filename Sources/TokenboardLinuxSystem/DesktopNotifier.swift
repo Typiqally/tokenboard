@@ -70,6 +70,16 @@ package final class DesktopNotifier: Notifying {
         }
     }
 
+    /// Takes down what is still shown, before the app ends: KDE keeps it, and nothing would answer its buttons.
+    package func withdrawAll() async {
+        let ids = Array(shown.keys)
+        shown = [:]
+        for id in ids {
+            // One the user closed meanwhile is an error that changes nothing.
+            _ = try? await bus.call(Self.service, Self.path, Self.service, "CloseNotification", .tuple([.uint32(id)]))
+        }
+    }
+
     static func escaped(_ text: String) -> String {
         text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
     }
