@@ -11,7 +11,8 @@ maximum_cpu_seconds=${TOKENBOARD_BENCHMARK_MAX_CPU_SECONDS:-8}
 maximum_runs=3
 maximum_rss_bytes=${TOKENBOARD_BENCHMARK_MAX_RSS_BYTES:-536870912}
 metrics_file=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/tokenboard-benchmark.XXXXXX")
-trap '/bin/rm -f -- "$metrics_file"' EXIT
+output_file=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/tokenboard-benchmark.XXXXXX")
+trap '/bin/rm -f -- "$metrics_file" "$output_file"' EXIT
 
 # Build once outside the measurement so the gate measures import behavior,
 # not an incidental compiler cache miss.
@@ -34,7 +35,12 @@ for (( run = 1; run <= maximum_runs; run++ )); do
   TOKENBOARD_RUN_BENCHMARK=1 /usr/bin/time -l -o "$metrics_file" \
     /usr/bin/xcrun xctest \
       -XCTest TokenboardCoreTests.ImportBenchmarkTests/testImportsFiveThousandOneHundredFilesIdempotently \
-      "$test_bundle"
+      "$test_bundle" 2>&1 | /usr/bin/tee "$output_file"
+  # A filter that matches nothing, or a skipped test, succeeds in no time.
+  if ! /usr/bin/grep -q 'Executed 1 test, with 0 failures' "$output_file"; then
+    print -u2 "the import benchmark did not run"
+    exit 65
+  fi
 
   elapsed_seconds=$(/usr/bin/awk '$2 == "real" { print $1; exit }' "$metrics_file")
   cpu_seconds=$(/usr/bin/awk '

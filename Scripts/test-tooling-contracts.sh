@@ -96,6 +96,7 @@ STUB
 #!/bin/zsh
 print run >> "$STUB_ROOT/runs"
 run_count=$(/usr/bin/wc -l < "$STUB_ROOT/runs")
+print "Executed $STUB_TESTS_RUN test, with 0 failures (0 unexpected)"
 if (( run_count <= STUB_WAITING_RUNS )); then exec /bin/sleep 1; fi
 if (( run_count <= STUB_WORKING_RUNS )); then exec /usr/bin/perl -e '1 while (times)[0] < 1'; fi
 STUB
@@ -106,7 +107,7 @@ expect_benchmark() {
   /bin/rm -f -- "$stub_root/runs"
   expect_status "$expected_status" /usr/bin/env \
     PATH="$stub_root/bin:$PATH" DEVELOPER_DIR="$stub_root/developer" STUB_ROOT="$stub_root" \
-    STUB_WAITING_RUNS=0 STUB_WORKING_RUNS=0 TOKENBOARD_BENCHMARK_MAX_CPU_SECONDS=0.5 "$@" "$benchmark_gate"
+    STUB_WAITING_RUNS=0 STUB_WORKING_RUNS=0 STUB_TESTS_RUN=1 TOKENBOARD_BENCHMARK_MAX_CPU_SECONDS=0.5 "$@" "$benchmark_gate"
   local observed_runs=$(( $(/usr/bin/wc -l < "$stub_root/runs") ))
   (( observed_runs == expected_runs )) \
     || fail "import benchmark ran $observed_runs times instead of $expected_runs for $*"
@@ -119,6 +120,7 @@ expect_benchmark 1 3 STUB_WORKING_RUNS=3
 expect_benchmark 1 1 TOKENBOARD_BENCHMARK_MAX_RSS_BYTES=1
 /usr/bin/grep -q -- 'exceeded 1 bytes RSS' "$test_root/stderr" \
   || fail "import benchmark no longer enforces its memory limit"
+expect_benchmark 65 1 STUB_TESTS_RUN=0
 
 # A push to a branch with a pull request must not test the same change twice, and a newer push replaces the older run.
 # A run on main is never replaced: its group is its own.
