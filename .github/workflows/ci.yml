@@ -20,9 +20,12 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
   TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
 
+# Jobs run side by side, and each should end within five minutes. macOS has only two, because GitHub often has too few
+# Macs and every further job is one more that may wait for one.
 jobs:
-  build-and-test:
+  macos-tests:
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -34,12 +37,6 @@ jobs:
         run: Scripts/benchmark-import.sh
       - name: Verify tooling contracts
         run: Scripts/test-tooling-contracts.sh
-      - name: Build release app
-        run: Scripts/build-app.sh release universal
-      - name: Verify signed bundle
-        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
-      - name: Verify idle runtime resources
-        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
       - name: Check patch whitespace
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
@@ -47,25 +44,54 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: Scripts/ci-diff-check.sh
 
-  # Everything Linux has, on both processors: tests with a virtual screen, then the packages people install.
-  linux:
+  macos-app:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Build release app
+        # The Intel half doubles the build, so a pull request leaves it to the run on main and to the release.
+        run: Scripts/build-app.sh release ${{ github.event_name == 'pull_request' && 'native' || 'universal' }}
+      - name: Verify signed bundle
+        run: Scripts/verify-entitlements.sh .build/release/Tokenboard.app
+      - name: Verify idle runtime resources
+        run: Scripts/verify-runtime-resources.sh .build/release/Tokenboard.app
+
+  # Everything Linux has, on both processors: tests with a virtual screen, and the packages people install.
+  linux-tests:
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     container: swift:6.4-noble
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Install GTK, SQLite and what the tests use
-        run: Scripts/install-linux-dependencies.sh
-      - name: Hand the checkout to an ordinary user
-        # Root passes every permission check, which would leave the tests of refused access meaningless.
-        run: useradd --create-home builder && chown -R builder "$PWD"
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: tests
       - name: Run tests
         run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
+
+  linux-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Linux
+        uses: ./.github/actions/set-up-linux
+        with:
+          build: packages
       - name: Build release command
         run: |
           runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"

@@ -20,6 +20,8 @@ These commands are the release-quality gate and are owned by automation. The imp
 
 CI runs once per change: for every push to a pull request, drafts included, and for every push to `main`. A newer push to a pull request cancels the run before it; runs on `main` always finish. A branch without a pull request is not tested, so open a draft to have it tested.
 
+Its jobs run side by side, and each should end within five minutes. A pull request builds the release app for Apple silicon only; the run on `main` and the release build the universal app. The Linux jobs keep swift-crypto compiled between runs, never Tokenboard's own code; after a change to `Package.swift` or the Swift version they compile it once more, and that run takes longer. When a macOS job ends after 15 minutes without a single step, GitHub had no Mac to run it on: run it again.
+
 Opening the app for a quick visual smoke check is useful but optional. It is never evidence for performance, resource, security, or release acceptance, and the user is not responsible for those gates.
 
 Develop behavior test-first. Parser fixtures must be synthetic and content-free: no copied prompts, responses, tool data, project names, real paths, repository URLs, branches, or real session IDs. Use obviously synthetic stable identifiers only where parser behavior requires them. Every database migration needs an upgrade test from every prior supported schema and must demonstrate that usage and price totals are preserved unless the migration documents a deliberate semantic correction.
