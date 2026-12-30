@@ -222,11 +222,7 @@ final class WindowTests: XCTestCase {
         requireFirstRun()
         XCTAssertFalse(window.isPopover)
         await settle()
-        let screen = try XCTUnwrap(TrayPlacement(desktop: Desktop(current: "KDE")).find())
-        XCTAssertEqual(
-            TrayPlacement.position(of: window.widget), screen.middle(width: width, height: height),
-            "from the corner it could grow off the screen"
-        )
+        try assertInTheMiddle("from the corner it could grow off the screen")
         XCTAssertTrue(all(window.widget).contains { String(cString: gtk_widget_get_css_name($0)) == "windowcontrols" })
     }
 
@@ -238,6 +234,10 @@ final class WindowTests: XCTestCase {
         requireFirstRun()
         window.show()
         XCTAssertFalse(window.isPopover, "the first run")
+        if TrayPlacement.isPossible {
+            await settle()
+            try assertInTheMiddle("wherever the desktop would put it")
+        }
         window.close()
         damageLedger()
         window.show()
@@ -333,6 +333,15 @@ final class WindowTests: XCTestCase {
         click(try XCTUnwrap(buttons("go").first))
         await settle()
         XCTAssertEqual(recoveryActions, [.restore(backup), .quit])
+    }
+
+    private func assertInTheMiddle(_ message: String, line: UInt = #line) throws {
+        let screen = try XCTUnwrap(TrayPlacement(desktop: Desktop(current: "KDE")).find())
+        let middle = screen.middle(width: width, height: height)
+        let position = try XCTUnwrap(TrayPlacement.position(of: window.widget))
+        // Without a compositor, as here, GTK draws a border of a few pixels that counts for the size it asks for.
+        XCTAssertEqual(Double(position.x), Double(middle.x), accuracy: 8, message, line: line)
+        XCTAssertEqual(Double(position.y), Double(middle.y), accuracy: 8, message, line: line)
     }
 
     private func requireFirstRun() {

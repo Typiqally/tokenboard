@@ -28,6 +28,8 @@ final class MainWindow {
 
     private let placement: TrayPlacement
     private var place: PopoverPlacement?
+    /// Where an ordinary window goes until it appears; after that the user may move it.
+    private var middle: PopoverPlacement?
     private var placedSize: (width: Int, height: Int)?
     private var leftAt: ContinuousClock.Instant?
     private let closeButton = gtk_window_controls_new(GTK_PACK_END)!.aligned(nil, GTK_ALIGN_CENTER)
@@ -143,7 +145,10 @@ final class MainWindow {
             }
         }
         // Some window managers choose a place when a window appears, whatever it asked for.
-        widget.on("map") { [weak self] in self?.takePlace() }
+        widget.on("map") { [weak self] in
+            self?.takePlace()
+            self?.standInMiddle()
+        }
         widget.on("hide") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
         widget.onNotify("is-active") { [weak self] in
@@ -183,11 +188,15 @@ final class MainWindow {
     private func becomePopoverOrWindow() {
         isPopover = TrayPlacement.isPossible && hasTray() && !model.onboardingRequired
             && DatabaseRecoveryPresentation.make(model: model) == nil
-        place = isPopover ? placement.find() : nil
+        let found = placement.find()
+        place = isPopover ? found : nil
         leftAt = nil
         gtk_widget_realize(widget)
         showWhatItIs()
+        // Left to them, GNOME puts a window in a corner and KDE in the middle.
+        middle = isPopover ? nil : found
         takePlace()
+        standInMiddle()
     }
 
     private func showWhatItIs() {
@@ -201,10 +210,16 @@ final class MainWindow {
         guard isPopover else { return }
         isPopover = false
         showWhatItIs()
-        guard let place else { return }
-        self.place = nil
+        middle = place
+        place = nil
+        standInMiddle()
+    }
+
+    private func standInMiddle() {
+        guard let middle else { return }
         let size = naturalSize
-        TrayPlacement.move(widget, to: place.middle(width: size.width, height: size.height))
+        TrayPlacement.move(widget, to: middle.middle(width: size.width, height: size.height))
+        if gtk_widget_get_mapped(widget) != 0 { self.middle = nil }
     }
 
     private func takePlace() {
@@ -274,6 +289,7 @@ final class MainWindow {
         dayOffset = 0
         isPopover = false
         place = nil
+        middle = nil
         placedSize = nil
         model.historyPresentationDidDisappear()
     }
