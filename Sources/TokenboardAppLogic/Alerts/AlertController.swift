@@ -2,7 +2,7 @@ import Foundation
 import TokenboardCore
 
 /// Changes from ⚙︎ → Notifications.
-package enum AlertMenuCommand: Equatable {
+package enum AlertMenuCommand: Equatable, Sendable {
     case toggle(AlertKind)
     /// `nil` is off.
     case spendThreshold(SpendThreshold?)

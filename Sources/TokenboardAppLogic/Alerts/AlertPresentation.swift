@@ -34,7 +34,7 @@ package enum AlertPresentation {
         switch alert {
         case let .trackingStopped(.provider(provider), issue):
             let fix = switch issue {
-            case .staleBookmark, .missingRoot: "Choose the folder again in ⚙︎ → Log Folders."
+            case .staleBookmark, .missingRoot: "Choose the folder again in \(SystemWording.current.settingsMenu) → Log Folders."
             default: "Open Tokenboard for details."
             }
             return (
@@ -46,7 +46,7 @@ package enum AlertPresentation {
             return (
                 "alert.tracking.database",
                 "Tokenboard needs database recovery",
-                "Usage is not recorded until the database is recovered. Open ⚙︎ → Database Recovery…"
+                "Usage is not recorded until the database is recovered. Open \(SystemWording.current.settingsMenu) → Database Recovery…"
             )
         case let .unpricedModels(models):
             let names = models.map(modelName)

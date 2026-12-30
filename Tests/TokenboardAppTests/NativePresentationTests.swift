@@ -411,10 +411,10 @@ final class NativePresentationTests: XCTestCase {
     func testOnlineChecksMenuShowsTheChoicesAndSendsCommands() throws {
         var commands: [SettingsMenuCommand] = []
         let builder = SettingsMenuBuilder { commands.append($0) }
-        let item = builder.onlineChecksSubmenu(OnlineChecksMenuState(
+        let item = builder.makeItem(SettingsMenu.onlineChecks(OnlineChecksMenuState(
             settings: OnlineCheckSettings(updatesPrices: true, checksForNewVersions: false),
             canChange: true, canCheckNow: true, status: "Not checked yet"
-        ))
+        )))
         let menu = try XCTUnwrap(item.submenu)
         XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), [
             "About once a day, from Tokenboard’s GitHub page", "Sends nothing about you or your usage",

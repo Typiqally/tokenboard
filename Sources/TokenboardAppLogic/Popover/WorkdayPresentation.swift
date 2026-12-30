@@ -977,7 +977,7 @@ package struct WorkdayPopoverPresentation: Equatable, Sendable {
         }).sorted()
         let details = models.isEmpty ? "" : "\n\nMissing or incomplete pricing for:\n"
             + models.map { "• \($0)" }.joined(separator: "\n")
-        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from ⚙︎ → Pricing."
+        return "This estimate excludes \(ValueFormatter.compactTokens(breakdown.unpricedTokens)) unpriced tokens.\(details)\n\nUpdate pricing from \(SystemWording.current.settingsMenu) → Pricing."
     }
 
     package static func spokenDuration(_ minutes: Int) -> String {
