@@ -36,7 +36,7 @@
 
 ## Latest release
 
-**Tokenboard 0.11.0** (December 2026) redesigns the popover so it opens on the answer, with a page per topic, counts thirteen more coding agents, shows which models did the work, and keeps model prices current by itself once you allow it. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.11.0).
+**Tokenboard 0.12.0** (December 2026) lets you choose what the popover leads with, fills the Discord logo with your day, finds your coding agents on the first run, and counts lines in repositories with thousands of commits. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.12.0).
 
 ## Install
 
