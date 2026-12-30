@@ -23,7 +23,7 @@ final class PlatformBoundaryTests: XCTestCase {
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
         try Data("plain".utf8).write(to: nested.appending(path: "file"))
 
-        let descriptor = SystemCall.openWithoutSymbolicLinks(nested.appending(path: "file").path, O_RDONLY | O_CLOEXEC)
+        let descriptor = SystemCall.openWithoutSymbolicLinks(nested.appending(path: "file").path)
         defer { SystemCall.close(descriptor) }
 
         XCTAssertGreaterThanOrEqual(descriptor, 0)
@@ -43,7 +43,7 @@ final class PlatformBoundaryTests: XCTestCase {
         )
 
         for path in [fileLink.path, directoryLink.path + "/inner/file"] {
-            let descriptor = SystemCall.openWithoutSymbolicLinks(path, O_RDONLY | O_CLOEXEC)
+            let descriptor = SystemCall.openWithoutSymbolicLinks(path)
             XCTAssertLessThan(descriptor, 0, "\(path) was followed")
             if descriptor >= 0 { SystemCall.close(descriptor) }
         }
@@ -53,7 +53,7 @@ final class PlatformBoundaryTests: XCTestCase {
         let missing = directory.appending(path: "none/at/all").path
         let before = try openDescriptorCount()
         for _ in 0..<50 {
-            XCTAssertLessThan(SystemCall.openWithoutSymbolicLinks(missing, O_RDONLY | O_CLOEXEC), 0)
+            XCTAssertLessThan(SystemCall.openWithoutSymbolicLinks(missing), 0)
             XCTAssertEqual(errno, ENOENT)
         }
         XCTAssertLessThan(try openDescriptorCount(), before + 25)

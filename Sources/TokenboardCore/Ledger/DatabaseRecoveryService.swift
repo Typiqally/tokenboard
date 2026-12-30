@@ -88,8 +88,8 @@ public actor DatabaseRecoveryService {
     public init(databaseURL: URL, backupDirectory: URL) {
         let standardizedDatabase = databaseURL.standardizedFileURL
         let standardizedBackups = backupDirectory.standardizedFileURL
-        let canonicalDatabase = Self.canonicalSystemURL(standardizedDatabase)
-        let canonicalBackups = Self.canonicalSystemURL(standardizedBackups)
+        let canonicalDatabase = SystemCall.resolvingSystemLinks(standardizedDatabase)
+        let canonicalBackups = SystemCall.resolvingSystemLinks(standardizedBackups)
         self.databaseURL = canonicalDatabase
         self.backupDirectory = canonicalBackups
         hasValidLexicalNamespace = databaseURL.isFileURL
@@ -116,8 +116,8 @@ public actor DatabaseRecoveryService {
     ) {
         let standardizedDatabase = databaseURL.standardizedFileURL
         let standardizedBackups = backupDirectory.standardizedFileURL
-        let canonicalDatabase = Self.canonicalSystemURL(standardizedDatabase)
-        let canonicalBackups = Self.canonicalSystemURL(standardizedBackups)
+        let canonicalDatabase = SystemCall.resolvingSystemLinks(standardizedDatabase)
+        let canonicalBackups = SystemCall.resolvingSystemLinks(standardizedBackups)
         self.databaseURL = canonicalDatabase
         self.backupDirectory = canonicalBackups
         hasValidLexicalNamespace = databaseURL.isFileURL
@@ -281,8 +281,8 @@ public actor DatabaseRecoveryService {
                   try identity(of: databaseDescriptor) == databaseIdentity else {
                 throw DatabaseRecoveryError.unsafeDatabase
             }
-            guard fchmod(rollbackDescriptor, S_IRUSR) == 0,
-                  fsync(rollbackDescriptor) == 0 else { throw posixFailure() }
+            guard SystemCall.setAccess(.readOnly, of: rollbackDescriptor) == 0,
+                  SystemCall.sync(rollbackDescriptor) == 0 else { throw posixFailure() }
             let rollbackIdentity = try identity(of: rollbackDescriptor)
             retainedRollbackIdentity = rollbackIdentity
 
@@ -314,11 +314,10 @@ public actor DatabaseRecoveryService {
                 in: descriptors.parent,
                 syncOperation: .syncBeforeReplacement
             )
-            guard renameat(
-                descriptors.parent,
-                restoreName,
-                descriptors.parent,
-                Self.databaseFilename
+            guard SystemCall.rename(
+                in: descriptors.parent,
+                from: restoreName,
+                to: Self.databaseFilename
             ) == 0 else { throw posixFailure() }
             replacementBegan = true
             try syncDirectory(descriptors.parent, operation: .syncAfterReplacement)
@@ -510,8 +509,8 @@ public actor DatabaseRecoveryService {
             )
             guard digest == pending.identity.digest,
                   try identity(of: pending.snapshot) == pending.identity,
-                  fchmod(artifact, S_IRUSR) == 0,
-                  fsync(artifact) == 0 else {
+                  SystemCall.setAccess(.readOnly, of: artifact) == 0,
+                  SystemCall.sync(artifact) == 0 else {
                 throw DatabaseRecoveryError.preservationRetryRequired
             }
             artifactIdentity = try identity(of: artifact)
@@ -545,7 +544,7 @@ public actor DatabaseRecoveryService {
                 in: pending.parent,
                 name: cleanupName
             )) == true
-            if removed { _ = fsync(pending.parent) }
+            if removed { _ = SystemCall.sync(pending.parent) }
             SystemCall.close(artifact)
             if !sourceIsStillValid {
                 pending.close()
@@ -610,7 +609,7 @@ public actor DatabaseRecoveryService {
             unsafe: .rollbackFailed
         )
         try removeExactSidecars(in: parent, syncOperation: .syncBeforeRollback)
-        guard renameat(parent, installName, parent, Self.databaseFilename) == 0 else {
+        guard SystemCall.rename(in: parent, from: installName, to: Self.databaseFilename) == 0 else {
             throw posixFailure()
         }
         try syncDirectory(parent, operation: .syncAfterRollback)
@@ -702,7 +701,7 @@ public actor DatabaseRecoveryService {
             )
             try await ledger.shutdown()
             try fileOperationHandler(.syncStagedRestore)
-            guard fsync(descriptor) == 0 else { throw posixFailure() }
+            guard SystemCall.sync(descriptor) == 0 else { throw posixFailure() }
             try validateDatabase(on: descriptor)
         } catch let validationError {
             do {
@@ -747,35 +746,22 @@ public actor DatabaseRecoveryService {
         let parent = try openDirectoryPathNoFollow(
             databaseURL.deletingLastPathComponent().path
         )
-        let backups = openat(
-            parent,
-            Self.backupDirectoryName,
-            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
-        )
+        let backups = SystemCall.openDirectory(Self.backupDirectoryName, in: parent)
         if backups < 0 {
-            if allowMissingBackups, errno == ENOENT {
+            let isMissing = errno == ENOENT
+            if allowMissingBackups, isMissing {
                 return RecoveryDirectories(parent: parent, backups: -1)
             }
             SystemCall.close(parent)
-            if errno == ENOENT { throw DatabaseRecoveryError.noBackupAvailable }
+            if isMissing { throw DatabaseRecoveryError.noBackupAvailable }
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
         return RecoveryDirectories(parent: parent, backups: backups)
     }
 
     private func openDirectoryPathNoFollow(_ path: String) throws -> Int32 {
-        guard path.hasPrefix("/") else {
-            throw DatabaseRecoveryError.invalidDatabaseLocation
-        }
-        let descriptor = open(
-            path,
-            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
-        )
+        let descriptor = SystemCall.openCanonicalDirectory(path)
         guard descriptor >= 0 else {
-            throw DatabaseRecoveryError.invalidDatabaseLocation
-        }
-        guard SystemCall.currentPath(of: descriptor) == path else {
-            SystemCall.close(descriptor)
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
         return descriptor
@@ -783,12 +769,11 @@ public actor DatabaseRecoveryService {
 
     private func validateSidecars(in parent: Int32) throws {
         for name in Self.sidecarNames {
-            var information = stat()
-            if fstatat(parent, name, &information, AT_SYMLINK_NOFOLLOW) != 0 {
+            guard let information = SystemCall.information(of: name, in: parent) else {
                 if errno == ENOENT { continue }
                 throw DatabaseRecoveryError.unsafeSidecar
             }
-            guard Self.isRegular(information), information.st_nlink == 1 else {
+            guard information.isUnsharedRegularFile else {
                 throw DatabaseRecoveryError.unsafeSidecar
             }
         }
@@ -799,12 +784,9 @@ public actor DatabaseRecoveryService {
             databaseURL.deletingLastPathComponent().path
         )
         defer { SystemCall.close(current) }
-        var expected = stat()
-        var actual = stat()
-        guard fstat(expectedDescriptor, &expected) == 0,
-              fstat(current, &actual) == 0,
-              expected.st_dev == actual.st_dev,
-              expected.st_ino == actual.st_ino else {
+        guard let expected = SystemCall.information(of: expectedDescriptor),
+              let actual = SystemCall.information(of: current),
+              expected.isSameFile(as: actual) else {
             throw DatabaseRecoveryError.invalidDatabaseLocation
         }
     }
@@ -833,20 +815,13 @@ public actor DatabaseRecoveryService {
         missing: DatabaseRecoveryError,
         unsafe: DatabaseRecoveryError
     ) throws -> Int32 {
-        guard Self.isSinglePathComponent(name) else { throw unsafe }
-        let descriptor = openat(
-            directory,
-            name,
-            O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW
-        )
+        guard LocalPath.isSingleComponent(name) else { throw unsafe }
+        let descriptor = SystemCall.openFile(name, in: directory)
         guard descriptor >= 0 else {
             if errno == ENOENT { throw missing }
             throw unsafe
         }
-        var information = stat()
-        guard fstat(descriptor, &information) == 0,
-              Self.isRegular(information),
-              information.st_nlink == 1 else {
+        guard SystemCall.information(of: descriptor)?.isUnsharedRegularFile == true else {
             SystemCall.close(descriptor)
             throw unsafe
         }
@@ -854,15 +829,10 @@ public actor DatabaseRecoveryService {
     }
 
     private func createRegular(in directory: Int32, name: String) throws -> Int32 {
-        guard Self.isSinglePathComponent(name) else {
+        guard LocalPath.isSingleComponent(name) else {
             throw DatabaseRecoveryError.restoreFailed
         }
-        let descriptor = openat(
-            directory,
-            name,
-            O_RDWR | O_NONBLOCK | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-            S_IRUSR | S_IWUSR
-        )
+        let descriptor = SystemCall.createFile(name, in: directory)
         guard descriptor >= 0 else { throw posixFailure() }
         return descriptor
     }
@@ -874,22 +844,18 @@ public actor DatabaseRecoveryService {
         name: String,
         unsafe: DatabaseRecoveryError
     ) throws {
-        guard Self.isSinglePathComponent(name) else { throw unsafe }
+        guard LocalPath.isSingleComponent(name) else { throw unsafe }
         let currentIdentity: RecoveryFileIdentity
         do {
             currentIdentity = try identity(of: descriptor)
         } catch {
             throw unsafe
         }
-        var descriptorInformation = stat()
-        var nameInformation = stat()
-        guard fstat(descriptor, &descriptorInformation) == 0,
-              fstatat(directory, name, &nameInformation, AT_SYMLINK_NOFOLLOW) == 0,
-              Self.isRegular(descriptorInformation),
-              Self.isRegular(nameInformation),
-              descriptorInformation.st_nlink == 1,
-              nameInformation.st_nlink == 1,
-              RecoveryFileIdentity.sameMetadata(descriptorInformation, nameInformation),
+        guard let descriptorInformation = SystemCall.information(of: descriptor),
+              let nameInformation = SystemCall.information(of: name, in: directory),
+              descriptorInformation.isUnsharedRegularFile,
+              nameInformation.isUnsharedRegularFile,
+              descriptorInformation.hasSameContent(as: nameInformation),
               currentIdentity == expected,
               RecoveryFileIdentity(information: descriptorInformation, digest: currentIdentity.digest) == expected
         else { throw unsafe }
@@ -940,10 +906,9 @@ public actor DatabaseRecoveryService {
             name: name,
             unsafe: .preservationFailed
         )
-        var information = stat()
-        guard fstat(descriptor, &information) == 0,
-              information.st_nlink == 1,
-              information.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == S_IRUSR else {
+        guard let information = SystemCall.information(of: descriptor),
+              information.linkCount == 1,
+              information.permissions & 0o777 == OwnerAccess.readOnly.rawValue else {
             throw DatabaseRecoveryError.preservationFailed
         }
     }
@@ -957,12 +922,12 @@ public actor DatabaseRecoveryService {
             throw DatabaseRecoveryError.preservationFailed
         }
         try fileOperationHandler(.retainSnapshotDescriptor)
-        let retainedSnapshot = fcntl(snapshot, F_DUPFD_CLOEXEC, 0)
+        let retainedSnapshot = SystemCall.duplicate(snapshot)
         guard retainedSnapshot >= 0 else { throw DatabaseRecoveryError.preservationFailed }
         let retainedParent: Int32
         do {
             try fileOperationHandler(.retainParentDescriptor)
-            retainedParent = fcntl(parent, F_DUPFD_CLOEXEC, 0)
+            retainedParent = SystemCall.duplicate(parent)
             guard retainedParent >= 0 else {
                 throw DatabaseRecoveryError.preservationFailed
             }
@@ -1002,25 +967,22 @@ public actor DatabaseRecoveryService {
         unsafe: DatabaseRecoveryError,
         allowUnlinked: Bool = false
     ) throws -> Int64 {
-        var before = stat()
-        guard fstat(descriptor, &before) == 0,
-              Self.isRegular(before),
-              (before.st_nlink == 1 || (allowUnlinked && before.st_nlink == 0)),
-              before.st_size >= 0 else {
+        guard let before = SystemCall.information(of: descriptor),
+              before.kind == .regular,
+              (before.linkCount == 1 || (allowUnlinked && before.linkCount == 0)),
+              before.size >= 0 else {
             throw unsafe
         }
-        let (allocatedBytes, overflowed) = Int64(before.st_blocks).multipliedReportingOverflow(by: 512)
-        guard !overflowed,
-              before.st_size == 0 || allocatedBytes >= before.st_size else {
+        // A sparse file could claim any size.
+        guard before.size == 0 || before.allocatedSize >= before.size else {
             throw unsafe
         }
-        var after = stat()
-        guard fstat(descriptor, &after) == 0,
-              RecoveryFileIdentity.sameMetadata(before, after),
-              (after.st_nlink == 1 || (allowUnlinked && after.st_nlink == 0)) else {
+        guard let after = SystemCall.information(of: descriptor),
+              before.hasSameContent(as: after),
+              (after.linkCount == 1 || (allowUnlinked && after.linkCount == 0)) else {
             throw unsafe
         }
-        return Int64(before.st_size)
+        return before.size
     }
 
     private func unlinkRegularIfPresent(
@@ -1028,17 +990,16 @@ public actor DatabaseRecoveryService {
         name: String,
         operation: DatabaseRecoveryFileOperation? = nil
     ) throws {
-        guard Self.isSinglePathComponent(name) else { throw posixFailure(EINVAL) }
-        var information = stat()
-        if fstatat(directory, name, &information, AT_SYMLINK_NOFOLLOW) != 0 {
+        guard LocalPath.isSingleComponent(name) else { throw posixFailure(EINVAL) }
+        guard let information = SystemCall.information(of: name, in: directory) else {
             if errno == ENOENT { return }
             throw posixFailure()
         }
-        guard Self.isRegular(information), information.st_nlink == 1 else {
+        guard information.isUnsharedRegularFile else {
             throw DatabaseRecoveryError.unsafeSidecar
         }
         if let operation { try fileOperationHandler(operation) }
-        guard unlinkat(directory, name, 0) == 0 else { throw posixFailure() }
+        guard SystemCall.remove(name, in: directory) == 0 else { throw posixFailure() }
     }
 
     @discardableResult
@@ -1047,23 +1008,18 @@ public actor DatabaseRecoveryService {
         in directory: Int32,
         name: String
     ) throws -> Bool {
-        guard Self.isSinglePathComponent(name) else { throw posixFailure(EINVAL) }
-        var descriptorInformation = stat()
-        var nameInformation = stat()
-        if fstatat(directory, name, &nameInformation, AT_SYMLINK_NOFOLLOW) != 0 {
+        guard LocalPath.isSingleComponent(name) else { throw posixFailure(EINVAL) }
+        guard let nameInformation = SystemCall.information(of: name, in: directory) else {
             if errno == ENOENT { return false }
             throw posixFailure()
         }
-        guard fstat(descriptor, &descriptorInformation) == 0,
-              Self.isRegular(descriptorInformation),
-              Self.isRegular(nameInformation),
-              descriptorInformation.st_nlink == 1,
-              nameInformation.st_nlink == 1,
-              descriptorInformation.st_dev == nameInformation.st_dev,
-              descriptorInformation.st_ino == nameInformation.st_ino else {
+        guard let descriptorInformation = SystemCall.information(of: descriptor),
+              descriptorInformation.isUnsharedRegularFile,
+              nameInformation.isUnsharedRegularFile,
+              descriptorInformation.isSameFile(as: nameInformation) else {
             return false
         }
-        guard unlinkat(directory, name, 0) == 0 else { throw posixFailure() }
+        guard SystemCall.remove(name, in: directory) == 0 else { throw posixFailure() }
         return true
     }
 
@@ -1159,9 +1115,8 @@ public actor DatabaseRecoveryService {
             unsafe: .cleanupPending
         )
         defer { SystemCall.close(descriptor) }
-        var before = stat()
-        guard fstat(descriptor, &before) == 0,
-              before.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO) == S_IRUSR else {
+        guard let before = SystemCall.information(of: descriptor),
+              before.permissions & 0o777 == OwnerAccess.readOnly.rawValue else {
             throw DatabaseRecoveryError.cleanupPending
         }
         let connection = try SQLiteConnection.immutableDescriptor(descriptor)
@@ -1175,51 +1130,36 @@ public actor DatabaseRecoveryService {
             throw DatabaseRecoveryError.cleanupPending
         }
         let verified = try identity(of: descriptor)
-        var after = stat()
-        guard fstat(descriptor, &after) == 0,
-              RecoveryFileIdentity.sameMetadata(before, after) else {
+        guard let after = SystemCall.information(of: descriptor), before.hasSameContent(as: after) else {
             throw DatabaseRecoveryError.cleanupPending
         }
         return RecoverySnapshotCandidate(name: name, identity: verified)
     }
 
     private func listNames(in directory: Int32) throws -> [String] {
-        let duplicate = dup(directory)
-        guard duplicate >= 0, let stream = fdopendir(duplicate) else {
-            if duplicate >= 0 { SystemCall.close(duplicate) }
+        guard let names = SystemCall.names(in: directory, maximum: Self.maximumBackupDirectoryEntries) else {
             throw posixFailure()
         }
-        defer { closedir(stream) }
-        var names: [String] = []
-        while let entry = readdir(stream) {
-            let name = DirectoryEntry.name(of: entry)
-            if name != ".", name != ".." {
-                guard names.count < Self.maximumBackupDirectoryEntries else {
-                    throw RecoveryDirectoryInventoryError.tooManyEntries
-                }
-                names.append(name)
-            }
+        guard names.count <= Self.maximumBackupDirectoryEntries else {
+            throw RecoveryDirectoryInventoryError.tooManyEntries
         }
         return names
     }
 
     private func identity(of descriptor: Int32) throws -> RecoveryFileIdentity {
-        var before = stat()
-        guard fstat(descriptor, &before) == 0, Self.isRegular(before) else {
+        guard let before = SystemCall.information(of: descriptor), before.kind == .regular else {
             throw posixFailure()
         }
         let digest: String
         do {
             digest = try BoundedDescriptorRead.digest(
                 descriptor: descriptor,
-                exactByteCount: Int64(before.st_size)
+                exactByteCount: before.size
             )
         } catch is BoundedDescriptorReadError {
             throw DatabaseRecoveryError.backupChanged
         }
-        var after = stat()
-        guard fstat(descriptor, &after) == 0,
-              RecoveryFileIdentity.sameMetadata(before, after) else {
+        guard let after = SystemCall.information(of: descriptor), before.hasSameContent(as: after) else {
             throw DatabaseRecoveryError.backupChanged
         }
         return RecoveryFileIdentity(information: after, digest: digest)
@@ -1262,7 +1202,7 @@ public actor DatabaseRecoveryService {
             throw sourceChanged
         }
         if let syncOperation { try fileOperationHandler(syncOperation) }
-        guard fsync(destination) == 0 else { throw posixFailure() }
+        guard SystemCall.sync(destination) == 0 else { throw posixFailure() }
         return hasher.hexDigest()
     }
 
@@ -1293,7 +1233,7 @@ public actor DatabaseRecoveryService {
         operation: DatabaseRecoveryFileOperation
     ) throws {
         try fileOperationHandler(operation)
-        guard fsync(descriptor) == 0 else { throw posixFailure() }
+        guard SystemCall.sync(descriptor) == 0 else { throw posixFailure() }
     }
 
     private func posixFailure(_ code: Int32 = errno) -> NSError {
@@ -1302,19 +1242,6 @@ public actor DatabaseRecoveryService {
 
     private static func isBackupFilename(_ filename: String) -> Bool {
         DatabaseBackupNaming.isBackupFilename(filename)
-    }
-
-    private static func canonicalSystemURL(_ url: URL) -> URL {
-        let path = url.path
-        if path == "/var" || path.hasPrefix("/var/")
-            || path == "/tmp" || path.hasPrefix("/tmp/") {
-            return URL(fileURLWithPath: "/private" + path)
-        }
-        return url
-    }
-
-    private static func isSinglePathComponent(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
     }
 
     private static func isRecoverySnapshotName(_ name: String) -> Bool {
@@ -1327,17 +1254,13 @@ public actor DatabaseRecoveryService {
 
     private static func isCanonicalUUIDFilename(_ name: String, prefix: String) -> Bool {
         let suffix = ".sqlite"
-        guard isSinglePathComponent(name),
+        guard LocalPath.isSingleComponent(name),
               name.hasPrefix(prefix),
               name.hasSuffix(suffix) else { return false }
         let start = name.index(name.startIndex, offsetBy: prefix.count)
         let end = name.index(name.endIndex, offsetBy: -suffix.count)
         let token = String(name[start..<end])
         return UUID(uuidString: token)?.uuidString == token
-    }
-
-    private static func isRegular(_ information: stat) -> Bool {
-        information.st_mode & S_IFMT == S_IFREG
     }
 }
 
@@ -1373,18 +1296,18 @@ private struct RecoverySnapshotCandidate {
 
 private struct RecoveryFileIdentity: Equatable, Sendable {
     let device: UInt64
-    let inode: UInt64
+    let inode: FileNumber
     let size: Int64
     let modificationSeconds: Int64
     let modificationNanoseconds: Int64
     let digest: String
 
-    init(information: stat, digest: String) {
-        device = UInt64(information.st_dev)
-        inode = UInt64(information.st_ino)
-        size = Int64(information.st_size)
-        modificationSeconds = Int64(information.modificationTime.tv_sec)
-        modificationNanoseconds = Int64(information.modificationTime.tv_nsec)
+    init(information: FileInformation, digest: String) {
+        device = information.device
+        inode = information.inode
+        size = information.size
+        modificationSeconds = information.modificationSeconds
+        modificationNanoseconds = information.modificationNanoseconds
         self.digest = digest
     }
 
@@ -1407,13 +1330,5 @@ private struct RecoveryFileIdentity: Equatable, Sendable {
     func token(filename: String) -> String {
         let value = "\(filename)|\(device)|\(inode)|\(size)|\(modificationSeconds)|\(modificationNanoseconds)|\(digest)"
         return ContentDigest.hex(of: Data(value.utf8))
-    }
-
-    static func sameMetadata(_ lhs: stat, _ rhs: stat) -> Bool {
-        lhs.st_dev == rhs.st_dev
-            && lhs.st_ino == rhs.st_ino
-            && lhs.st_size == rhs.st_size
-            && lhs.modificationTime.tv_sec == rhs.modificationTime.tv_sec
-            && lhs.modificationTime.tv_nsec == rhs.modificationTime.tv_nsec
     }
 }

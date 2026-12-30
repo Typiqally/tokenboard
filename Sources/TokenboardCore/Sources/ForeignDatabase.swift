@@ -56,10 +56,10 @@ enum ForeignDatabase {
     /// The database's files as the file system describes them, without opening any.
     private struct Files: Equatable {
         private struct Stamp: Equatable {
-            let inode: UInt64
+            let inode: FileNumber
             let size: Int64
-            let seconds: Int
-            let nanoseconds: Int
+            let seconds: Int64
+            let nanoseconds: Int64
         }
 
         private let main: Stamp
@@ -78,17 +78,16 @@ enum ForeignDatabase {
         }
 
         private static func stamp(_ path: String) throws -> Stamp? {
-            var information = stat()
-            guard lstat(path, &information) == 0 else {
+            guard let information = SystemCall.information(atPath: path) else {
                 if errno == ENOENT { return nil }
                 throw ForeignDatabaseError.unsafeSource
             }
-            guard information.st_mode & S_IFMT == S_IFREG, information.st_nlink == 1 else {
+            guard information.isUnsharedRegularFile else {
                 throw ForeignDatabaseError.unsafeSource
             }
             return Stamp(
-                inode: UInt64(information.st_ino), size: Int64(information.st_size),
-                seconds: information.modificationTime.tv_sec, nanoseconds: information.modificationTime.tv_nsec
+                inode: information.inode, size: information.size,
+                seconds: information.modificationSeconds, nanoseconds: information.modificationNanoseconds
             )
         }
     }
@@ -112,7 +111,7 @@ final class ForeignDatabaseReader {
             throw ForeignDatabaseError.unsafeSource
         }
         let result = sqlite3_open_v2(
-            "file:\(path)?\(query)", &handle,
+            "\(LocalPath.sqliteFileURI(path))?\(query)", &handle,
             SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil
         )
         guard result == SQLITE_OK else {

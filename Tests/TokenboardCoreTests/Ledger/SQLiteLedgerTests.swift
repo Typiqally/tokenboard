@@ -12,12 +12,11 @@ final class SQLiteLedgerTests: XCTestCase {
         try source.execute("PRAGMA journal_mode = DELETE;")
         try source.execute("CREATE TABLE growth(value BLOB NOT NULL);")
         try source.close()
-        let descriptor = open(database.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        let descriptor = SystemCall.openWithoutSymbolicLinks(database.path)
         guard descriptor >= 0 else { throw SQLiteGrowthInvariantError.openFailed }
-        defer { close(descriptor) }
-        var information = stat()
-        guard fstat(descriptor, &information) == 0,
-              let byteCount = Int(exactly: information.st_size) else {
+        defer { SystemCall.close(descriptor) }
+        guard let information = SystemCall.information(of: descriptor),
+              let byteCount = Int(exactly: information.size) else {
             throw SQLiteGrowthInvariantError.statFailed
         }
         let recovery = try SQLiteConnection.recoveryConnection(

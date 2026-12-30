@@ -680,10 +680,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
                 let names = try FileManager.default.contentsOfDirectory(atPath: setup.directory.path)
                 let snapshot = try XCTUnwrap(names.first { $0.hasPrefix(".tokenboard-pre-restore-") })
                 let snapshotURL = setup.directory.appending(path: snapshot)
-                try FileManager.default.setAttributes(
-                    [.posixPermissions: NSNumber(value: S_IRUSR | S_IWUSR)],
-                    ofItemAtPath: snapshotURL.path
-                )
+                try TestFile.setAccess(.readWrite, of: snapshotURL)
                 let handle = try FileHandle(forWritingTo: snapshotURL)
                 try handle.truncate(atOffset: 0)
                 try handle.write(contentsOf: Data("mutated-snapshot".utf8))
@@ -903,7 +900,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let backups = setup.directory.appending(path: "Backups", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
         let fifoBackup = backups.appending(path: "ledger-v1-100.sqlite")
-        XCTAssertEqual(mkfifo(fifoBackup.path, S_IRUSR | S_IWUSR), 0)
+        try TestFile.makeSpecial(at: fifoBackup)
         let service = DatabaseRecoveryService(databaseURL: setup.database, backupDirectory: backups)
         let started = Date()
         let fifoBackups = try await service.availableBackups()
@@ -916,7 +913,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let available = try await service.availableBackups()
         let confirmed = try XCTUnwrap(available.first)
         try FileManager.default.removeItem(at: setup.database)
-        XCTAssertEqual(mkfifo(setup.database.path, S_IRUSR | S_IWUSR), 0)
+        try TestFile.makeSpecial(at: setup.database)
         let databaseStarted = Date()
         await assertRecoveryError(.unsafeDatabase) {
             _ = try await service.restore(confirmed) {}
@@ -927,7 +924,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         try original.write(to: setup.database)
         let fifoSidecar = setup.directory.appending(path: "ledger.sqlite-wal")
         try? FileManager.default.removeItem(at: fifoSidecar)
-        XCTAssertEqual(mkfifo(fifoSidecar.path, S_IRUSR | S_IWUSR), 0)
+        try TestFile.makeSpecial(at: fifoSidecar)
         let sidecarStarted = Date()
         await assertRecoveryError(.unsafeSidecar) {
             _ = try await service.restore(confirmed) {}
@@ -958,11 +955,9 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
             throw RecoveryInvariantTestError.missingNamedSnapshot
         }
         let artifact = setup.directory.appending(path: artifacts[0])
-        var information = stat()
-        guard lstat(artifact.path, &information) == 0,
-              information.st_mode & S_IFMT == S_IFREG,
-              information.st_nlink == 1,
-              information.st_mode & S_IWUSR == 0,
+        let information = try TestFile.information(artifact)
+        guard information.isUnsharedRegularFile,
+              information.permissions & 0o200 == 0,
               try Data(contentsOf: artifact) == original else {
             throw RecoveryInvariantTestError.invalidNamedSnapshot
         }
@@ -1019,10 +1014,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
                     throw RecoveryInvariantTestError.missingNamedSnapshot
                 }
                 let snapshot = setup.directory.appending(path: name)
-                try FileManager.default.setAttributes(
-                    [.posixPermissions: NSNumber(value: S_IRUSR | S_IWUSR)],
-                    ofItemAtPath: snapshot.path
-                )
+                try TestFile.setAccess(.readWrite, of: snapshot)
                 try Self.mutateLastBytePreservingStat(at: snapshot)
             }
         )
@@ -1171,13 +1163,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         let backups = setup.directory.appending(path: "Backups", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
         let sparse = backups.appending(path: "ledger-v2-100.sqlite")
-        let descriptor = open(sparse.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
-        guard descriptor >= 0 else { throw RecoveryTestError.rollbackFailed }
-        guard ftruncate(descriptor, 128 * 1_024) == 0 else {
-            close(descriptor)
-            throw RecoveryTestError.rollbackFailed
-        }
-        close(descriptor)
+        try TestFile.makeSparse(at: sparse, size: 128 * 1_024)
         let service = DatabaseRecoveryService(
             databaseURL: setup.database,
             backupDirectory: backups,
@@ -1283,11 +1269,9 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
             .filter(Self.isCanonicalRecoverySnapshotName)
         guard artifacts.count == 1 else { throw RecoveryInvariantTestError.retryArtifactMissing }
         let artifact = setup.directory.appending(path: artifacts[0])
-        var information = stat()
-        guard lstat(artifact.path, &information) == 0,
-              information.st_mode & S_IFMT == S_IFREG,
-              information.st_nlink == 1,
-              information.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH) == 0,
+        let information = try TestFile.information(artifact)
+        guard information.isUnsharedRegularFile,
+              information.permissions & 0o222 == 0,
               try Data(contentsOf: artifact) == original else {
             throw RecoveryInvariantTestError.retryArtifactInvalid
         }
@@ -1391,10 +1375,8 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
         ] {
             let url = setup.directory.appending(path: name)
             try original.write(to: url)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: NSNumber(value: S_IRUSR), .modificationDate: date],
-                ofItemAtPath: url.path
-            )
+            try setModificationDate(date, for: url)
+            try TestFile.setAccess(.readOnly, of: url)
         }
 
         let writableName = Self.canonicalRecoverySnapshotName(UUID())
@@ -1404,18 +1386,14 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
 
         let malformed = setup.directory.appending(path: ".tokenboard-pre-restore-not-a-uuid.sqlite")
         try original.write(to: malformed)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: S_IRUSR), .modificationDate: Date(timeIntervalSince1970: 8_000)],
-            ofItemAtPath: malformed.path
-        )
+        try setModificationDate(Date(timeIntervalSince1970: 8_000), for: malformed)
+        try TestFile.setAccess(.readOnly, of: malformed)
 
         let partialName = Self.canonicalRecoverySnapshotName(UUID())
         let partial = setup.directory.appending(path: partialName)
         try Data("partial".utf8).write(to: partial)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: S_IRUSR), .modificationDate: Date(timeIntervalSince1970: 7_000)],
-            ofItemAtPath: partial.path
-        )
+        try setModificationDate(Date(timeIntervalSince1970: 7_000), for: partial)
+        try TestFile.setAccess(.readOnly, of: partial)
 
         let stage = setup.directory.appending(
             path: ".tokenboard-preservation-stage-\(UUID().uuidString).sqlite"
@@ -1438,10 +1416,7 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
 
         let hardLinkSource = setup.directory.appending(path: ".recovery-hardlink-source")
         try original.write(to: hardLinkSource)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: S_IRUSR)],
-            ofItemAtPath: hardLinkSource.path
-        )
+        try TestFile.setAccess(.readOnly, of: hardLinkSource)
         let hardLinkedName = Self.canonicalRecoverySnapshotName(UUID())
         let hardLinked = setup.directory.appending(path: hardLinkedName)
         try FileManager.default.linkItem(at: hardLinkSource, to: hardLinked)
@@ -1677,23 +1652,20 @@ final class DatabaseRecoveryServiceTests: XCTestCase {
     }
 
     private static func mutateLastBytePreservingStat(at url: URL) throws {
-        let descriptor = open(url.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
-        guard descriptor >= 0 else { throw RecoveryTestError.rollbackFailed }
-        defer { close(descriptor) }
-        var information = stat()
-        guard fstat(descriptor, &information) == 0, information.st_size > 0 else {
+        let descriptor = try TestFile.open(url)
+        defer { SystemCall.close(descriptor) }
+        guard let information = SystemCall.information(of: descriptor), information.size > 0 else {
             throw RecoveryTestError.rollbackFailed
         }
         var byte: UInt8 = 0
-        guard pread(descriptor, &byte, 1, information.st_size - 1) == 1 else {
+        guard SystemCall.read(descriptor, &byte, 1, at: information.size - 1) == 1 else {
             throw RecoveryTestError.rollbackFailed
         }
         byte ^= 0x01
-        guard pwrite(descriptor, &byte, 1, information.st_size - 1) == 1 else {
+        guard SystemCall.write(descriptor, &byte, 1, at: information.size - 1) == 1 else {
             throw RecoveryTestError.rollbackFailed
         }
-        var times = [information.accessTime, information.modificationTime]
-        guard futimens(descriptor, &times) == 0 else { throw RecoveryTestError.rollbackFailed }
+        try TestFile.restoreModificationTime(of: descriptor, from: information)
     }
 
     private static func canonicalRecoverySnapshotName(_ identifier: UUID) -> String {
@@ -1794,10 +1766,7 @@ private final class RecoveryCollisionInstaller: @unchecked Sendable {
         let token = stage.dropFirst(stagePrefix.count).dropLast(".sqlite".count)
         let final = directory.appending(path: ".tokenboard-pre-restore-\(token).sqlite")
         try Self.sentinel.write(to: final, options: .withoutOverwriting)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: S_IRUSR)],
-            ofItemAtPath: final.path
-        )
+        try TestFile.setAccess(.readOnly, of: final)
         lock.withLock { finalURL = final }
     }
 }

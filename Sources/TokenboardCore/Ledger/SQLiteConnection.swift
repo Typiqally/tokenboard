@@ -98,7 +98,9 @@ public final class SQLiteConnection {
         var readCount = 0
         var hasher = ContentDigest()
         while readCount < byteCount {
-            let result = pread(descriptor, bytes.advanced(by: readCount), byteCount - readCount, off_t(readCount))
+            let result = SystemCall.read(
+                descriptor, bytes.advanced(by: readCount), byteCount - readCount, at: Int64(readCount)
+            )
             guard result > 0 else {
                 if result < 0, errno == EINTR { continue }
                 sqlite3_free(allocation)
@@ -169,12 +171,12 @@ public final class SQLiteConnection {
                     : "unable to access the serialized recovery image"
             )
         }
-        guard ftruncate(descriptor, 0) == 0 else {
+        guard SystemCall.truncate(descriptor) == 0 else {
             throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to truncate staged recovery image")
         }
         var written = 0
         while written < count {
-            let result = pwrite(descriptor, bytes.advanced(by: written), count - written, off_t(written))
+            let result = SystemCall.write(descriptor, bytes.advanced(by: written), count - written, at: Int64(written))
             guard result > 0 else {
                 if result < 0, errno == EINTR { continue }
                 throw SQLiteFailure(code: SQLITE_IOERR, message: "unable to write staged recovery image")

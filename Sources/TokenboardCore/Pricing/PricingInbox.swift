@@ -59,7 +59,7 @@ public actor PricingInbox {
         self.ledger = ledger
         self.applicationSupportDirectory = applicationSupportDirectory.standardizedFileURL
         self.bundledCatalogData = bundledCatalogData
-        fileSystem = POSIXPricingCatalogFileSystem()
+        fileSystem = LocalPricingCatalogFileSystem()
     }
 
     init(
@@ -109,7 +109,7 @@ public actor PricingInbox {
 
         do {
             guard applicationSupportDirectory.isFileURL,
-                  applicationSupportDirectory.path.hasPrefix("/") else {
+                  LocalPath.isAbsolute(applicationSupportDirectory.path) else {
                 throw PricingCatalogError.invalidApplicationSupportDirectory
             }
             try fileSystem.open(rootPath: applicationSupportDirectory.path)
