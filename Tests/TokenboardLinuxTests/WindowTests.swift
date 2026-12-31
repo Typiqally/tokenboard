@@ -220,8 +220,11 @@ final class WindowTests: XCTestCase {
             window.show(page)
             await settle()
             let header = try XCTUnwrap(gtk_window_get_titlebar(tb_window(window.widget)))
-            let parts = all(header).map {
-                "\(String(cString: gtk_widget_get_css_name($0))) \(gtk_widget_get_width($0))x\(gtk_widget_get_height($0))"
+            // What each part asks for, with the space the style sheet puts around it.
+            let parts = all(header).map { part in
+                var natural: gint = 0
+                gtk_widget_measure(part, GTK_ORIENTATION_VERTICAL, -1, nil, &natural, nil, nil)
+                return "\(String(cString: gtk_widget_get_css_name(part))) \(gtk_widget_get_height(part)) of \(natural)"
             }
             XCTAssertEqual(
                 Double(gtk_widget_get_height(header)), Look.headerHeight, parts.joined(separator: ", ")

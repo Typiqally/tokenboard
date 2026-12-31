@@ -96,7 +96,7 @@ jobs:
           runuser -l builder -c "cd '$PWD' && mkdir -p .build/pictures &&
             TOKENBOARD_WINDOW_SNAPSHOT_DIR='$PWD/.build/pictures' Scripts/test-linux.sh"
       - name: Keep the pictures of every page
-        if: matrix.runner == 'ubuntu-24.04'
+        if: ${{ !cancelled() && matrix.runner == 'ubuntu-24.04' }}
         uses: actions/upload-artifact@v7
         with:
           name: tokenboard-pages-linux
@@ -150,6 +150,7 @@ jobs:
           swift test
           exit $LASTEXITCODE
       - name: Keep the pictures of every page
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: tokenboard-pages-windows
