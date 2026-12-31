@@ -196,23 +196,31 @@ final class Section<Value: Equatable> {
     let widget: Widget
     private let build: @MainActor (Value) -> [Widget]
     private var value: Value?
+    /// Stays while the rest is built again.
+    private let wrapping: Widget?
 
-    init(_ widget: Widget = .column(), build: @escaping @MainActor (Value) -> [Widget]) {
+    /// - Parameter hasParagraphs: whether text in it can wrap.
+    init(_ widget: Widget = .column(), hasParagraphs: Bool = true, build: @escaping @MainActor (Value) -> [Widget]) {
         self.widget = widget
         self.build = build
+        guard hasParagraphs else {
+            wrapping = nil
+            return
+        }
         // GTK asks a hidden, still empty box once whether its height follows its width, and keeps the answer after the
         // box fills: wrapped text then gets the height it has at one character's width. A wrapping label, never shown
         // itself, makes the answer yes from the start.
         let wrapping = Widget.paragraph("")
         wrapping.isShown = false
         widget.append(wrapping)
+        self.wrapping = wrapping
     }
 
     /// `nil` hides it.
     func show(_ next: Value?) {
         if let next, next != value {
             value = next
-            while let last = gtk_widget_get_last_child(widget), last != gtk_widget_get_first_child(widget) {
+            while let last = gtk_widget_get_last_child(widget), last != wrapping {
                 gtk_box_remove(tb_box(widget), last)
             }
             build(next).forEach(widget.append)

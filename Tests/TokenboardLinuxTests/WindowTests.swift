@@ -223,7 +223,7 @@ final class WindowTests: XCTestCase {
             // What each part asks for, with the space the style sheet puts around it.
             let parts = all(header).map { part in
                 var natural: gint = 0
-                gtk_widget_measure(part, GTK_ORIENTATION_VERTICAL, -1, nil, &natural, nil, nil)
+                gtk_widget_measure(part, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(part), nil, &natural, nil, nil)
                 return "\(String(cString: gtk_widget_get_css_name(part))) \(gtk_widget_get_height(part)) of \(natural)"
             }
             XCTAssertEqual(

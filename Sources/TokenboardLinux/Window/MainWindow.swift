@@ -88,7 +88,10 @@ final class MainWindow {
         recoveryPage = RecoveryPage(perform: recover) { model.revealLocalData() }
         dayBar = DayBar { relay.window?.move(by: $0) }
         pageBar = PageBar { relay.window?.goBack() }
-        refreshFace = Section(.row().aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER)) { isInProgress in
+        // With a paragraph in it, GTK would measure the whole header by its width, and make it 4 points higher.
+        refreshFace = Section(
+            .row().aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER), hasParagraphs: false
+        ) { isInProgress in
             guard isInProgress else { return [.icon(.refresh)] }
             let spinner = gtk_spinner_new()!
             gtk_spinner_start(tb_spinner(spinner))
