@@ -62,19 +62,23 @@ private struct Solid {
     let channels: [Double]
 
     init(_ color: LookPalette.Color) {
-        channels = [16, 8, 0].map { Double((color.hex >> $0) & 0xFF) / 255 }
+        channels = [16, 8, 0].map { (shift: UInt32) -> Double in Double((color.hex >> shift) & 0xFF) / 255 }
     }
 
     private init(channels: [Double]) { self.channels = channels }
 
     func under(_ color: LookPalette.Color) -> Solid {
-        Solid(channels: zip(channels, Solid(color).channels).map { $0 * (1 - color.opacity) + $1 * color.opacity })
+        let above = Solid(color).channels
+        return Solid(channels: channels.indices.map { index -> Double in
+            channels[index] * (1 - color.opacity) + above[index] * color.opacity
+        })
     }
 
     private var luminance: Double {
-        zip(channels, [0.2126, 0.7152, 0.0722]).map { channel, part in
-            part * (channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4))
-        }.reduce(0, +)
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(channels[0]) + 0.7152 * linear(channels[1]) + 0.0722 * linear(channels[2])
     }
 
     func contrast(_ other: Solid) -> Double {
