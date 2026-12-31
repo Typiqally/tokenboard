@@ -74,6 +74,17 @@ The Linux app counts, stores and sends the same as the Mac app, and asks the sam
 - **What the desktop gets.** The tray icon, its tooltip and its menu are handed to your desktop over the session bus, which other programs of your user can read too. They hold what they show: focus time, tokens, estimated cost, model names and, with Track projects on, project names. Notifications go to the desktop's own service, which may keep them in its list.
 - **Reset.** Revoke every source, turn off Discord Activity and Start at Login, quit Tokenboard, then delete `~/.local/share/tokenboard` and `~/.config/com.tokenboard.Tokenboard.plist`.
 
+## On Windows
+
+The Windows app counts, stores and sends the same as the Mac app too, and asks the same before it reads or goes online. What is different there:
+
+- **Where things are.** The ledger, backups and price list are in `%LOCALAPPDATA%\Tokenboard`, in your own profile, which Windows closes to other users. Settings, where this document says `UserDefaults`, are in `%LOCALAPPDATA%\com.tokenboard.Tokenboard.plist`, with the paths of the folders you allowed.
+- **What is in the registry.** For notifications, the app's name, picture and program, under `Software\Classes` of your own user. Start with Windows is a line in your user's list of programs to start, made when you turn it on. Removing Tokenboard removes them.
+- **Other programs it runs.** The `git.exe` of Git for Windows for Count lines from git, as described there but without `xcode-select`, and the `curl.exe` that comes with Windows for the two online checks, with fixed arguments, without your own curl settings and only after you allowed them. It follows no redirect. Tokenboard does not look at whether a network is metered.
+- **What the desktop gets.** Windows shows the icon's tooltip and the notifications, and may keep notifications in its list. If you turn them off in Windows' settings, the menu says so.
+- **Discord.** Sharing goes through Discord's named pipe, used only when it belongs to your own user.
+- **Reset.** Removing Tokenboard keeps your history and settings. To delete those too, revoke every source, turn off Discord Activity and Start with Windows, quit Tokenboard, then delete `%LOCALAPPDATA%\Tokenboard` and `%LOCALAPPDATA%\com.tokenboard.Tokenboard.plist`.
+
 ## Retention and deletion
 
 Committed daily and hourly aggregates and five-minute activity slices deliberately survive source-log deletion, a changed source root, and revoked folder access. That is the cache/ledger behavior that lets Tokenboard remember counts and focus estimates after conversations are cleared. Revocation does not erase prior data.

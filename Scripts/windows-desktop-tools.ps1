@@ -206,6 +206,35 @@ function Get-Lightness([double]$x, [double]$y) {
   [System.Drawing.Graphics]::FromImage($dot).CopyFromScreen([int]$x, [int]$y, 0, 0, $dot.Size)
   $dot.GetPixel(0, 0).GetBrightness() * 255
 }
+# On the page of Windows' settings that is opening, as a person does. Windows notices a change of its registry only later.
+function Get-SettingsWindow {
+  $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Settings')
+  $automation::RootElement.FindFirst('Children', $named)
+}
+function Switch-Notifications([string]$to) {
+  $switch = Wait-For "switch for Tokenboard in Windows' settings" {
+    $window = Get-SettingsWindow
+    if ($window) {
+      $window.FindFirst('Descendants', [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'Tokenboard'),
+        [System.Windows.Automation.PropertyCondition]::new($automation::IsTogglePatternAvailableProperty, $true)
+      ))
+    }
+  }
+  Start-Sleep 1
+  $toggle = $switch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+  if ("$($toggle.Current.ToggleState)" -eq $to) { Stop-With "notifications were already $to in Windows' settings" }
+  $toggle.Toggle()
+  Wait-For "notifications $to in Windows' settings" { "$($toggle.Current.ToggleState)" -eq $to } 5 | Out-Null
+  Start-Sleep 1
+  (Get-SettingsWindow).GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+  Wait-For "end of Windows' settings" { -not (Get-SettingsWindow) } 5 | Out-Null
+}
+function Open-NotificationsMenu {
+  Invoke-Click (Get-Icon); Wait-Day 'a click on the icon'
+  Invoke-Click (Wait-For 'the settings button' { Find-Element 'Settings' })
+  Invoke-Click (Get-MenuItem 'Notifications')
+}
 function Send-Key([string]$key) { [System.Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 300 }
 # On the screen, clear of the taskbar, and at the size it should have.
 function Test-Place([string]$name) {
@@ -295,6 +324,26 @@ function Test-Desktop {
   Wait-For 'the tokens as the headline' { Find-Element '*tokens, *estimated focus' } | Out-Null
   Save-Screen 'tokens-headline'
   Send-Key '{ESC}'
+  Wait-Closed 'Escape'
+
+  # Turned off in Windows' settings: the menu says so and leads back there. Turned on again, it says nothing.
+  Start-Process 'ms-settings:notifications'
+  Switch-Notifications 'Off'
+  Open-NotificationsMenu
+  $allow = Get-MenuItem 'Allow in Windows Settings'
+  Save-Screen 'notifications-refused'
+  Invoke-Click $allow
+  Switch-Notifications 'On'
+  Open-NotificationsMenu
+  Get-MenuItem 'Weekly Insight' | Out-Null
+  if (@([Desktop]::MenuLines() | Where-Object Title -like 'Allow in Windows Settings*').Count) {
+    Stop-With 'the menu still says that notifications are off'
+  }
+  # One for the submenu, one for the menu.
+  Send-Key '{ESC}'
+  Send-Key '{ESC}'
+  Wait-NoMenu 'Escape in the notifications menu'
+  if (Get-Popover) { Send-Key '{ESC}' }
   Wait-Closed 'Escape'
 
   # The icon's own menu; Escape leaves everything as it is.

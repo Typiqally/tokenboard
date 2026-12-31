@@ -116,6 +116,14 @@ if ($version.Trim() -ne (Get-Item $app).VersionInfo.ProductVersion) { Stop-With 
 . "$PSScriptRoot/windows-desktop-tools.ps1"
 Clear-Desktop
 
+# Midday, whatever the time is: just after midnight, half an hour of work would be mostly yesterday's, and the day could
+# end during the check. The app follows the computer's time zone, so the zone where it is about noon now is chosen.
+$zone = Get-TimeZone -ListAvailable |
+  Sort-Object { [math]::Abs(([DateTime]::UtcNow + $_.GetUtcOffset([DateTime]::UtcNow)).TimeOfDay.TotalHours - 12) }, Id |
+  Select-Object -First 1
+Set-TimeZone -Id $zone.Id
+"the time zone is $($zone.Id)"
+
 # Half an hour of made-up work up to now.
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 $now = [DateTime]::UtcNow
@@ -142,6 +150,9 @@ Wait-For 'today' { Find-Element 'Today' } | Out-Null
 Wait-For 'the made-up tokens' { Find-Element 'Usage, *M*' } | Out-Null
 Start-Sleep 1
 Save-Screen 'front'
+foreach ($place in "$data\ledger.sqlite", "$env:LOCALAPPDATA\com.tokenboard.Tokenboard.plist") {
+  if (-not (Test-Path $place)) { Stop-With "$place is missing, where PRIVACY.md says it is" }
+}
 foreach ($page in 'Usage', 'Projects', 'Output', 'This week') {
   Invoke-Element "$page*"
   Wait-For "the way back from $page" { Find-Element 'Back' } | Out-Null

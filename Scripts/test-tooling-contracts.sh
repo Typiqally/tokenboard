@@ -32,6 +32,28 @@ if (( release_checkout_count < 2 )); then
   fail "release publish job cannot verify its tag without a checkout"
 fi
 
+# A release has the files of every system, or it is not published.
+release_files="$test_root/release-files"
+/bin/mkdir "$release_files"
+for file in Tokenboard-1.2.3.zip tokenboard_1.2.3_{amd64,arm64}.deb tokenboard-1.2.3-linux-{amd64,arm64}.tar.gz \
+  Tokenboard-1.2.3-windows-x64-setup.exe; do
+  print -r -- "$file" > "$release_files/$file"
+  (cd "$release_files" && /usr/bin/shasum -a 256 "$file" > "$file.sha256")
+done
+verify_release_files="$repository_root/Scripts/verify-release-files.sh"
+expect_status 0 "$verify_release_files" 1.2.3 "$release_files"
+expect_status 64 "$verify_release_files" v1.2.3 "$release_files"
+expect_status 65 "$verify_release_files" 1.2.4 "$release_files"
+print extra > "$release_files/extra"
+expect_status 65 "$verify_release_files" 1.2.3 "$release_files"
+/bin/rm "$release_files/extra"
+print changed >> "$release_files/tokenboard_1.2.3_arm64.deb"
+expect_status 65 "$verify_release_files" 1.2.3 "$release_files"
+/bin/cp "$release_files/Tokenboard-1.2.3.zip.sha256" "$release_files/tokenboard_1.2.3_arm64.deb.sha256"
+expect_status 65 "$verify_release_files" 1.2.3 "$release_files"
+/bin/rm "$release_files"/tokenboard_1.2.3_arm64.deb*
+expect_status 65 "$verify_release_files" 1.2.3 "$release_files"
+
 runtime_gate="$repository_root/Scripts/verify-runtime-resources.sh"
 /usr/bin/grep -q -- 'CFFIXED_USER_HOME=' "$runtime_gate" \
   || fail "runtime resource gate does not isolate Application Support from the real user home"

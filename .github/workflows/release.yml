@@ -8,13 +8,12 @@ on:
 permissions:
   contents: read
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-  TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
-
 jobs:
-  verify:
+  macos:
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      TOKENBOARD_DISCORD_APPLICATION_ID: ${{ vars.TOKENBOARD_DISCORD_APPLICATION_ID }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -31,14 +30,18 @@ jobs:
       - name: Retain verified artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: tokenboard-release
+          name: tokenboard-release-macos
           path: |
             .build/artifacts/Tokenboard-*.zip
             .build/artifacts/Tokenboard-*.zip.sha256
           if-no-files-found: error
 
+  packages:
+    uses: ./.github/workflows/packages.yml
+
+  # One release for every system, or none: it needs the files of all three.
   publish:
-    needs: verify
+    needs: [macos, packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -48,21 +51,24 @@ jobs:
       - name: Download verified artifacts
         uses: actions/download-artifact@v8
         with:
-          name: tokenboard-release
+          pattern: tokenboard-release-*
+          merge-multiple: true
           path: artifacts
+      - name: Check that every file is there and intact
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: Scripts/verify-release-files.sh "${RELEASE_TAG#v}" artifacts
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version=${RELEASE_TAG#v}
-          archive="artifacts/Tokenboard-$version.zip"
-          checksum="$archive.sha256"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "release $RELEASE_TAG already exists; refusing to mutate it" >&2
             exit 73
           fi
-          gh release create "$RELEASE_TAG" "$archive" "$checksum" \
+          gh release create "$RELEASE_TAG" artifacts/* \
             --title "Tokenboard $version" \
             --generate-notes \
             --verify-tag
