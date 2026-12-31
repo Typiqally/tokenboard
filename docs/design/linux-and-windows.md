@@ -8,8 +8,8 @@ Stay in Swift and write the logic once. Keep the macOS interface as it is and wr
 
 1. Done: the app's shared logic is in `TokenboardAppLogic`, which builds and is tested on Linux.
 2. Done: the day view was tried on Linux in SwiftCrossUI and in GTK directly. GTK won; see [the trial](#the-toolkit-trial).
-3. Built: the Linux app in GTK 4, installed from one file. The first-run and recovery screens are shared with macOS. Before a release it needs a try on real desktops; see [what is left](#what-is-left).
-4. The core and the app logic are done on Windows. The app is built and installed from one file, and CI installs it, works it and removes it on Windows 11 and Windows Server 2022. Before a release it needs a try on a real computer; see [what is left on Windows](#what-is-left-on-windows).
+3. Built: the Linux app in GTK 4, installed from one file. The first-run and recovery screens are shared with macOS. Releases include it as a beta; it still needs a try on real computers, see [what is left](#what-is-left).
+4. The core and the app logic are done on Windows. The app is built and installed from one file, and CI installs it, works it and removes it on Windows 11 and Windows Server 2022. Releases include it as a beta; it still needs a try on a real computer, see [what is left on Windows](#what-is-left-on-windows).
 
 | Part | Lines | Written |
 |---|---|---|
@@ -114,7 +114,7 @@ Resources/Windows/                the manifest and the installer's script
 
 **Packaging.** `Scripts/package-windows.ps1 <version>` makes one installer. It installs for the signed-in user without an administrator, and asks a running copy to end first. Removing the app keeps the history. It is not signed, so Windows warns when it is downloaded.
 
-**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory or 32 threads. It also fails when the app goes online before the user agreed. In between, `Scripts/windows-desktop-tools.ps1` uses the desktop with a real mouse: a notification, the icon behind the arrow and on the taskbar, both menus, a click elsewhere, Enter, dark mode, a scaled screen, a restart of File Explorer and Quit. The pictures it takes are kept with the run.
+**Checks.** `Scripts/verify-windows-package.ps1` installs it on a CI runner, goes from the first start to each page through what a screen reader sees, and removes it. With only the icon it fails over 1% CPU, 40 MB private memory or 32 threads. It also fails when the app goes online before the user agreed. It sets the time zone to one where it is about noon, so the made-up work is always today's. In between, `Scripts/windows-desktop-tools.ps1` uses the desktop with a real mouse: a notification, notifications turned off in Windows, the icon behind the arrow and on the taskbar, both menus, a click elsewhere, Enter, dark mode, a scaled screen, a restart of File Explorer and Quit. The pictures it takes are kept with the run.
 
 It passed on 30 December 2026. The program is 88 MB, the installer 21 MB.
 
@@ -149,7 +149,6 @@ The logic is the same code as on macOS and Linux. What differs is behind the `Pl
 - `package-windows.ps1` depends on a switch of the SQLite package. That package asks for the shared copy of Swift's library, which clashes with the one inside the program, and leaves it out only for one of its own CI jobs, by name. Check it when that package's version changes.
 - Only seen on virtual machines. There Windows 11 rounds no corners, so those of the popover are still to be seen.
 - Not seen working yet, only read and compiled: dialogs over a window that closes, a second screen, and noticing that Discord starts or ends.
-- When notifications are turned off in Windows Settings, the menu does not say so. The app knows it and can open that page; the words are missing in `SystemWording.windows`.
 - A try on Windows 11 on a real computer: with an x64 processor, two screens, a graphics card, Narrator and Discord.
 - Signing the installer, which needs a certificate. Until then SmartScreen warns about it.
 

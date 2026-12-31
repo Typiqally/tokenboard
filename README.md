@@ -4,7 +4,7 @@
 
 <h1 align="center">Tokenboard</h1>
 
-<p align="center"><strong>See how your working day with Claude Code, Codex and other coding agents went, from the macOS menu bar.</strong></p>
+<p align="center"><strong>See how your working day with Claude Code, Codex and other coding agents went, from the macOS menu bar. Linux and Windows are in beta.</strong></p>
 
 <p align="center">
   Estimated focus time, work density, tasks, committed lines, exact token usage and API-equivalent cost.<br>
@@ -15,6 +15,7 @@
   <a href="https://github.com/Typiqally/tokenboard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Typiqally/tokenboard?display_name=tag&sort=semver"></a>
   <a href="https://github.com/Typiqally/tokenboard/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Typiqally/tokenboard/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="macOS 14 or newer" src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple">
+  <img alt="Linux and Windows in beta" src="https://img.shields.io/badge/Linux_and_Windows-beta-black">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
   <img alt="Local-only data" src="https://img.shields.io/badge/data-local_only-2F855A">
 </p>
@@ -32,7 +33,7 @@
 <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/design/popover-week-light.png"><img src="docs/design/popover-week-dark.png" width="350" alt="Tokenboard's This week page with synthetic data: 15h 40m of work against a usual 34 hours and a 48 hour limit, a bar per day, and insights against the user's typical week, such as 14 deep stretches up 40% and peak hours 13 to 17."></picture></td>
 </tr></table>
 
-**Tokenboard is a free, open-source macOS menu bar app for developers who work with AI coding agents.** It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [thirteen other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your Mac.
+**Tokenboard is a free, open-source menu bar app for developers who work with AI coding agents.** It is made for macOS, with [beta versions for Linux and Windows](#linux-beta). It reads the local logs that [Claude Code](https://github.com/anthropics/claude-code), [OpenAI Codex](https://github.com/openai/codex) and [thirteen other coding agents](#which-coding-agents-does-tokenboard-support) already write, and turns them into one honest read of your day: how long you were in focus with an agent, how dense that work was, how many tasks and tool calls it took, how many lines you committed, how many tokens it used and what those tokens would cost at public API prices. Your usage data stays on your computer.
 
 ## Latest release
 
@@ -40,7 +41,11 @@
 
 ## Install
 
-Tokenboard needs macOS 14 Sonoma or newer and runs on Apple silicon and Intel Macs.
+| System | Needs | Get it with |
+| --- | --- | --- |
+| macOS | macOS 14 Sonoma or newer, Apple silicon or Intel | [Homebrew](#homebrew) or a [download](#direct-download-for-macos) |
+| Linux, beta | Ubuntu 24.04, Debian 13, Fedora 40 or newer, x64 or Arm | [A `.deb` or `.tar.gz`](#linux-beta) |
+| Windows, beta | Windows 10 version 1809 or newer, or Windows 11 | [An installer](#windows-beta) |
 
 ### Homebrew
 
@@ -52,23 +57,59 @@ open /Applications/Tokenboard.app
 
 Tokenboard is ad-hoc signed and not Apple-notarized yet. Homebrew verifies the download; the second command removes quarantine from the installed app only. Upgrade with `brew upgrade --cask tokenboard`, uninstall with `brew uninstall --cask tokenboard`.
 
-### Direct download
+### Direct download for macOS
 
-Download the universal app archive from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and check it against the SHA-256 digest GitHub publishes for the asset before you open it.
+Download `Tokenboard-<version>.zip` from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and check it against the SHA-256 digest GitHub publishes for the asset before you open it.
+
+### Linux (beta)
+
+Releases after 0.12.0 include the Linux app. Download the file for your computer from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest): `amd64` for most, `arm64` for Arm.
+
+On Ubuntu and Debian, in the folder you downloaded it to:
+
+```bash
+sudo apt install ./tokenboard_*.deb
+```
+
+On other distributions, install GTK 4.14 or newer if it is missing and unpack the `.tar.gz` into your home folder:
+
+```bash
+mkdir -p ~/.local && tar -xzf tokenboard-*-linux-*.tar.gz -C ~/.local
+```
+
+Then open Tokenboard from your app launcher. If it is not there after unpacking, sign out and in once. To update, install or unpack the newer version the same way and start Tokenboard again. `sudo apt remove tokenboard` removes the package and keeps your history.
+
+Tokenboard shows its dial in the tray of KDE, Xfce and others, and on Ubuntu. GNOME elsewhere shows no tray without its AppIndicator extension; open Tokenboard from the launcher there. The window has everything.
+
+### Windows (beta)
+
+Releases after 0.12.0 include the Windows app. Download `Tokenboard-<version>-windows-x64-setup.exe` from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and run it. It installs for you alone and asks for no administrator. Computers with an Arm processor need Windows 11.
+
+The installer is not signed yet, so Windows warns that it does not know the publisher. Compare the file with the SHA-256 digest GitHub publishes for it first:
+
+```powershell
+Get-FileHash .\Tokenboard-*-windows-x64-setup.exe
+```
+
+If they match, choose More info → Run anyway. Tokenboard then sits beside the clock, at first behind the arrow; drag it out to keep it in sight. To update, run the newer installer. Remove it in Windows' Settings → Apps; your history stays.
+
+### What beta means
+
+The Linux and Windows apps count the same way as the Mac app, with the same code, and show the same day. Every change is tested on Ubuntu 24.04, Windows 11 and Windows Server 2022, but on virtual machines only: not yet on ordinary computers, with a graphics card or a second screen. Please [report what looks off](https://github.com/Typiqally/tokenboard/issues).
 
 ### First run
 
-Tokenboard lists the coding agents it finds on your Mac, for example Claude Code in `~/.claude/projects` and Codex in `~/.codex/sessions`, all switched on. Switch off what you don't want read, add a folder that is somewhere else, and press Show My Day. Until then it only checks which folders exist; after that it reads the history already there and nothing outside those folders. Add or revoke folders later from ⚙︎ → Log Folders; see [which tools it supports](#which-coding-agents-does-tokenboard-support).
+Tokenboard lists the coding agents it finds on your computer, for example Claude Code in `~/.claude/projects` and Codex in `~/.codex/sessions`, all switched on. Switch off what you don't want read, add a folder that is somewhere else, and press Show My Day. Until then it only checks which folders exist; after that it reads the history already there and nothing outside those folders. Add or revoke folders later from ⚙︎ → Log Folders (the menu is ☰ on Linux); see [which tools it supports](#which-coding-agents-does-tokenboard-support).
 
 <details>
-<summary>Ask a coding agent to install it</summary>
+<summary>Ask a coding agent to install it on a Mac</summary>
 
 ```text
 Install the latest public release of Tokenboard from
 https://github.com/Typiqally/tokenboard.
 
 Prefer the official Homebrew cask typiqally/tokenboard/tokenboard. If Homebrew
-is unavailable, download the single app archive from the latest GitHub release,
+is unavailable, download Tokenboard-<version>.zip from the latest GitHub release,
 verify its SHA-256 against the digest GitHub publishes for that release asset,
 and place Tokenboard.app in /Applications. Do not build from source. If
 Tokenboard is already installed through Homebrew, upgrade it instead of deleting
@@ -130,7 +171,7 @@ Optional notifications tell you when a log folder stops being read, when a new m
 
 ## Is Tokenboard private?
 
-Yes. Tokenboard is one native macOS process with no account, cloud service, analytics or telemetry. It sends nothing about you or your usage. It goes online for [two small downloads](#does-tokenboard-go-online) only, once you allow it.
+Yes. Tokenboard is one native process with no account, cloud service, analytics or telemetry. It sends nothing about you or your usage. It goes online for [two small downloads](#does-tokenboard-go-online) only, once you allow it.
 
 ```text
 Folders you choose
@@ -143,11 +184,11 @@ Menu bar and popover
 ```
 
 - It stores token and activity aggregates, model IDs, price history and your preferences. It does **not** store prompts, responses, tool output or session IDs, and never edits or deletes your agents' logs.
-- **Lines from git** (on by default) stores the full local paths of the repositories your agents worked in, and runs Apple's `/usr/bin/git` there, read-only and with every network transport disabled. Turn it off in the ⚙︎ menu to stop git and securely delete those paths.
+- **Lines from git** (on by default) stores the full local paths of the repositories your agents worked in, and runs git there, read-only and with every network transport disabled. Turn it off in the ⚙︎ menu to stop git and securely delete those paths.
 - **Track projects** (off by default) stores a project's folder name and a salted hash of its path, never the full path.
 - **Discord Activity** (off by default) shares only a short daily summary, after an exact preview and your confirmation. See below.
 
-Read the full [privacy and retention model](PRIVACY.md), including source revocation, local-data deletion and recovery backups.
+Read the full [privacy and retention model](PRIVACY.md), with what differs on Linux and Windows, including source revocation, local-data deletion and recovery backups.
 
 ## Discord Activity
 
@@ -237,13 +278,13 @@ It is built to stay idle at rest: native file-system events instead of polling, 
 
 Tokenboard keeps its own aggregates, so your history stays after the source logs are gone. Logs deleted before Tokenboard first imported them cannot be recovered.
 
-### Which macOS versions does it support?
+### Which systems does it support?
 
-macOS 14 Sonoma or newer, on Apple silicon and Intel.
+macOS 14 Sonoma or newer, on Apple silicon and Intel. Linux and Windows are in [beta](#what-beta-means).
 
 ## Build from source
 
-Requires macOS 14 or newer and Apple's Swift 6 toolchain. There are no third-party runtime dependencies.
+On a Mac, this requires macOS 14 or newer and Apple's Swift 6 toolchain, and there are no third-party runtime dependencies. For Linux and Windows, see [CONTRIBUTING.md](CONTRIBUTING.md#shared-code-linux-and-windows).
 
 ```zsh
 git clone https://github.com/Typiqally/tokenboard.git
@@ -263,6 +304,7 @@ The full release gate (import benchmark, runtime resource limits, entitlement ch
 | [`Sources/TokenboardCore`](Sources/TokenboardCore) | Log parsing, aggregation, work density, insights, workload guard, pricing, git line counting, SQLite ledger, file monitoring |
 | [`Sources/TokenboardAppLogic`](Sources/TokenboardAppLogic) | Everything the app does short of drawing it: app model, presentation text, preferences, alerts, Discord |
 | [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI app: menu bar, popover, ⚙︎ menu, notifications |
+| [`Sources/TokenboardLinux`](Sources/TokenboardLinux), [`Sources/TokenboardWindows`](Sources/TokenboardWindows) | The same for Linux, in GTK 4, and for Windows, in Direct2D |
 | [`Resources`](Resources) | App metadata, pricing catalog, app icon, Discord mark |
 | [`Tests`](Tests) | Core, lifecycle, presentation, migration, privacy and release-contract tests |
 | [`Scripts`](Scripts) | Build, packaging, benchmarks and runtime gates |
@@ -278,4 +320,4 @@ Contributions are welcome when they keep Tokenboard's boundaries: native macOS b
 - Codex responses carry no response ID, so a Codex response copied into a second log counts twice.
 - Lines count only your own commits in repositories an agent worked in during the last 120 days; uncommitted work counts once it is committed.
 - Days and hours always follow the time zone your Mac is in now, including after travel.
-- Tokenboard is ad-hoc signed and not Apple-notarized.
+- The Mac app is ad-hoc signed and not Apple-notarized; the Windows installer is not signed.
