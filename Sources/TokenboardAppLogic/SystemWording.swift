@@ -10,7 +10,7 @@ package struct SystemWording: Equatable, Sendable {
     package let countGitLines: String
     package let shareOnDiscord: String
     package let revealLocalData: String
-    /// `nil` where the system asks no permission for notifications.
+    /// `nil` where the system does not let the user refuse an app's notifications, or does not tell.
     package let notificationsRefused: NotificationsRefused?
     /// Beside the notifications a build cannot deliver.
     package let notificationsUnavailable: String
@@ -58,7 +58,10 @@ package struct SystemWording: Equatable, Sendable {
         countGitLines: "Count Lines from Git",
         shareOnDiscord: "Share Activity on Discord",
         revealLocalData: "Show Local Data in File Explorer",
-        notificationsRefused: nil,
+        notificationsRefused: NotificationsRefused(
+            explanation: "Windows doesn’t allow Tokenboard’s notifications",
+            openSettings: "Allow in Windows Settings…"
+        ),
         notificationsUnavailable: "Available in the installed Tokenboard app"
     )
 

@@ -297,6 +297,23 @@ function Test-Desktop {
   Send-Key '{ESC}'
   Wait-Closed 'Escape'
 
+  # Turned off in Windows' settings, which keep that here: the menu says so and leads there.
+  $choices = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.tokenboard.Tokenboard'
+  if (-not (Test-Path $choices)) { New-Item -Force $choices | Out-Null }
+  Set-ItemProperty $choices Enabled 0 -Type DWord
+  Invoke-Click (Get-Icon); Wait-Day 'a click on the icon without notifications'
+  Invoke-Click (Wait-For 'the settings button' { Find-Element 'Settings' })
+  Invoke-Click (Get-MenuItem 'Notifications')
+  Get-MenuItem 'Allow in Windows Settings' | Out-Null
+  Save-Screen 'notifications-refused'
+  Remove-ItemProperty $choices Enabled
+  # One for the submenu, one for the menu.
+  Send-Key '{ESC}'
+  Send-Key '{ESC}'
+  Wait-NoMenu 'Escape in the notifications menu'
+  if (Get-Popover) { Send-Key '{ESC}' }
+  Wait-Closed 'Escape'
+
   # The icon's own menu; Escape leaves everything as it is.
   Invoke-Click (Get-Icon) -Secondary
   $last = (Get-MenuItem 'Quit Tokenboard').Current.BoundingRectangle

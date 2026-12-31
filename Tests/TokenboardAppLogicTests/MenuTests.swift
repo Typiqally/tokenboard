@@ -59,9 +59,13 @@ final class MenuTests: XCTestCase {
         }
     }
 
-    func testARefusalIsExplainedOnlyWhereTheSystemAsks() throws {
+    func testARefusalIsExplainedOnlyWhereTheSystemTellsIt() throws {
         let state = settings(denied: true).notifications
-        XCTAssertTrue(commands([SettingsMenu.notifications(state, wording: .macOS)]).contains(.openNotificationSettings))
+        for wording in [SystemWording.macOS, .windows] {
+            XCTAssertTrue(commands([SettingsMenu.notifications(state, wording: wording)]).contains(.openNotificationSettings))
+            let allowed = SettingsMenu.notifications(settings().notifications, wording: wording)
+            XCTAssertFalse(commands([allowed]).contains(.openNotificationSettings))
+        }
         XCTAssertFalse(commands([SettingsMenu.notifications(state, wording: .linux)]).contains(.openNotificationSettings))
     }
 
