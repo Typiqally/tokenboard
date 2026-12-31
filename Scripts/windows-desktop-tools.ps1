@@ -245,6 +245,20 @@ function Test-Place([string]$name) {
   $popover
 }
 
+# GitHub's Windows 11 has half of WSL, and keeps opening a window that asks to install the rest. It takes the keyboard, and Windows then
+# closes whatever menu or popover is open. Whoever starts it now gets a program of Windows that ends at once.
+function Block-LinuxPrompt {
+  $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+  New-Item -Force $options | Out-Null
+  Set-ItemProperty $options Debugger "$env:SystemRoot\System32\systray.exe"
+  foreach ($prompt in @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe'")) {
+    $starter = Get-CimInstance Win32_Process -Filter "ProcessId=$($prompt.ParentProcessId)"
+    Write-Host "ended '$($prompt.CommandLine)', started by '$($starter.Name)' $($starter.CommandLine)"
+    Stop-Process -Id $prompt.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like '*wsl.exe*' | Stop-Process -Force
+}
+
 # Nothing else in the way: the console of the runner, a dialog of Windows, and on Windows 11 the page over the whole
 # screen that asks a new user about privacy. That one is ended, not answered.
 function Clear-Desktop {
@@ -260,6 +274,7 @@ function Clear-Desktop {
     $dialog = $automation::RootElement.FindFirst('Children', $named)
     if ($dialog) { $dialog.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep 2 }
   }
+  Block-LinuxPrompt
   (New-Object -ComObject Shell.Application).MinimizeAll()
   Start-Sleep 1
   # The Start menu, which a first sign-in opens.
