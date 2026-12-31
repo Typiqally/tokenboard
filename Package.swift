@@ -31,7 +31,9 @@ let platformTargets: [Target] = [
     .target(name: "TokenboardLinuxSystem", dependencies: ["CGtk", "TokenboardAppLogic", "TokenboardCore"]),
     .executableTarget(
         name: "TokenboardLinux",
-        dependencies: ["CGtk", "CX11Window", "TokenboardLinuxSystem", "TokenboardAppLogic", "TokenboardCore"]
+        dependencies: ["CGtk", "CX11Window", "TokenboardLinuxSystem", "TokenboardAppLogic", "TokenboardCore"],
+        // Comes with GTK, which finds its fonts through it.
+        linkerSettings: [.linkedLibrary("fontconfig")]
     ),
     .testTarget(
         name: "TokenboardLinuxTests",

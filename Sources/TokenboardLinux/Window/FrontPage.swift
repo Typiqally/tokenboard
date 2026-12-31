@@ -31,17 +31,15 @@ final class FrontPage {
                 .label(hero.caption),
             ] + (hero.note.map { [.paragraph($0, style: "quiet")] } ?? [])
         }
-        timeline = Section(.column(spacing: 7)) { [charts.timeline($0), charts.hours($0.marks)] }
+        timeline = Section(.column(spacing: 8)) { [charts.timeline($0), charts.hours($0.marks)] }
         day = .button(timeline.widget, style: "flat day") { open(.pace) }
-        nudge = Section(.row(spacing: 10, style: "inset")) { Self.nudge($0, perform: performNudge) }
+        nudge = Section(.row(spacing: 8, style: "inset nudge")) { Self.nudge($0, perform: performNudge) }
         widget.append(hero.widget)
         widget.append(day)
-        widget.append(nudge.widget.sized(height: 28))
+        widget.append(nudge.widget)
         let topics = Widget.column([.row(style: "hairline")], style: "topics")
-        let icons: [(PopoverPage, Widget)] = [
-            (.usage, charts.coin()), (.projects, .icon("folder-symbolic", style: "quiet")),
-            (.output, .icon("tokenboard-checklist-symbolic", style: "quiet")),
-            (.week, .icon("x-office-calendar-symbolic", style: "quiet")),
+        let icons: [(PopoverPage, LookIcon)] = [
+            (.usage, .usage), (.projects, .projects), (.output, .output), (.week, .week),
         ]
         for (page, icon) in icons {
             let row = TopicRow(page: page, icon: icon, charts: charts) { open(page) }
@@ -94,14 +92,14 @@ final class FrontPage {
         case let .banner(banner):
             let text = Widget.paragraph(banner.rowTitle).named(banner.accessibilityLabel)
             return [
-                .icon(Icons.name(banner.symbol), style: "warning"),
+                .icon(LookIcon(symbol: banner.symbol), style: "mark"),
                 text.tip("\(banner.title). \(banner.message)"),
                 .button(.label(banner.actionTitle), style: "pill") { perform(banner.kind) }
                     .aligned(nil, GTK_ALIGN_CENTER),
             ]
         case let .block(line):
             return [
-                .icon("tokenboard-clock-symbolic", size: 14, style: "quiet"),
+                .icon(.clock, style: "quiet"),
                 .paragraph(line.rowTitle, style: "quiet").named(line.accessibilityLabel).tip(line.text),
             ]
         }
@@ -128,11 +126,13 @@ final class TopicRow {
     private let title: String
     private let content: Section<Value>
 
-    init(page: PopoverPage, icon: Widget, charts: Charts, open: @escaping @MainActor () -> Void) {
+    init(page: PopoverPage, icon: LookIcon, charts: Charts, open: @escaping @MainActor () -> Void) {
         title = page.title
         content = Section(Widget.row(spacing: 7).filling()) { Self.content(page.title, $0, charts) }
         button = .button(
-            .row(spacing: 11, [icon, content.widget, .icon("go-next-symbolic", size: 10, style: "quiet")]),
+            .row(spacing: 10, [
+                .icon(icon, style: "quiet"), content.widget, .icon(.forward, size: 10, style: "quiet"),
+            ]),
             style: "flat line", open
         )
     }
@@ -154,7 +154,7 @@ final class TopicRow {
         }
         widgets.append(value.quiet.map { .flexibleLabel($0, style: "quiet", xalign: 1) } ?? .spacer())
         if let text = value.value { widgets.append(.label(text, style: value.isWarning ? "warning" : nil)) }
-        if value.caution != nil { widgets.append(.icon("dialog-warning-symbolic", size: 12, style: "quiet")) }
+        if value.caution != nil { widgets.append(.icon(.warning, size: 12, style: "quiet")) }
         if let lines = value.lines { widgets += Parts.lines(lines) }
         if !value.week.isEmpty { widgets.append(charts.miniWeek(value.week)) }
         return widgets
@@ -164,7 +164,7 @@ final class TopicRow {
 extension Palette {
     func note(_ tone: WorkdayInsightNote.Tone, _ scheme: DensityColorScheme) -> Ink {
         switch tone {
-        case .warning: warning
+        case .warning: warningMark
         case .positive: density(.dense, scheme)
         case .neutral: quietText
         }

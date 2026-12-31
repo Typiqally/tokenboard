@@ -10,7 +10,7 @@ import TokenboardLinuxSystem
 /// and a desktop without a tray get an ordinary window. Closing hides it, and a hidden window does no work.
 @MainActor
 final class MainWindow {
-    private static let width = 360
+    static let width = Int(Look.width)
     /// How often the clock moves the now marker and the minutes.
     private static let clockSeconds: UInt32 = 30
 
@@ -88,8 +88,11 @@ final class MainWindow {
         recoveryPage = RecoveryPage(perform: recover) { model.revealLocalData() }
         dayBar = DayBar { relay.window?.move(by: $0) }
         pageBar = PageBar { relay.window?.goBack() }
-        refreshFace = Section(.row().aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER)) { isInProgress in
-            guard isInProgress else { return [.icon("view-refresh-symbolic")] }
+        // With a paragraph in it, GTK would measure the whole header by its width, and make it 4 points higher.
+        refreshFace = Section(
+            .row().aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER), hasParagraphs: false
+        ) { isInProgress in
+            guard isInProgress else { return [.icon(.refresh)] }
             let spinner = gtk_spinner_new()!
             gtk_spinner_start(tb_spinner(spinner))
             return [spinner]
@@ -115,7 +118,7 @@ final class MainWindow {
         gtk_window_set_icon_name(window, BuildInfo.bundleIdentifier)
         gtk_window_set_resizable(window, 0)
 
-        gtk_menu_button_set_icon_name(tb_menu_button(menuButton), "tokenboard-settings-symbolic")
+        gtk_menu_button_set_child(tb_menu_button(menuButton), .icon(.settings))
         gtk_menu_button_set_primary(tb_menu_button(menuButton), 1)
         // The settings are read when the menu opens; until then the button has an empty one.
         let handler: GtkMenuButtonCreatePopupFunc = { _, data in Callback.run(data) }
@@ -128,7 +131,7 @@ final class MainWindow {
         // Not GTK's header bar: it keeps its middle centred, which would make the window wider than its pages.
         gtk_window_controls_set_decoration_layout(OpaquePointer(closeButton), ":close")
         let bar = gtk_window_handle_new()!
-        gtk_window_handle_set_child(OpaquePointer(bar), .row(spacing: 3, [
+        gtk_window_handle_set_child(OpaquePointer(bar), .row(spacing: 2, [
             screenTitle.filling(), dayBar.widget.filling(), pageBar.widget.filling(), refreshButton.aligned(nil, GTK_ALIGN_CENTER),
             menuButton.aligned(nil, GTK_ALIGN_CENTER), closeButton,
         ], style: "bar"))
@@ -150,6 +153,8 @@ final class MainWindow {
             self?.standInMiddle()
         }
         widget.on("hide") { [weak self] in self?.didHide() }
+        // GTK does not hide a window it destroys, and the clock would go on updating what is gone.
+        widget.on("destroy") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
         widget.onNotify("is-active") { [weak self] in
             self?.lookForTools()
@@ -271,7 +276,11 @@ final class MainWindow {
         firstRun.look()
     }
 
-    func openMenu() { gtk_menu_button_popup(tb_menu_button(menuButton)) }
+    /// The front page has its button.
+    func openMenu() {
+        if page != nil { goBack() }
+        gtk_menu_button_popup(tb_menu_button(menuButton))
+    }
     /// What the button opened, if it has.
     var menu: Widget? {
         let popover: UnsafeMutablePointer<GtkPopover>? = gtk_menu_button_get_popover(tb_menu_button(menuButton))
@@ -338,8 +347,8 @@ final class MainWindow {
         gtk_label_set_text(
             tb_label(screenTitle), isFirstRun ? FirstRunCopy.title : DatabaseRecoveryPresentation.windowTitle
         )
-        refreshButton.isShown = hasDay
-        menuButton.isShown = hasDay
+        refreshButton.isShown = hasDay && page == nil
+        menuButton.isShown = hasDay && page == nil
         dayBar.widget.isShown = hasDay && page == nil
         pageBar.widget.isShown = page != nil
         dayBar.show(presentation)
@@ -440,6 +449,8 @@ final class MainWindow {
             goBack()
         case (GDK_KEY_r, GDK_CONTROL_MASK.rawValue):
             refresh()
+        case (GDK_KEY_F10, 0) where page != nil:
+            openMenu()
         case (GDK_KEY_w, GDK_CONTROL_MASK.rawValue):
             close()
         default:
@@ -462,7 +473,7 @@ final class MainWindow {
         case let .failed(message, _):
             let action = Widget.button(.label("Try Again"), style: "pill") { Task { await model.refresh() } }
             return [
-                .row(spacing: 8, [.icon("dialog-warning-symbolic"), .label("Usage unavailable", style: "title")]),
+                .row(spacing: 8, [.icon(.warning, style: "mark"), .label("Usage unavailable", style: "title")]),
                 .paragraph(message, style: "quiet"),
                 action.aligned(GTK_ALIGN_START),
             ]
@@ -479,9 +490,9 @@ private final class DayBar {
     private let title = tb_heading_new()!.styled("title")
 
     init(move: @escaping @MainActor (Int) -> Void) {
-        previous = .iconButton("go-previous-symbolic", name: "Previous day") { move(1) }
-        next = .iconButton("go-next-symbolic", name: "Next day") { move(-1) }
-        widget = .row(spacing: 3, [previous, title, next]).aligned(nil, GTK_ALIGN_CENTER)
+        previous = .iconButton(.back, name: "Previous day") { move(1) }
+        next = .iconButton(.forward, name: "Next day") { move(-1) }
+        widget = .row([previous, title, next]).aligned(nil, GTK_ALIGN_CENTER)
     }
 
     func show(_ presentation: WorkdayPopoverPresentation) {
@@ -498,11 +509,11 @@ private final class PageBar {
     let back: Widget
     private let title = tb_heading_new()!.styled("title")
     /// Gives way when a long day would widen the window.
-    private let day = Widget.flexibleLabel("", style: "quiet")
+    private let day = Widget.flexibleLabel("", style: "quiet", xalign: 1)
 
     init(goBack: @escaping @MainActor () -> Void) {
-        back = .iconButton("go-previous-symbolic", name: "Back", goBack)
-        widget = .row(spacing: 6, [back, title, day]).aligned(nil, GTK_ALIGN_CENTER)
+        back = .iconButton(.back, name: "Back", goBack)
+        widget = .row([back, title, day]).aligned(nil, GTK_ALIGN_CENTER)
         gtk_label_set_max_width_chars(tb_label(day), 1)
     }
 

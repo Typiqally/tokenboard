@@ -23,6 +23,7 @@ final class WindowTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "tokenboard-\(UUID().uuidString)")
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../..")
+        Fonts.load(from: repository.standardizedFileURL.appending(path: "Resources/Fonts"))
         let services = try AppServices(
             paths: ApplicationPaths(root: folder),
             bundledCatalog: repository.standardizedFileURL.appending(path: "Resources/tokenboard-pricing.json")
@@ -62,7 +63,7 @@ final class WindowTests: XCTestCase {
         day.show()
         let surface = try XCTUnwrap(day.surface)
         let front = surface.root.frame.height
-        XCTAssertEqual(surface.root.frame.width, 360)
+        XCTAssertEqual(surface.root.frame.width, DayWindow.width)
         for page in PopoverPage.allCases {
             try click(FrontPage.key(page), in: surface)
             XCTAssertTrue(texts(surface).contains(page.title), "\(page)")
@@ -127,6 +128,25 @@ final class WindowTests: XCTestCase {
         XCTAssertEqual(surface.focused, FrontPage.key(.projects))
         XCTAssertTrue(surface.pressed(Keys.enter, 0))
         XCTAssertEqual(day.page, .projects)
+    }
+
+    /// Another font would do, but the window would not look like the design.
+    func testTheTextsUseTheFontsThatComeWithTheApp() {
+        day.show()
+        for family in [LookFonts.textFamily, LookFonts.displayFamily] { XCTAssertEqual(tbw_has_font(family), 1, family) }
+    }
+
+    func testEveryIconCanBeRead() {
+        for icon in LookIcon.allCases {
+            for shape in icon.shapes {
+                let data = switch shape {
+                case let .line(data), let .filled(data), let .dots(data, _): data
+                }
+                // The last command of the path is there too, so reading did not stop halfway.
+                let commands = data.filter { "MLHVCAZ".contains($0) }.count
+                XCTAssertEqual(PathData(data).segments.count, commands, "\(icon)")
+            }
+        }
     }
 
     // MARK: First run

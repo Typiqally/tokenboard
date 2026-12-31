@@ -2,52 +2,67 @@ import CWindowsUI
 import TokenboardAppLogic
 import TokenboardCore
 
-/// The app's colours, light or dark, or those of the user's high contrast theme. The one place they are written.
+/// The shared colours, light or dark, or those of the user's high contrast theme.
 struct Palette: Equatable {
     let isDark: Bool
+    private let look: LookPalette
     private(set) var hasHighContrast = false
 
     private(set) var surface: Ink
+    /// A dialog's buttons, and the strip they stand on.
     private(set) var card: Ink
     private(set) var foot: Ink
     private(set) var text: Ink
     private(set) var quietText: Ink
     private(set) var faintText: Ink
-    /// Around cards and buttons, and between parts.
+    /// Around a dialog's buttons, and in high contrast around every button.
     private(set) var edge: Ink
     private(set) var line: Ink
+    private(set) var hourLine: Ink
     private(set) var hover: Ink
     private(set) var press: Ink
+    private(set) var pill: Ink
+    private(set) var track: Ink
     /// Bars that are not the one in question.
     private(set) var dim: Ink
     private(set) var added: Ink
     private(set) var removed: Ink
+    /// Words, and the marks and pictures beside them.
     private(set) var warning: Ink
+    private(set) var warningMark: Ink
     /// The one button that leads on, and a switch that is on.
     private(set) var accent: Ink
     private(set) var onAccent: Ink
     private(set) var focus: Ink
+    private var ungraded: Ink
+    private var noProject: Ink
 
     init(isDark: Bool) {
         self.isDark = isDark
-        let ink = isDark ? Ink(0xFFFFFF) : Ink(0x000000)
-        surface = isDark ? Ink(0x2C2C2C) : Ink(0xF7F7F7)
-        card = isDark ? Ink(0x363636) : Ink(0xFDFDFD)
-        foot = isDark ? Ink(0x242424) : Ink(0xEBEBEB)
-        text = ink.opacity(isDark ? 1 : 0.9)
-        quietText = ink.opacity(isDark ? 0.76 : 0.65)
-        faintText = ink.opacity(isDark ? 0.6 : 0.62)
-        edge = ink.opacity(0.13)
-        line = ink.opacity(0.1)
-        hover = ink.opacity(isDark ? 0.06 : 0.04)
-        press = ink.opacity(isDark ? 0.1 : 0.07)
-        dim = ink.opacity(isDark ? 0.24 : 0.2)
-        added = isDark ? Ink(0x6CCB5F) : Ink(0x0C5C0C)
-        removed = isDark ? Ink(0xFFA348) : Ink(0x8A3E00)
-        warning = isDark ? Ink(0xFFA348) : Ink(0xB35300)
-        accent = isDark ? Ink(0x60CDFF) : Ink(0x005FB8)
-        onAccent = isDark ? Ink(0x000000) : Ink(0xFFFFFF)
-        focus = ink
+        look = .of(isDark: isDark)
+        surface = Ink(look.surface)
+        card = isDark ? Ink(0x2D2D2D) : Ink(0xFFFFFF)
+        foot = isDark ? Ink(0x181818) : Ink(0xEDEDED)
+        text = Ink(look.text)
+        quietText = Ink(look.quietText)
+        faintText = quietText.opacity(0.7)
+        edge = text.opacity(0.18)
+        line = Ink(look.line)
+        hourLine = Ink(look.hourLine)
+        hover = Ink(look.hover)
+        press = Ink(look.press)
+        pill = Ink(look.pill)
+        track = Ink(look.track)
+        dim = Ink(look.dim)
+        added = Ink(look.added)
+        removed = Ink(look.removed)
+        warning = Ink(look.warning)
+        warningMark = Ink(look.warningMark)
+        accent = Ink(look.accent)
+        onAccent = Ink(look.onAccent)
+        focus = Ink(look.focus)
+        ungraded = Ink(look.ungraded)
+        noProject = Ink(look.noProject)
     }
 
     init(_ appearance: tbw_appearance) {
@@ -67,20 +82,26 @@ struct Palette: Equatable {
         faintText = Ink(appearance.disabled)
         edge = text
         line = text
+        hourLine = text
         hover = Ink(appearance.highlight).opacity(0.35)
         press = Ink(appearance.highlight).opacity(0.5)
+        pill = window
+        track = Ink(appearance.disabled).opacity(0.4)
         dim = Ink(appearance.disabled)
         added = text
         removed = text
         warning = text
+        warningMark = text
         accent = Ink(appearance.highlight)
         onAccent = Ink(appearance.highlight_text)
         focus = Ink(appearance.highlight)
+        ungraded = text.opacity(0.75)
+        noProject = text.opacity(0.75)
     }
 
     /// `nil`, ungraded time, stays neutral in every scheme.
     func density(_ tier: WorkDensityTier?, _ scheme: DensityColorScheme) -> Ink {
-        guard let tier else { return quietText.opacity(0.75) }
+        guard let tier else { return ungraded }
         return Ink((isDark ? scheme.darkRamp : scheme.lightRamp)[tier.rawValue])
     }
 
@@ -88,19 +109,19 @@ struct Palette: Equatable {
         WorkdayDensityRun.gradientStops(runs).map { ($0.fraction, density($0.tier, scheme)) }
     }
 
-    /// One colour per slot of `WorkdayPopoverPresentation.projectColorSlotCount`.
-    func project(_ index: Int?) -> Ink {
-        let colors: [UInt32] = [0x3584E4, 0x2EC7B6, 0xFF7800, isDark ? 0xC061CB : 0x9141AC, 0xE01B24, 0x986A44]
-        return index.map { Ink(colors[$0 % colors.count]) } ?? quietText.opacity(0.75)
-    }
+    func project(_ index: Int?) -> Ink { index == nil ? noProject : Ink(look.project(index)) }
 
     func note(_ tone: WorkdayInsightNote.Tone, _ scheme: DensityColorScheme) -> Ink {
         switch tone {
-        case .warning: warning
+        case .warning: warningMark
         case .positive: density(.dense, scheme)
         case .neutral: quietText
         }
     }
+}
+
+extension Ink {
+    init(_ color: LookPalette.Color) { self.init(color.hex, color.opacity) }
 }
 
 /// What the user chose in Windows' settings, read again when Windows says it changed.

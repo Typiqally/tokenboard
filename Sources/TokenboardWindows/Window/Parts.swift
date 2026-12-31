@@ -15,17 +15,17 @@ struct Parts {
 
     // MARK: Text
 
-    func label(_ text: String, _ style: TextStyle = .body) -> Label { Label(text, style, palette.text) }
-    func quiet(_ text: String, _ style: TextStyle = .body) -> Label { Label(text, style, palette.quietText) }
+    func label(_ text: String, _ style: LookText = .body) -> Label { Label(text, style, palette.text) }
+    func quiet(_ text: String, _ style: LookText = .body) -> Label { Label(text, style, palette.quietText) }
 
     /// Goes on on the next line.
-    func paragraph(_ text: String, _ style: TextStyle = .body, _ ink: Ink? = nil) -> Label {
+    func paragraph(_ text: String, _ style: LookText = .body, _ ink: Ink? = nil) -> Label {
         Label(text, style, ink ?? palette.text, wraps: true)
     }
 
     func message(_ text: String) -> Label { paragraph(text, .body, palette.quietText) }
 
-    func heading(_ text: String, _ style: TextStyle = .title) -> Label {
+    func heading(_ text: String, _ style: LookText = .title) -> Label {
         let label = paragraph(text, style)
         label.role = tbw_role_heading
         return label
@@ -47,28 +47,57 @@ struct Parts {
 
     // MARK: Buttons
 
-    private var flat: Button.Look { Button.Look(hover: palette.press, press: palette.dim) }
-
     func iconButton(
-        _ key: String, _ symbol: Symbol.Name, name: String, size: Double = 12, isEnabled: Bool = true, opensMenu: Bool = false,
+        _ key: String, _ icon: LookIcon, name: String, size: Double = 12, isEnabled: Bool = true, opensMenu: Bool = false,
         action: @escaping @MainActor () -> Void
     ) -> Button {
-        let icon = Symbol(symbol, size, isEnabled ? palette.text : palette.text.opacity(0.36))
+        var look = rowLook()
+        look.radius = Look.iconButtonRadius
         return Button(
-            key, name: name, flat, width: 32, height: 32, isEnabled: isEnabled, opensMenu: opensMenu, icon, action: action
+            key, name: name, look, width: Look.iconButtonSize, height: Look.iconButtonSize, isEnabled: isEnabled,
+            opensMenu: opensMenu,
+            Symbol(icon, isEnabled ? palette.quietText : palette.quietText.opacity(0.4), size: size), action: action
         ).helped(name)
     }
 
     /// Fills the width of its list; its mark stays inside, where the next row does not cover it.
     func rowLook() -> Button.Look {
         var look = Button.Look(hover: palette.hover, press: palette.press)
-        look.ringDistance = -4
+        look.radius = Look.rowRadius
+        look.ringDistance = -2
         return look
     }
 
+    /// A small action beside what it is about.
+    func pill(
+        _ key: String, _ title: String, isEnabled: Bool = true, height: Double = Look.pillHeight,
+        action: @escaping @MainActor () -> Void
+    ) -> Button {
+        var look = Button.Look(fill: palette.pill, hover: palette.hover, press: palette.press)
+        look.edge = palette.hasHighContrast ? palette.edge : nil
+        look.radius = height / 2
+        return Button(
+            key, name: title, look, padding: Edges(horizontal: 11), height: height, isEnabled: isEnabled,
+            Label(title, .action, isEnabled ? palette.text : palette.faintText).placed(.center), action: action
+        )
+    }
+
+    /// The one step that leads on; Return takes it.
+    func go(_ key: String, _ title: String, isEnabled: Bool = true, action: @escaping @MainActor () -> Void) -> Button {
+        var look = Button.Look(
+            fill: isEnabled ? palette.accent : palette.pill, hover: Ink(0).opacity(0.08), press: Ink(0).opacity(0.16)
+        )
+        look.radius = 12
+        return Button(
+            key, name: title, look, height: 44, isEnabled: isEnabled, isDefault: true,
+            Label(title, .title, isEnabled ? palette.onAccent : palette.quietText).placed(.center), action: action
+        )
+    }
+
+    /// Of a dialog, as Windows' own look.
     func button(
-        _ key: String, _ title: String, isAccent: Bool = false, isDefault: Bool = false, isEnabled: Bool = true,
-        height: Double = 32, action: @escaping @MainActor () -> Void
+        _ key: String, _ title: String, isAccent: Bool = false, isDefault: Bool = false,
+        action: @escaping @MainActor () -> Void
     ) -> Button {
         var look = Button.Look(fill: palette.card, hover: palette.press, press: palette.dim, edge: palette.edge)
         var ink = palette.text
@@ -76,15 +105,9 @@ struct Parts {
             look = Button.Look(fill: palette.accent, hover: palette.surface.opacity(0.1), press: palette.surface.opacity(0.2))
             ink = palette.onAccent
         }
-        if !isEnabled {
-            look.fill = palette.press
-            look.edge = nil
-            ink = palette.faintText
-        }
         let label = Label(title, .body, ink).placed(.center)
         return Button(
-            key, name: title, look, padding: Edges(horizontal: 12), height: height, isEnabled: isEnabled, isDefault: isDefault,
-            label, action: action
+            key, name: title, look, padding: Edges(horizontal: 12), height: 32, isDefault: isDefault, label, action: action
         )
     }
 
@@ -101,51 +124,19 @@ struct Parts {
 
     func spinner(_ size: Double) -> View { Spinner(size, track: palette.dim, palette.accent) }
 
-    func warningMark() -> View { Symbol(.warning, 12, palette.quietText) }
+    func warningMark() -> View { Symbol(.warning, palette.quietText, size: 12) }
 
     func logo(_ maker: ModelMaker?) -> View {
         let palette = palette
         let mark = maker.flatMap(ModelMark.init)
-        return Drawing(width: 16, height: 16) { canvas in
+        return Drawing(width: Look.logoSize, height: Look.logoSize) { canvas in
             if let mark {
                 canvas.moved(x: 0, y: 0, scale: canvas.width / ModelMark.side) {
-                    canvas.fill(Self.path(mark.path), evenOdd: true, mark.color.map { Ink($0) } ?? palette.text)
+                    canvas.fill(Outlines.path(mark.path), evenOdd: true, mark.color.map { Ink($0) } ?? palette.text)
                 }
             } else if maker != nil {
-                canvas.border(Rect(x: 2, y: 2, width: 12, height: 12), radius: 3, width: 1.3, palette.quietText)
+                canvas.border(Rect(x: 2, y: 2, width: canvas.width - 4, height: canvas.height - 4), radius: 3, width: 1.3, palette.quietText)
             }
-        }
-    }
-
-    /// Read once; the marks are the same all day.
-    private static var paths: [String: [tbw_segment]] = [:]
-    private static func path(_ data: String) -> [tbw_segment] {
-        if let path = paths[data] { return path }
-        let path = PathData(data).segments
-        paths[data] = path
-        return path
-    }
-
-    /// A coin, which Windows' icons lack.
-    func coin() -> View {
-        let ink = palette.quietText
-        return Drawing(width: 16, height: 16) { canvas in
-            canvas.stroke(Self.path("""
-            M8 1.8A6.2 6.2 0 1 0 8 14.2A6.2 6.2 0 1 0 8 1.8Z M9.8 6C9.5 5.3 8.8 5 8 5C7 5 6.2 5.5 6.2 6.4C6.2 8.3 9.9 7.4 9.9 9.5 \
-            C9.9 10.4 9.1 11 8 11C7.1 11 6.3 10.6 6 9.8 M8 4V5 M8 11V12
-            """), width: 1.2, ink)
-        }
-    }
-}
-
-extension Symbol.Name {
-    /// For what the shared code calls by Apple's names.
-    init(shared name: String) {
-        self = switch name {
-        case "cup.and.saucer": .cup
-        case "moon": .moon
-        case "flag": .flag
-        default: .warning
         }
     }
 }

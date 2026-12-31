@@ -1,4 +1,5 @@
 import CGtk
+import TokenboardAppLogic
 import TokenboardLinuxSystem
 
 typealias Widget = UnsafeMutablePointer<GtkWidget>
@@ -52,11 +53,9 @@ extension Widget {
         return label
     }
 
-    static func icon(_ name: String, size: Int = 16, style: String? = nil) -> Widget {
-        let image = gtk_image_new_from_icon_name(name)!.styled(style)
-        gtk_image_set_pixel_size(tb_image(image), gint(size))
-        tb_hide_from_reader(image)
-        return image
+    /// In the colour of the text around it, or of its style.
+    static func icon(_ icon: LookIcon, size: Int = Int(Look.iconSize), style: String? = nil) -> Widget {
+        drawing(width: size, height: size) { $0.icon(icon) }.styled(style).aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER)
     }
 
     /// Empty room that pushes what follows to the other edge.
@@ -69,8 +68,8 @@ extension Widget {
         return button
     }
 
-    static func iconButton(_ icon: String, name: String, _ action: @escaping @MainActor () -> Void) -> Widget {
-        button(.icon(icon), style: "flat icon", action).named(name).tip(name)
+    static func iconButton(_ icon: LookIcon, name: String, _ action: @escaping @MainActor () -> Void) -> Widget {
+        button(.icon(icon, size: 12), style: "flat icon", action).named(name).tip(name)
     }
 
     // MARK: Changing
@@ -137,10 +136,7 @@ extension Widget {
 
     /// When one of the widget's properties becomes another value.
     func onNotify(_ property: String, _ action: @escaping @MainActor () -> Void) {
-        let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, _, data in Callback.run(data) }
-        tb_connect(self, "notify::\(property)", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) {
-            data, _ in Callback.release(data)
-        }
+        connectNotify(self, property, action)
     }
 
     /// After the desktop gave a window its size and its contents were laid out in it. The window has to be realized.
@@ -185,29 +181,46 @@ func connect(_ object: UnsafeMutableRawPointer, _ signal: String, _ action: @esc
     }
 }
 
+/// Runs `action` whenever `property` of `object` becomes another value.
+@MainActor
+func connectNotify(_ object: UnsafeMutableRawPointer, _ property: String, _ action: @escaping @MainActor () -> Void) {
+    let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, _, data in Callback.run(data) }
+    tb_connect(object, "notify::\(property)", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) {
+        data, _ in Callback.release(data)
+    }
+}
+
 /// A part of the window that is built from one value, and built again only when that value is another one.
 @MainActor
 final class Section<Value: Equatable> {
     let widget: Widget
     private let build: @MainActor (Value) -> [Widget]
     private var value: Value?
+    /// Stays while the rest is built again.
+    private let wrapping: Widget?
 
-    init(_ widget: Widget = .column(), build: @escaping @MainActor (Value) -> [Widget]) {
+    /// - Parameter hasParagraphs: whether text in it can wrap.
+    init(_ widget: Widget = .column(), hasParagraphs: Bool = true, build: @escaping @MainActor (Value) -> [Widget]) {
         self.widget = widget
         self.build = build
+        guard hasParagraphs else {
+            wrapping = nil
+            return
+        }
         // GTK asks a hidden, still empty box once whether its height follows its width, and keeps the answer after the
         // box fills: wrapped text then gets the height it has at one character's width. A wrapping label, never shown
         // itself, makes the answer yes from the start.
         let wrapping = Widget.paragraph("")
         wrapping.isShown = false
         widget.append(wrapping)
+        self.wrapping = wrapping
     }
 
     /// `nil` hides it.
     func show(_ next: Value?) {
         if let next, next != value {
             value = next
-            while let last = gtk_widget_get_last_child(widget), last != gtk_widget_get_first_child(widget) {
+            while let last = gtk_widget_get_last_child(widget), last != wrapping {
                 gtk_box_remove(tb_box(widget), last)
             }
             build(next).forEach(widget.append)

@@ -59,6 +59,7 @@ share="$tree/usr/share"
 install -Dm755 "$("${build[@]}" --show-bin-path)/tokenboard-app" "$tree/usr/bin/tokenboard-app"
 strip --strip-all "$tree/usr/bin/tokenboard-app"
 install -Dm644 "$root/Resources/tokenboard-pricing.json" "$share/tokenboard-app/tokenboard-pricing.json"
+install -Dm644 -t "$share/tokenboard-app/fonts" "$root"/Resources/Fonts/*
 printf '{"version": "%s", "discordApplicationID": "%s"}\n' "$version" "$discord" > "$share/tokenboard-app/about.json"
 chmod 644 "$share/tokenboard-app/about.json"
 install -Dm644 -t "$share/applications" "$root/Resources/Linux/com.tokenboard.Tokenboard.desktop"
@@ -90,7 +91,7 @@ Homepage: https://github.com/Typiqally/tokenboard
 Section: utils
 Priority: optional
 Installed-Size: $(du -sk --exclude=DEBIAN "$tree" | cut -f1)
-Depends: libgtk-4-1 (>= 4.14), libx11-6, libsqlite3-0, libstdc++6, libc6 (>= 2.38), adwaita-icon-theme, hicolor-icon-theme, librsvg2-common, curl, ca-certificates
+Depends: libgtk-4-1 (>= 4.14), libfontconfig1, libx11-6, libsqlite3-0, libstdc++6, libc6 (>= 2.38), adwaita-icon-theme, hicolor-icon-theme, librsvg2-common, curl, ca-certificates
 Description: Your AI coding day, read from the logs on this computer
  Shows today's focus time, tokens and estimated cost of Claude Code, Codex
  and other AI coding tools, from the tray and in a small window. Everything

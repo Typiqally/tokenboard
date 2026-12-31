@@ -133,11 +133,16 @@ void tbw_canvas_pop_clip(tbw_canvas *canvas);
 void tbw_canvas_push_opacity(tbw_canvas *canvas, tbw_rect rect, double opacity);
 void tbw_canvas_pop_opacity(tbw_canvas *canvas);
 
-enum tbw_family { tbw_family_text, tbw_family_display, tbw_family_symbols };
+/// Lets this program use the fonts in a file; the computer's own list stays as it is. Before the first window opens.
+void tbw_add_font(const char *path);
+
 struct tbw_font {
-    enum tbw_family family;
+    /// A family of the added fonts. Without it, text takes Windows' own font.
+    const char *family;
     double size;
     double line_height;
+    /// From the top of a line to what its letters stand on.
+    double baseline;
     /// 400 is regular, 600 is semibold.
     int weight;
     /// Added between letters.
@@ -150,6 +155,8 @@ typedef struct tbw_text tbw_text;
 /// A negative `width` is unlimited. Text that does not fit continues on the next line, or ends in an ellipsis.
 tbw_text *tbw_text_create(const char *text, struct tbw_font font, double width, int wraps);
 struct tbw_text_size tbw_text_measure(const tbw_text *text);
+/// Whether the added fonts have this family.
+int tbw_has_font(const char *family);
 void tbw_text_free(tbw_text *text);
 void tbw_canvas_draw_text(tbw_canvas *canvas, const tbw_text *text, double x, double y, int underlined, tbw_color color);
 

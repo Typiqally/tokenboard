@@ -1,5 +1,6 @@
 import CWindowsUI
 import Foundation
+import TokenboardAppLogic
 
 /// One piece of a window. Views are built from what is true now and thrown away when that changes; what has to last,
 /// such as the keyboard's place, is kept by the window under a view's key.
@@ -82,7 +83,7 @@ extension View {
 
 final class Label: View {
     let text: String
-    private let style: TextStyle
+    private let style: LookText
     private let ink: Ink
     private let wraps: Bool
     private let isTrailing: Bool
@@ -91,7 +92,7 @@ final class Label: View {
 
     /// - Parameter wraps: goes on on the next line; without it, text that does not fit ends in an ellipsis.
     init(
-        _ text: String, _ style: TextStyle = .body, _ ink: Ink, wraps: Bool = false, trailing: Bool = false,
+        _ text: String, _ style: LookText = .body, _ ink: Ink, wraps: Bool = false, trailing: Bool = false,
         underlined: Bool = false
     ) {
         self.text = text
@@ -114,10 +115,7 @@ final class Label: View {
     /// Ends in an ellipsis.
     var isCut: Bool { !wraps && layout(width: nil).size.width > frame.width + 0.5 }
 
-    override var baseline: Double? {
-        let font = style.font
-        return (font.line_height + font.size * 0.72) / 2
-    }
+    override var baseline: Double? { style.font.baseline }
 
     override func measure(width: Double?) -> Size { layout(width: width).size }
 
@@ -128,19 +126,14 @@ final class Label: View {
     }
 }
 
-/// A letter of Windows' own icon font.
+/// One of the icons Linux and Windows share.
 final class Symbol: View {
-    enum Name: UInt32 {
-        case back = 0xE76B, forward = 0xE76C, refresh = 0xE72C, gear = 0xE713, folder = 0xF12B, list = 0xE9D5
-        case calendar = 0xE787, clock = 0xE823, warning = 0xE7BA, cup = 0xEC32, moon = 0xE708, flag = 0xE7C1
-    }
-
-    private let layout: TextLayout
+    private let icon: LookIcon
     private let size: Double
     private let ink: Ink
 
-    init(_ symbol: Name, _ size: Double, _ ink: Ink) {
-        layout = TextLayout(String(Character(UnicodeScalar(symbol.rawValue)!)), .symbol(size))
+    init(_ icon: LookIcon, _ ink: Ink, size: Double = Look.iconSize) {
+        self.icon = icon
         self.size = size
         self.ink = ink
         super.init(place: .center)
@@ -149,11 +142,7 @@ final class Symbol: View {
 
     override func measure(width: Double?) -> Size { Size(width: size, height: size) }
 
-    override func draw(on canvas: OpaquePointer, _ state: ViewState) {
-        tbw_canvas_draw_text(
-            canvas, layout.handle, frame.midX - layout.size.width / 2, frame.midY - layout.size.height / 2, 0, ink.color
-        )
-    }
+    override func draw(on canvas: OpaquePointer, _ state: ViewState) { local(canvas) { $0.icon(icon, ink) } }
 }
 
 /// A picture made of code.
@@ -375,14 +364,17 @@ final class Table: View {
     private let rows: [TableRow]
     private let growing: Int
     private let least: [Double]
-    private let spacing: Double
+    private let gap: Double
+    private let spacing = Look.rowSpacing
 
-    /// - Parameter least: how wide each column is at least.
-    init(_ lines: [Line], growing: Int, least: [Double], spacing: Double = 12) {
+    /// - Parameters:
+    ///   - least: how wide each column is at least.
+    ///   - gap: between columns.
+    init(_ lines: [Line], growing: Int, least: [Double], gap: Double) {
         self.lines = lines
         self.growing = growing
         self.least = least
-        self.spacing = spacing
+        self.gap = gap
         rows = lines.map { TableRow($0.cells).named($0.spoken).helped($0.help) }
         super.init()
     }
@@ -396,7 +388,6 @@ final class Table: View {
 
     override func arrange(in rect: Rect, _ state: ViewState) {
         frame = rect
-        let gap = 10.0
         var widths = least.indices.map { column in
             column == growing ? 0 : max(least[column], lines.map { $0.cells[column].measure(width: nil).width }.max() ?? 0)
         }

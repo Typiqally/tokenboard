@@ -119,7 +119,7 @@ private final class Question {
         }
         surface.show(Column([
             Column(spacing: 8, padding: Edges(top: 12, left: 24, bottom: 24, right: 24), [
-                parts.heading(words.title, .dialogTitle), parts.paragraph(words.message),
+                parts.heading(words.title, .stat), parts.paragraph(words.message),
             ]),
             Backdrop(parts.palette.foot, topLine: parts.palette.line, Row(
                 spacing: 8, padding: Edges(horizontal: 24, vertical: 16), isEqual: true, buttons

@@ -36,6 +36,7 @@ enum Main {
         // A second start opens the first one's window, unless it was only the one with Windows.
         guard tbw_claim_single_instance(BuildInfo.bundleIdentifier, inBackground ? 0 : 1) == 0 else { return }
         guard let events = SystemEvents() else { exit(1) }
+        Fonts.load(from: installation.fonts)
         let app = WindowsApp(installation: installation, events: events, inBackground: inBackground)
         MainLoop.post { app.start() }
         exit(withExtendedLifetime(app) { tbw_run() })

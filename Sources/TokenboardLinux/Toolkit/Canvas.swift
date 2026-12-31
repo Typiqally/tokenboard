@@ -1,4 +1,5 @@
 import CGtk
+import TokenboardAppLogic
 
 /// sRGB with opacity.
 struct Ink: Equatable {
@@ -14,9 +15,25 @@ struct Ink: Equatable {
         self.alpha = alpha
     }
 
+    init(_ color: GdkRGBA) {
+        red = Double(color.red)
+        green = Double(color.green)
+        blue = Double(color.blue)
+        alpha = Double(color.alpha)
+    }
+
     func opacity(_ alpha: Double) -> Ink {
         var ink = self
         ink.alpha *= alpha
+        return ink
+    }
+
+    /// Closer to black, down to nothing at 0.
+    func shaded(_ part: Double) -> Ink {
+        var ink = self
+        ink.red *= part
+        ink.green *= part
+        ink.blue *= part
         return ink
     }
 
@@ -46,6 +63,7 @@ struct Canvas {
         cairo_set_source_rgba(context, ink.red, ink.green, ink.blue, ink.alpha)
         cairo_set_line_width(context, width)
         cairo_set_line_cap(context, CAIRO_LINE_CAP_ROUND)
+        cairo_set_line_join(context, CAIRO_LINE_JOIN_ROUND)
         cairo_stroke(context)
     }
 
@@ -77,21 +95,27 @@ struct Canvas {
 
     enum Anchor { case leading, center, trailing }
 
-    /// One line in the widget's own font and colour, standing at `x`.
-    func text(_ text: String, x: Double, y: Double, anchor: Anchor) {
+    /// The widget's own, from the style sheet.
+    private var ownInk: Ink {
+        var color = GdkRGBA()
+        gtk_widget_get_color(widget, &color)
+        return Ink(color)
+    }
+
+    /// One line in the widget's own font and colour, standing at `x` in the middle of its height.
+    func text(_ text: String, x: Double, anchor: Anchor) {
         guard let layout = gtk_widget_create_pango_layout(widget, text) else { return }
         defer { g_object_unref(gpointer(layout)) }
-        var width: gint = 0
-        pango_layout_get_pixel_size(layout, &width, nil)
+        var width: gint = 0, height: gint = 0
+        pango_layout_get_pixel_size(layout, &width, &height)
         let shift = switch anchor {
         case .leading: 0.0
         case .center: Double(width) / 2
         case .trailing: Double(width)
         }
-        var color = GdkRGBA()
-        gtk_widget_get_color(widget, &color)
-        gdk_cairo_set_source_rgba(context, &color)
-        cairo_move_to(context, x - shift, y)
+        let ink = ownInk
+        cairo_set_source_rgba(context, ink.red, ink.green, ink.blue, ink.alpha)
+        cairo_move_to(context, x - shift, ((self.height - Double(height)) / 2).rounded())
         pango_cairo_show_layout(context, layout)
     }
 
@@ -103,6 +127,25 @@ struct Canvas {
         cairo_scale(context, width / side, height / side)
         gsk_path_to_cairo(path, context)
         cairo_restore(context)
+    }
+
+    /// Over the whole canvas, in the widget's own colour.
+    func icon(_ icon: LookIcon) {
+        let ink = ownInk
+        for shape in icon.shapes {
+            switch shape {
+            case let .line(data):
+                path(data, side: LookIcon.side)
+                stroke(ink, width: icon.lineWidth)
+            case let .filled(data):
+                path(data, side: LookIcon.side)
+                cairo_set_fill_rule(context, CAIRO_FILL_RULE_EVEN_ODD)
+                fill(ink)
+            case let .dots(data, width):
+                path(data, side: LookIcon.side)
+                stroke(ink, width: width * self.width / LookIcon.side)
+            }
+        }
     }
 
     /// Everything drawn by `body`, except between two x positions.

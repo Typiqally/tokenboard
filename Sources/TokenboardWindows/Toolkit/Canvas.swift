@@ -1,4 +1,7 @@
 import CWindowsUI
+import Foundation
+import TokenboardAppLogic
+import TokenboardWindowsSystem
 
 /// Draws within one view; its corner is 0, 0.
 @MainActor
@@ -42,6 +45,20 @@ struct Canvas {
         tbw_canvas_stroke_path(handle, segments, segments.count, width, ink.color)
     }
 
+    /// Over the whole canvas.
+    func icon(_ icon: LookIcon, _ ink: Ink) {
+        let scale = width / LookIcon.side
+        moved(x: 0, y: 0, scale: scale) {
+            for shape in icon.shapes {
+                switch shape {
+                case let .line(data): stroke(Outlines.path(data), width: icon.lineWidth / scale, ink)
+                case let .filled(data): fill(Outlines.path(data), evenOdd: true, ink)
+                case let .dots(data, width): stroke(Outlines.path(data), width: width, ink)
+                }
+            }
+        }
+    }
+
     func text(_ text: TextLayout, x: Double, y: Double, underlined: Bool = false, _ ink: Ink) {
         tbw_canvas_draw_text(handle, text.handle, x, y, underlined ? 1 : 0, ink.color)
     }
@@ -80,8 +97,8 @@ final class TextLayout {
     let size: Size
 
     /// - Parameter width: `nil` is as wide as the text.
-    init(_ text: String, _ style: TextStyle, width: Double? = nil, wraps: Bool = false) {
-        handle = tbw_text_create(text, style.font, width ?? -1, wraps ? 1 : 0)
+    init(_ text: String, _ style: LookText, width: Double? = nil, wraps: Bool = false) {
+        handle = style.withFont { tbw_text_create(text, $0, width ?? -1, wraps ? 1 : 0) }
         let measured = tbw_text_measure(handle)
         size = Size(width: measured.width, height: measured.height)
     }
@@ -89,28 +106,43 @@ final class TextLayout {
     deinit { tbw_text_free(handle) }
 }
 
-/// The sizes of the design; every text has one of these.
-enum TextStyle {
-    case hero, headline, dialogTitle, stat, title, strong, body, caption, captionStrong
-    case symbol(Double)
+/// Path data read once: icons and logos stay the same all day.
+@MainActor
+enum Outlines {
+    private static var paths: [String: [tbw_segment]] = [:]
 
-    var font: tbw_font {
-        switch self {
-        case .hero: font(52, 60, 600, family: tbw_family_display, tracking: -1.56)
-        case .headline: font(28, 36, 600, family: tbw_family_display, tracking: -0.42)
-        case .dialogTitle: font(20, 28, 600, family: tbw_family_display)
-        case .stat: font(18, 24, 600, family: tbw_family_display)
-        case .title, .strong: font(14, 20, 600)
-        case .body: font(14, 20, 400)
-        case .caption: font(12, 16, 400)
-        case .captionStrong: font(12, 16, 600)
-        case let .symbol(size): font(size, size, 400, family: tbw_family_symbols)
+    static func path(_ data: String) -> [tbw_segment] {
+        if let path = paths[data] { return path }
+        let path = PathData(data).segments
+        paths[data] = path
+        return path
+    }
+}
+
+/// The fonts that come with the app. Only this program sees them.
+@MainActor
+enum Fonts {
+    private static var loaded: Set<String> = []
+
+    /// Call before the first window opens. Without them, text takes Windows' own font.
+    static func load(from folder: URL) {
+        for file in LookFonts.files {
+            let path = folder.appending(path: file)
+            guard loaded.insert(path.path).inserted, FileManager.default.isReadableFile(atPath: path.path) else { continue }
+            tbw_add_font(path.nativePath)
         }
     }
+}
 
-    private func font(
-        _ size: Double, _ lineHeight: Double, _ weight: Int32, family: tbw_family = tbw_family_text, tracking: Double = 0
-    ) -> tbw_font {
-        tbw_font(family: family, size: size, line_height: lineHeight, weight: weight, tracking: tracking)
+extension LookText {
+    /// Calls `body` with the font as the drawing code takes it.
+    func withFont<Result>(_ body: (tbw_font) -> Result) -> Result {
+        let font = font
+        return (font.isDisplay ? LookFonts.displayFamily : LookFonts.textFamily).withCString { family in
+            body(tbw_font(
+                family: family, size: font.size, line_height: font.lineHeight, baseline: font.baseline,
+                weight: Int32(font.weight), tracking: font.tracking * font.size
+            ))
+        }
     }
 }

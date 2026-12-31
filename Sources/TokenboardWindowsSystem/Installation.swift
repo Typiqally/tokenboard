@@ -13,6 +13,7 @@ package struct Installation: Sendable {
     }
 
     package var pricingCatalog: URL { folder.appending(path: "tokenboard-pricing.json") }
+    package var fonts: URL { folder.appending(path: "fonts") }
     package var picture: URL { folder.appending(path: "tokenboard.png") }
 
     package struct About: Codable, Equatable, Sendable {

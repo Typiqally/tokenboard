@@ -26,17 +26,21 @@ final class RecoveryPage {
             if let next = screen.next {
                 parts.append(.button(.label(next.title).aligned(GTK_ALIGN_CENTER), style: "go") { perform(next) })
             }
-            let files = Widget.button(.label(DatabaseRecoveryPresentation.showFiles), style: "pill", showFiles)
+            let files = Widget.button(
+                .label(DatabaseRecoveryPresentation.showFiles).aligned(GTK_ALIGN_CENTER), style: "pill", showFiles
+            )
             files.isEnabled = screen.canShowFiles
             var others = [files]
             if screen.offersQuit {
                 let quit = Widget.button(
-                    .label(DatabaseRecoveryPresentation.Action.quit.title), style: "pill"
+                    .label(DatabaseRecoveryPresentation.Action.quit.title).aligned(GTK_ALIGN_CENTER), style: "pill"
                 ) { perform(.quit) }
                 quit.isEnabled = screen.canQuit
                 others.append(quit)
             }
-            parts.append(.row(spacing: 8, others, style: "others"))
+            let row = Widget.row(spacing: 8, others, style: "others")
+            gtk_box_set_homogeneous(tb_box(row), 1)
+            parts.append(row)
             return parts
         }
         widget = section.widget

@@ -281,7 +281,7 @@ function Test-Desktop {
   "the icon is behind the arrow: $script:isHidden"
   $popover = Test-Place 'plain screen'
   $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-  if ($popover.Width -ne 360) { Stop-With "the window is $($popover.Width) wide" }
+  if ($popover.Width -ne 350) { Stop-With "the window is $($popover.Width) wide" }
   if ($popover.Bottom -gt $area.Bottom -or $popover.Right -gt $area.Right) { Stop-With 'the window covers the taskbar or leaves the screen' }
   if ($area.Bottom - $popover.Bottom -gt 80) { Stop-With 'the window is not beside the taskbar' }
   Invoke-ClickElsewhere
@@ -386,7 +386,7 @@ function Test-Desktop {
     Invoke-Click (Get-Icon); Wait-Day 'a click on the icon on a scaled screen'
     Save-Screen 'scaled'
     $popover = Test-Place 'scaled screen'
-    if ($popover.Width -le 360) { Stop-With 'the window did not follow the scale of the screen' }
+    if ($popover.Width -le 350) { Stop-With 'the window did not follow the scale of the screen' }
     Send-Key '{ESC}'
     Wait-Closed 'Escape on a scaled screen'
     [Desktop]::SetScale($steps[1]) | Out-Null

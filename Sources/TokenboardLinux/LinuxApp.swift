@@ -311,10 +311,10 @@ final class LinuxApp {
         gtk_window_set_title(tb_window(window), "Tokenboard")
         gtk_window_set_resizable(tb_window(window), 0)
         gtk_window_set_child(tb_window(window), Widget.column(spacing: 12, [
-            .row(spacing: 8, [.icon("dialog-warning-symbolic"), .label("Tokenboard couldn't start", style: "title")]),
+            .row(spacing: 8, [.icon(.warning, style: "mark"), .label("Tokenboard couldn't start", style: "title")]),
             .paragraph(AppModel.errorDescription(error)),
             .button(.label("Quit Tokenboard")) { [weak self] in self?.quit() }.aligned(GTK_ALIGN_START),
-        ]).styled("page").sized(width: 360))
+        ]).styled("page").sized(width: Int(Look.width)))
         window.on("destroy") { [weak self] in self?.quit() }
         failure = window
         gtk_window_present(tb_window(window))

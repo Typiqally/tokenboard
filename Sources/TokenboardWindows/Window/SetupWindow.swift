@@ -6,7 +6,7 @@ import TokenboardCore
 /// An ordinary window for what comes before the day: the first start, and a damaged ledger.
 @MainActor
 final class SetupWindow {
-    static let width = 400.0
+    static let width = Look.width
     /// More tools than this scroll.
     private static let visibleTools = 5
     /// Cuts the last one in sight in half, which shows that there are more, and fits a small laptop's screen.
@@ -129,38 +129,36 @@ final class SetupWindow {
         }
         choices.append(addFolder(parts))
         if firstRun.offersOnlineChecks {
-            choices.append(parts.line(inset: Edges(horizontal: 12, vertical: 8)))
+            choices.append(parts.line(inset: Edges(horizontal: 10, vertical: 8)))
             choices.append(toggle(
-                parts, "online", Symbol(.refresh, 16, parts.palette.quietText), FirstRunCopy.online,
-                parts.paragraph(FirstRunCopy.onlineDetail, .caption, parts.palette.quietText), isOn: firstRun.checksOnline,
+                parts, "online", Symbol(.refresh, parts.palette.quietText), FirstRunCopy.online,
+                parts.paragraph(FirstRunCopy.onlineDetail, .small, parts.palette.quietText), isOn: firstRun.checksOnline,
                 isEnabled: true
             ) { [firstRun] isOn in Task { await firstRun.setChecksOnline(isOn) } })
         }
         var views: [View] = [
             parts.heading(firstRun.headline, .headline), parts.message(firstRun.explanation),
             // Its rows have room of their own around what they say.
-            Column(padding: Edges(top: 8, left: -12, bottom: 4, right: -12), choices),
+            Column(padding: Edges(top: 6, left: -10, bottom: 4, right: -10), choices),
         ]
         if let problem = firstRun.problem {
             views.append(Row(spacing: 8, [
-                Symbol(.warning, 16, parts.palette.warning).placed(.start), parts.paragraph(problem).growing(),
+                Symbol(.warning, parts.palette.warningMark).placed(.start), parts.paragraph(problem).growing(),
             ]))
         }
-        views.append(parts.button(
-            "start", FirstRunCopy.start, isAccent: true, isDefault: true, isEnabled: firstRun.canStart
-        ) { [firstRun] in Task { await firstRun.start() } })
+        views.append(parts.go("start", FirstRunCopy.start, isEnabled: firstRun.canStart) { [firstRun] in Task { await firstRun.start() } })
         views.append(Column(padding: Edges(top: 4), [
-            parts.paragraph(FirstRunCopy.coverage, .caption, parts.palette.quietText),
+            parts.paragraph(FirstRunCopy.coverage, .small, parts.palette.quietText),
         ]))
         return Column(spacing: 8, padding: Self.padding, views)
     }
 
-    private static let padding = Edges(top: 12, left: 24, bottom: 20, right: 24)
+    private static let padding = Edges(top: 8, left: Look.inset, bottom: 20, right: Look.inset)
 
     private func tool(_ parts: Parts, _ tool: FirstRunTool) -> View {
         toggle(
             parts, "tool.\(tool.provider.rawValue)", tool.maker.map { parts.logo($0) } ?? parts.dot(8, parts.palette.dim),
-            tool.title, parts.quiet(tool.folder, .caption), isOn: tool.isOn, isEnabled: firstRun.canChange
+            tool.title, parts.quiet(tool.folder, .small), isOn: tool.isOn, isEnabled: firstRun.canChange
         ) { [firstRun] in firstRun.set(tool.provider, isOn: $0) }.helped(tool.folder)
     }
 
@@ -170,9 +168,9 @@ final class SetupWindow {
         set: @escaping @MainActor (Bool) -> Void
     ) -> Button {
         Button(
-            key, name: "\(title), \(detail.text)", parts.rowLook(), padding: Edges(horizontal: 12, vertical: 6), height: 44,
+            key, name: "\(title), \(detail.text)", parts.rowLook(), padding: Edges(horizontal: Look.rowInset, vertical: 6), height: 44,
             isEnabled: isEnabled, isOn: isOn,
-            Row(spacing: 12, [Self.centred(mark), Column([parts.label(title), detail]).growing(), Self.knob(parts.palette, isOn)])
+            Row(spacing: 10, [Self.centred(mark), Column([parts.label(title), detail]).growing(), Self.knob(parts.palette, isOn)])
         ) { set(!isOn) }
     }
 
@@ -192,11 +190,11 @@ final class SetupWindow {
     private func addFolder(_ parts: Parts) -> View {
         let ink = firstRun.canChange ? parts.palette.text : parts.palette.faintText
         return Button(
-            "add", name: firstRun.addFolderTitle, parts.rowLook(), padding: Edges(horizontal: 12), height: 44,
+            "add", name: firstRun.addFolderTitle, parts.rowLook(), padding: Edges(horizontal: Look.rowInset), height: 44,
             isEnabled: firstRun.canChange, opensMenu: true,
-            Row(spacing: 12, [
-                Self.centred(Symbol(.folder, 16, parts.palette.quietText)), Label(firstRun.addFolderTitle, .body, ink).growing(),
-                Symbol(.forward, 12, parts.palette.quietText),
+            Row(spacing: 10, [
+                Self.centred(Symbol(.projects, parts.palette.quietText)), Label(firstRun.addFolderTitle, .body, ink).growing(),
+                Symbol(.forward, parts.palette.quietText, size: 10),
             ])
         ) { [weak self] in self?.chooseTool() }
     }
@@ -219,14 +217,14 @@ final class SetupWindow {
         if let note = screen.note { add(parts.paragraph(note)) }
         if screen.isWorking { add(parts.spinner(20).placed(.start)) }
         if let next = screen.next {
-            views.append(parts.button("next", next.title, isAccent: true, isDefault: true) { [recover] in recover(next) })
+            views.append(parts.go("next", next.title) { [recover] in recover(next) })
         }
-        var others = [parts.button("files", DatabaseRecoveryPresentation.showFiles, isEnabled: screen.canShowFiles) { [model] in
+        var others = [parts.pill("files", DatabaseRecoveryPresentation.showFiles, isEnabled: screen.canShowFiles, height: 32) { [model] in
             model.revealLocalData()
         }]
         if screen.offersQuit {
-            others.append(parts.button(
-                "quit", DatabaseRecoveryPresentation.Action.quit.title, isEnabled: screen.canQuit
+            others.append(parts.pill(
+                "quit", DatabaseRecoveryPresentation.Action.quit.title, isEnabled: screen.canQuit, height: 32
             ) { [recover] in recover(.quit) })
         }
         views.append(Row(spacing: 8, isEqual: true, others))

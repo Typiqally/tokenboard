@@ -107,6 +107,7 @@ try {
   $folder = swift @build --show-bin-path
 } finally { $env:GITHUB_JOB = $job }
 Copy-Item "$folder\tokenboard-app.exe", "$root\Resources\tokenboard-pricing.json" $stage
+Copy-Item -Recurse "$root\Resources\Fonts" "$stage\fonts"
 [ordered]@{ version = $Version; discordApplicationID = $discord } | ConvertTo-Json -Compress |
   Set-Content -Encoding utf8NoBOM "$stage\about.json"
 

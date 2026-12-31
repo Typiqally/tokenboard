@@ -32,6 +32,7 @@ CloseApplications=no
 Source: "tokenboard-app.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tokenboard-pricing.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tokenboard.png"; DestDir: "{app}"; Flags: ignoreversion
+Source: "fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion
 Source: "about.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

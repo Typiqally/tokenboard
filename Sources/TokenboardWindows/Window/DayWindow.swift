@@ -8,7 +8,7 @@ import TokenboardWindowsSystem
 /// a closed one costs nothing.
 @MainActor
 final class DayWindow {
-    static let width = 360.0
+    static let width = Look.width
     /// How often the clock moves the now marker and the minutes.
     private static let clockMilliseconds: UInt32 = 30_000
 
@@ -143,9 +143,9 @@ final class DayWindow {
             content = Self.notice([parts.spinner(18), parts.heading(title, .stat)], parts.message(detail), nil)
         // A damaged ledger has a window of its own.
         case let .failed(message, _):
-            let action = parts.button("retry", "Try Again") { [weak self] in self?.refresh() }
+            let action = parts.pill("retry", "Try Again") { [weak self] in self?.refresh() }
             content = Self.notice(
-                [Symbol(.warning, 18, parts.palette.warning), parts.heading("Usage unavailable", .stat)],
+                [Symbol(.warning, parts.palette.warningMark, size: 18), parts.heading("Usage unavailable", .stat)],
                 parts.message(message), action
             )
         }
@@ -154,28 +154,34 @@ final class DayWindow {
     }
 
     private static func notice(_ title: [View], _ message: View, _ action: View?) -> View {
-        Column(spacing: 8, padding: Edges(top: 8, left: 20, bottom: 24, right: 20), [Row(spacing: 10, title + [Spacer()]), message]
+        Column(spacing: 8, padding: Edges(top: 8, left: Look.inset, bottom: 20, right: Look.inset), [Row(spacing: 10, title + [Spacer()]), message]
             + (action.map { [Column(padding: Edges(top: 8), [$0.placed(.start)])] } ?? []))
     }
+
+    private static let headerPadding = Edges(top: 12, left: 12, bottom: 8, right: 12)
 
     /// ‹ Today ›, refresh and the menu.
     private func dayBar(_ shown: Shown, _ parts: Parts) -> View {
         let presentation = shown.presentation, refresh = shown.refresh
         let refreshButton: View = refresh.isInProgress
-            ? Row(padding: Edges(8), [parts.spinner(16)]).named(refresh.accessibilityTitle).helped(refresh.helpTitle)
+            ? Row(padding: Edges(5), [parts.spinner(16)]).named(refresh.accessibilityTitle).helped(refresh.helpTitle)
             : parts.iconButton("refresh", .refresh, name: refresh.accessibilityTitle, size: 16) { [weak self] in self?.refresh() }
                 .helped(refresh.helpTitle)
-        return Row(spacing: 2, padding: Edges(horizontal: 8), height: 48, [
+        return Row(padding: Self.headerPadding, height: Look.headerHeight, [
             parts.iconButton("previous", .back, name: "Previous day", isEnabled: presentation.canSelectPreviousDay) {
                 [weak self] in self?.move(by: 1)
             },
-            Column(padding: Edges(horizontal: 4), [parts.heading(presentation.dayTitle)]),
+            parts.heading(presentation.dayTitle),
             parts.iconButton("next", .forward, name: "Next day", isEnabled: presentation.canSelectNextDay) {
                 [weak self] in self?.move(by: -1)
             },
             Spacer(),
-            refreshButton,
-            parts.iconButton("menu", .gear, name: "Settings", size: 16, opensMenu: true) { [weak self] in self?.showMenu() },
+            Row(spacing: 2, [
+                refreshButton,
+                parts.iconButton("menu", .settings, name: "Settings", size: 16, opensMenu: true) {
+                    [weak self] in self?.showMenu()
+                },
+            ]),
         ])
     }
 
@@ -183,11 +189,11 @@ final class DayWindow {
     private func pageBar(_ page: PopoverPage, _ presentation: WorkdayPopoverPresentation, _ parts: Parts) -> View {
         var views: [View] = [
             parts.iconButton("back", .back, name: "Back") { [weak self] in self?.goBack() },
-            Column(padding: Edges(horizontal: 4), [parts.heading(page.title)]), Spacer(),
+            parts.heading(page.title), Spacer(),
         ]
         // The week is the same from every day.
-        if page != .week { views.append(Column(padding: Edges(right: 12), [parts.quiet(presentation.dayTitle)])) }
-        return Row(spacing: 2, padding: Edges(horizontal: 8), height: 48, views)
+        if page != .week { views.append(Column(padding: Edges(right: 8), [parts.quiet(presentation.dayTitle)])) }
+        return Row(padding: Self.headerPadding, height: Look.headerHeight, views)
     }
 
     // MARK: Moving

@@ -20,6 +20,7 @@ struct tbw_text {
 struct Graphics {
     Ref<ID2D1Factory> drawing;
     Ref<IDWriteFactory> writing;
+    Ref<IDWriteFontCollection1> fonts;
 };
 /// `nullptr` when Windows cannot provide them.
 Graphics *graphics();

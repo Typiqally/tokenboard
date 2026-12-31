@@ -21,14 +21,3 @@ enum Parts {
         return [.row(spacing: 5, [.label(added, style: "added"), .label(removed, style: "removed")])]
     }
 }
-
-/// The names of the desktop's icons for what the shared code calls by Apple's names.
-enum Icons {
-    static let names = [
-        "cup.and.saucer": "alarm-symbolic",
-        "moon": "weather-clear-night-symbolic",
-        "flag": "x-office-calendar-symbolic",
-    ]
-
-    static func name(_ symbol: String) -> String { names[symbol] ?? "dialog-information-symbolic" }
-}
