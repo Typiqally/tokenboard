@@ -150,6 +150,8 @@ final class MainWindow {
             self?.standInMiddle()
         }
         widget.on("hide") { [weak self] in self?.didHide() }
+        // GTK does not hide a window it destroys, and the clock would go on updating what is gone.
+        widget.on("destroy") { [weak self] in self?.didHide() }
         // Someone who went away to use a tool finds it listed.
         widget.onNotify("is-active") { [weak self] in
             self?.lookForTools()

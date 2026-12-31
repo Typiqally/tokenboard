@@ -214,6 +214,15 @@ final class WindowTests: XCTestCase {
         XCTAssertGreaterThan(height, usual)
     }
 
+    func testADestroyedWindowNoLongerUpdates() async throws {
+        window.show()
+        await settle()
+        XCTAssertTrue(window.isShown)
+        gtk_window_destroy(tb_window(window.widget))
+        XCTAssertFalse(window.isShown)
+        window = nil
+    }
+
     // MARK: Popover
 
     func testWithATrayItOpensInTheCornerAndGrowsFromThere() async throws {
