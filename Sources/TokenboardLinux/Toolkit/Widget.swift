@@ -1,4 +1,5 @@
 import CGtk
+import TokenboardAppLogic
 import TokenboardLinuxSystem
 
 typealias Widget = UnsafeMutablePointer<GtkWidget>
@@ -52,11 +53,9 @@ extension Widget {
         return label
     }
 
-    static func icon(_ name: String, size: Int = 16, style: String? = nil) -> Widget {
-        let image = gtk_image_new_from_icon_name(name)!.styled(style)
-        gtk_image_set_pixel_size(tb_image(image), gint(size))
-        tb_hide_from_reader(image)
-        return image
+    /// In the colour of the text around it, or of its style.
+    static func icon(_ icon: LookIcon, size: Int = Int(Look.iconSize), style: String? = nil) -> Widget {
+        drawing(width: size, height: size) { $0.icon(icon) }.styled(style).aligned(GTK_ALIGN_CENTER, GTK_ALIGN_CENTER)
     }
 
     /// Empty room that pushes what follows to the other edge.
@@ -69,8 +68,8 @@ extension Widget {
         return button
     }
 
-    static func iconButton(_ icon: String, name: String, _ action: @escaping @MainActor () -> Void) -> Widget {
-        button(.icon(icon), style: "flat icon", action).named(name).tip(name)
+    static func iconButton(_ icon: LookIcon, name: String, _ action: @escaping @MainActor () -> Void) -> Widget {
+        button(.icon(icon, size: 12), style: "flat icon", action).named(name).tip(name)
     }
 
     // MARK: Changing
@@ -137,10 +136,7 @@ extension Widget {
 
     /// When one of the widget's properties becomes another value.
     func onNotify(_ property: String, _ action: @escaping @MainActor () -> Void) {
-        let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, _, data in Callback.run(data) }
-        tb_connect(self, "notify::\(property)", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) {
-            data, _ in Callback.release(data)
-        }
+        connectNotify(self, property, action)
     }
 
     /// After the desktop gave a window its size and its contents were laid out in it. The window has to be realized.
@@ -182,6 +178,15 @@ func connect(_ object: UnsafeMutableRawPointer, _ signal: String, _ action: @esc
     let handler: @convention(c) (gpointer?, gpointer?) -> Void = { _, data in Callback.run(data) }
     tb_connect(object, signal, unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) { data, _ in
         Callback.release(data)
+    }
+}
+
+/// Runs `action` whenever `property` of `object` becomes another value.
+@MainActor
+func connectNotify(_ object: UnsafeMutableRawPointer, _ property: String, _ action: @escaping @MainActor () -> Void) {
+    let handler: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, _, data in Callback.run(data) }
+    tb_connect(object, "notify::\(property)", unsafeBitCast(handler, to: GCallback.self), Callback(action).retained) {
+        data, _ in Callback.release(data)
     }
 }
 

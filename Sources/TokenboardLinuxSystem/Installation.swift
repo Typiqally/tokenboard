@@ -21,6 +21,7 @@ package struct Installation: Sendable {
     }
 
     package var pricingCatalog: URL { resources.appending(path: "tokenboard-pricing.json") }
+    package var fonts: URL { resources.appending(path: "fonts") }
 
     /// Set only where the icons are not in a folder every desktop searches.
     package func iconThemePath(searched: [String] = Self.dataFolders()) -> String? {

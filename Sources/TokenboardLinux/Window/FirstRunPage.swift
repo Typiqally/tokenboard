@@ -53,7 +53,7 @@ final class FirstRunPage {
             return tools.map { tool in
                 let row = ToggleRow(
                     mark: tool.maker.map { charts.logo($0) } ?? charts.dot { $0.dim },
-                    title: tool.title, detail: .flexibleLabel(tool.folder, style: "quiet caption").tip(tool.folder),
+                    title: tool.title, detail: .flexibleLabel(tool.folder, style: "quiet small").tip(tool.folder),
                     spoken: "\(tool.title), \(tool.folder)"
                 ) { firstRun.set(tool.provider, isOn: $0) }
                 switches.rows[tool.provider] = row
@@ -61,13 +61,13 @@ final class FirstRunPage {
             }
         }
         online = ToggleRow(
-            mark: .icon("view-refresh-symbolic", style: "quiet"), title: FirstRunCopy.online,
-            detail: .paragraph(FirstRunCopy.onlineDetail, style: "quiet caption"),
+            mark: .icon(.refresh, style: "quiet"), title: FirstRunCopy.online,
+            detail: .paragraph(FirstRunCopy.onlineDetail, style: "quiet small"),
             spoken: "\(FirstRunCopy.online). \(FirstRunCopy.onlineDetail)"
         ) { isOn in Task { await firstRun.setChecksOnline(isOn) } }
         onlineGroup = .column([.row(style: "hairline"), online.widget])
         problem = Section(.row(spacing: 8, style: "problem")) { [
-            .icon("dialog-warning-symbolic", style: "warning").aligned(nil, GTK_ALIGN_START), .paragraph($0),
+            .icon(.warning, style: "mark").aligned(nil, GTK_ALIGN_START), .paragraph($0),
         ] }
         start = .button(.label(FirstRunCopy.start).aligned(GTK_ALIGN_CENTER), style: "go") {
             Task { await firstRun.start() }
@@ -79,8 +79,8 @@ final class FirstRunPage {
         gtk_scrolled_window_set_policy(tb_scrolled(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
         gtk_scrolled_window_set_propagate_natural_height(tb_scrolled(scroller), 1)
         gtk_scrolled_window_set_child(tb_scrolled(scroller), list.widget)
-        gtk_menu_button_set_child(tb_menu_button(addFolder), Widget.row(spacing: 11, [
-            Widget.icon("folder-symbolic", style: "quiet"), addFolderTitle, .icon("go-next-symbolic", size: 12, style: "quiet"),
+        gtk_menu_button_set_child(tb_menu_button(addFolder), Widget.row(spacing: 10, [
+            Widget.icon(.projects, style: "quiet"), addFolderTitle, .icon(.forward, size: 10, style: "quiet"),
         ]))
         let menu = SettingsPopover(firstRun.choices.map { .item("\($0.displayName)…", .changeSource($0)) }) { [firstRun] in
             guard case let .changeSource(provider) = $0 else { return }
@@ -91,7 +91,7 @@ final class FirstRunPage {
         widget.append(intro.widget)
         widget.append(Widget.column([scroller, addFolder, onlineGroup, problem.widget], style: "tools"))
         widget.append(start)
-        widget.append(.paragraph(FirstRunCopy.coverage, style: "quiet caption foot"))
+        widget.append(.paragraph(FirstRunCopy.coverage, style: "quiet small foot"))
     }
 
     func show() {
@@ -124,11 +124,11 @@ private final class ToggleRow {
     private let toggle = gtk_switch_new()!.aligned(nil, GTK_ALIGN_CENTER)
 
     init(mark: Widget, title: String, detail: Widget, spoken: String, set: @escaping @MainActor (Bool) -> Void) {
-        let text = Widget.row(spacing: 11, [
+        let text = Widget.row(spacing: 10, [
             Self.centred(mark),
             .column([.label(title), detail]).filling().aligned(nil, GTK_ALIGN_CENTER),
         ]).filling()
-        widget = .row(spacing: 11, [text, toggle], style: "tool")
+        widget = .row(spacing: 10, [text, toggle], style: "tool")
         toggle.named(spoken)
         toggle.onNotify("active") { [toggle] in set(gtk_switch_get_active(tb_switch(toggle)) != 0) }
         text.onClick { [toggle] in gtk_widget_activate(toggle) }

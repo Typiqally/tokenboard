@@ -44,7 +44,7 @@ final class Pages {
         let charts = Charts(theme: theme)
         pace = Section(.column(spacing: 20)) { Self.pace($0, charts) }
         usage = Section(.column(spacing: 20)) { Self.usage($0, charts) }
-        projects = Section(.column(spacing: 10)) { Self.projects($0, charts, trackProjects) }
+        projects = Section(.column(spacing: Int(Look.rowSpacing))) { Self.projects($0, charts, trackProjects) }
         output = Section(.column(spacing: 10)) { Self.output($0) }
         week = WeekPage(charts: charts, selectDay: selectDay)
         [pace.widget, usage.widget, projects.widget, output.widget, week.widget].forEach(widget.append)
@@ -78,17 +78,18 @@ final class Pages {
         let day = value.day
         var top: [Widget] = [Parts.headline(day.paceTitle)]
         if !day.densityLegend.isEmpty {
-            let scale = Widget.row(spacing: 4, day.densityLegend.map { item in
-                .column(spacing: 5, [
-                    charts.densityBar(item.tier),
-                    .column([.label(item.name, style: "quiet"), .label(item.durationTitle, style: "strong")]),
-                ], style: item.hasMinutes ? "caption" : "caption faded").named(item.title)
+            let scale = Widget.row(spacing: 3, day.densityLegend.map { item in
+                .column([
+                    charts.densityBar(item.tier).styled(item.hasMinutes ? nil : "faded"),
+                    .label(item.name, style: "small quiet scale-name"),
+                    .label(item.durationTitle, style: "small medium scale-value"),
+                ]).named(item.title)
             })
             gtk_box_set_homogeneous(tb_box(scale), 1)
             top.append(scale.tip(WorkdayPopoverPresentation.densityScaleHelp))
         }
-        if let baseline = day.densityBaselineTitle { top.append(.paragraph(baseline, style: "caption quiet")) }
-        var widgets: [Widget] = [.column(spacing: 10, top)]
+        if let baseline = day.densityBaselineTitle { top.append(.paragraph(baseline, style: "small quiet")) }
+        var widgets: [Widget] = [.column(spacing: 8, top)]
         if let pace = value.workload { widgets.append(against(pace, charts)) }
         var facts = [Parts.fact("Focus blocks", [.label(day.blockCountTitle)])]
         if let longest = day.longestBlockTitle { facts.append(Parts.fact("Longest block", [.label(longest)])) }
@@ -98,7 +99,7 @@ final class Pages {
 
     /// The day against the user's typical one and their limit.
     private static func against(_ pace: WorkloadPacePresentation, _ charts: Charts) -> Widget {
-        let group = tb_group_new(GTK_ORIENTATION_VERTICAL, 5)!.named(pace.accessibilityLabel)
+        let group = tb_group_new(GTK_ORIENTATION_VERTICAL, 6)!.named(pace.accessibilityLabel)
         let emphasis = pace.emphasis ?? ""
         var label: [Widget] = emphasis.isEmpty ? [] : [.label(emphasis, style: "warning")]
         label.append(.label(String(pace.label.dropFirst(emphasis.count))))
@@ -106,7 +107,7 @@ final class Pages {
         group.append(charts.meter(
             fill: pace.fillFraction, band: pace.bandFractions, isWarning: pace.isAboveTypical, limit: pace.limitFraction
         ))
-        group.append(.paragraph(pace.detail, style: "caption quiet"))
+        group.append(.paragraph(pace.detail, style: "small quiet"))
         return group
     }
 
@@ -119,9 +120,9 @@ final class Pages {
         ]
         if let warning = value.warning {
             top.append(.row(spacing: 6, [
-                .icon("dialog-warning-symbolic", size: 12, style: "quiet").aligned(nil, GTK_ALIGN_START),
+                .icon(.warning, size: 12, style: "quiet").aligned(nil, GTK_ALIGN_START),
                 // The tooltip's paragraphs, set close here.
-                .paragraph(warning.replacing("\n\n", with: "\n"), style: "caption quiet"),
+                .paragraph(warning.replacing("\n\n", with: "\n"), style: "small quiet"),
             ]))
         }
         guard let models = value.models else {
@@ -131,16 +132,17 @@ final class Pages {
     }
 
     private static func modelList(_ models: [WorkdayModelRow], _ charts: Charts) -> Widget {
-        let list = Table(columns: 5)
+        let list = Table(columns: 5, spacing: 8)
         for model in models {
-            let cost: [Widget] = model.warning == nil ? [] : [.icon("dialog-warning-symbolic", size: 12, style: "quiet")]
+            let cost = model.warning == nil ? Widget.figure(model.costTitle).sized(width: 70)
+                : Widget.row(spacing: 4, [.icon(.warning, size: 12, style: "quiet"), .label(model.costTitle, style: "quiet")])
+                    .aligned(GTK_ALIGN_END)
             list.add([
                 charts.logo(model.maker),
                 .flexibleLabel(model.name, style: model.maker == nil ? "quiet" : nil),
-                .figure(model.shareTitle, style: "caption quiet"),
-                .figure(model.tokenTitle, style: "quiet"),
-                .row(spacing: 4, cost + [.label(model.costTitle, style: model.warning == nil ? nil : "quiet")])
-                    .aligned(GTK_ALIGN_END),
+                .figure(model.shareTitle, style: "small quiet"),
+                .figure(model.tokenTitle, style: "quiet").sized(width: 42),
+                cost,
             ], help: model.help, spoken: model.accessibilityTitle)
         }
         return list.widget
@@ -164,7 +166,7 @@ final class Pages {
         case let .empty(message):
             return [Parts.message(message)]
         case let .rows(columns, rows):
-            let list = Table(columns: 4)
+            let list = Table(columns: 4, spacing: 10)
             for project in rows {
                 list.add([
                     charts.dot { $0.project(project.projectIndex) },
@@ -204,11 +206,12 @@ struct Table {
 
     private final class Counter { var value: gint = 0 }
 
-    init(columns: Int) {
+    /// - Parameter spacing: between columns.
+    init(columns: Int, spacing: Int) {
         self.columns = columns
         widget = gtk_grid_new()!
-        gtk_grid_set_column_spacing(tb_grid(widget), 10)
-        gtk_grid_set_row_spacing(tb_grid(widget), 10)
+        gtk_grid_set_column_spacing(tb_grid(widget), guint(spacing))
+        gtk_grid_set_row_spacing(tb_grid(widget), guint(Look.rowSpacing))
     }
 
     func add(_ cells: [Widget], help: String, spoken: String) {
@@ -238,9 +241,9 @@ final class WeekPage {
     private var week: [WorkdayStripDay] = []
 
     init(charts: Charts, selectDay: @escaping @MainActor (Int) -> Void) {
-        load = Section(tb_group_new(GTK_ORIENTATION_VERTICAL, 5)) { week in
-            var detail: [Widget] = [.flexibleLabel(week.detail, style: "caption quiet")]
-            if let warning = week.warning { detail.append(.label(warning, style: "caption warning")) }
+        load = Section(tb_group_new(GTK_ORIENTATION_VERTICAL, 6)) { week in
+            var detail: [Widget] = [.flexibleLabel(week.detail, style: "small quiet")]
+            if let warning = week.warning { detail.append(.label(warning, style: "small warning")) }
             return [
                 Parts.headline(week.value),
                 charts.meter(
@@ -249,13 +252,13 @@ final class WeekPage {
                 .row(spacing: 8, detail),
             ]
         }
-        insights = Section(.column(spacing: 12)) { Self.insights($0.insights, charts) }
+        insights = Section(.column(spacing: 10)) { Self.insights($0.insights, charts) }
         days = .row(spacing: 8)
         gtk_box_set_homogeneous(tb_box(days), 1)
         // The buttons stay while their bars change, so the keyboard keeps its place.
         for index in 0..<WorkdayPopoverPresentation.visibleDayCount {
             let content = Section<WorkdayStripDay>(.column(spacing: 6)) { day in
-                let letter = Widget.label(day.letter, style: day.isSelected ? "caption title" : "caption quiet")
+                let letter = Widget.label(day.letter, style: day.isSelected ? "small strong" : "small quiet")
                 return [charts.weekBar(day), letter.aligned(GTK_ALIGN_CENTER)]
             }
             let button = Widget.button(content.widget, style: "flat weekday") { [weak self] in
@@ -292,43 +295,49 @@ final class WeekPage {
 
         var widgets: [Widget] = [.row(spacing: 6, heading)]
         if let line = insights.note?.text ?? insights.learningMessage {
-            widgets.append(.paragraph(line, style: "caption quiet"))
+            widgets.append(.paragraph(line, style: "note quiet"))
         }
         let rows = insights.pairs.map { $0.map { cell($0, charts) } }
             + [[cell(insights.deepStretches, charts), peak(insights.peak, charts)]]
-        for row in rows {
-            let line = Widget.row(spacing: 16, row)
+        widgets.append(.column(spacing: 12, rows.map { row in
+            let line = Widget.row(spacing: 17, row)
             gtk_box_set_homogeneous(tb_box(line), 1)
-            widgets.append(line)
-        }
+            return line
+        }))
         return widgets
     }
 
     private static func cell(_ cell: WorkdayInsightCell, _ charts: Charts) -> Widget {
         var value: [Widget] = [.label(cell.valueTitle, style: "stat")]
-        if let unit = cell.unitTitle { value.append(.label(unit, style: "caption quiet").aligned(nil, GTK_ALIGN_BASELINE_FILL)) }
+        if let unit = cell.unitTitle { value.append(.label(unit, style: "small quiet").aligned(nil, GTK_ALIGN_BASELINE_FILL)) }
         value += [.spacer(), charts.sparkline(cell.bars)]
         var detail: [Widget] = []
         if let change = cell.changeTitle {
-            detail.append(.label(change, style: cell.isUnusual ? "caption strong changed" : "caption strong"))
+            detail.append(.label(change, style: cell.isUnusual ? "small strong changed" : "small strong"))
         }
-        detail.append(.flexibleLabel(cell.detailTitle, style: "caption quiet"))
+        detail.append(.flexibleLabel(cell.detailTitle, style: "small quiet"))
         return group([
-            .flexibleLabel(cell.title, style: "caption quiet"), .row(spacing: 4, value), .row(spacing: 4, detail),
+            .flexibleLabel(cell.title, style: "small quiet"), .row(spacing: 4, value, style: "cell-value"),
+            .row(spacing: 4, detail, style: "cell-detail"),
         ], spoken: cell.accessibilityLabel).tip(cell.help)
     }
 
     private static func peak(_ peak: WorkdayInsightPeak?, _ charts: Charts) -> Widget {
-        let value: [Widget] = peak.map { [.label($0.title, style: "stat"), charts.hoursOfDay($0)] }
-            ?? [.label("—", style: "stat"), .label("Under an hour of focus", style: "caption quiet")]
+        let value: [Widget] = peak.map { [
+            .label($0.title, style: "stat cell-value"), charts.hoursOfDay($0).styled("cell-hours"),
+        ] }
+            ?? [
+                .label("—", style: "stat cell-value"),
+                .label("Under an hour of focus", style: "small quiet cell-detail"),
+            ]
         return group(
-            [.label("Peak hours", style: "caption quiet")] + value,
+            [.label("Peak hours", style: "small quiet")] + value,
             spoken: peak?.accessibilityLabel ?? "Peak hours, under an hour of focus"
         ).tip("The four hours with the most graded focus in these 7 days.")
     }
 
     private static func group(_ children: [Widget], spoken: String) -> Widget {
-        let group = tb_group_new(GTK_ORIENTATION_VERTICAL, 2)!.named(spoken)
+        let group = tb_group_new(GTK_ORIENTATION_VERTICAL, 0)!.named(spoken)
         children.forEach(group.append)
         return group
     }

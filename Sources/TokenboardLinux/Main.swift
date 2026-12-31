@@ -37,6 +37,7 @@ enum Main {
     @MainActor
     private static func run(_ installation: Installation, inBackground: Bool) -> Int32 {
         SoftwareRendering.use()
+        Fonts.load(from: installation.fonts)
         // Only there can the window stand beside the tray.
         tb_x11_prefer()
         g_set_prgname(BuildInfo.bundleIdentifier)

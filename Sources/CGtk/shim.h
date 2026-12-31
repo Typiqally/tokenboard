@@ -1,6 +1,7 @@
 #ifndef TOKENBOARD_CGTK_H
 #define TOKENBOARD_CGTK_H
 
+#include <fontconfig/fontconfig.h>
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
 #include <glib-unix.h>
@@ -66,6 +67,23 @@ static inline void tb_prefer_dark(gboolean dark) {
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
 }
 
+/// For this program alone.
+static inline void tb_add_font(const char *path) { FcConfigAppFontAddFile(NULL, (const FcChar8 *)path); }
+
+/// The size of the desktop's font, which follows the user's choice of larger text.
+static inline double tb_font_pixels(void) {
+    char *name = NULL;
+    int dpi = 0;
+    g_object_get(gtk_settings_get_default(), "gtk-font-name", &name, "gtk-xft-dpi", &dpi, NULL);
+    PangoFontDescription *font = pango_font_description_from_string(name ? name : "");
+    double size = (double)pango_font_description_get_size(font) / PANGO_SCALE;
+    // The setting is in 1024ths, and -1 where the desktop says nothing.
+    if (!pango_font_description_get_size_is_absolute(font)) size *= (dpi > 0 ? dpi / 1024.0 : 96) / 72;
+    pango_font_description_free(font);
+    g_free(name);
+    return size;
+}
+
 static inline GtkWidget *tb_widget(gpointer widget) { return GTK_WIDGET(widget); }
 static inline GtkWindow *tb_window(GtkWidget *widget) { return GTK_WINDOW(widget); }
 static inline GtkLabel *tb_label(GtkWidget *widget) { return GTK_LABEL(widget); }
@@ -78,7 +96,6 @@ static inline GtkButton *tb_button(GtkWidget *widget) { return GTK_BUTTON(widget
 static inline GtkDrawingArea *tb_drawing_area(GtkWidget *widget) { return GTK_DRAWING_AREA(widget); }
 static inline GtkMenuButton *tb_menu_button(GtkWidget *widget) { return GTK_MENU_BUTTON(widget); }
 static inline GtkStack *tb_stack(GtkWidget *widget) { return GTK_STACK(widget); }
-static inline GtkImage *tb_image(GtkWidget *widget) { return GTK_IMAGE(widget); }
 /// What a click ends in, without the quarter second a button first shows itself pressed.
 static inline void tb_click(GtkWidget *button) { g_signal_emit_by_name(button, "clicked"); }
 static inline GtkSwitch *tb_switch(GtkWidget *widget) { return GTK_SWITCH(widget); }

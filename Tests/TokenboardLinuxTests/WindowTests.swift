@@ -22,13 +22,14 @@ final class WindowTests: XCTestCase {
     override func setUp() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["DISPLAY"] != nil || environment["WAYLAND_DISPLAY"] != nil else { throw XCTSkip("no display") }
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../..").standardizedFileURL
+        Fonts.load(from: repository.appending(path: "Resources/Fonts"))
         gtk_init_check()
         _ = try XCTUnwrap(gdk_display_get_default(), "a display is named but does not answer")
         folder = FileManager.default.temporaryDirectory.appending(path: "tokenboard-\(UUID().uuidString)")
-        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../..")
         gtk_icon_theme_add_search_path(
             gtk_icon_theme_get_for_display(gdk_display_get_default()),
-            repository.standardizedFileURL.appending(path: "Resources/Linux/icons").path
+            repository.appending(path: "Resources/Linux/icons").path
         )
         let services = try AppServices(
             paths: ApplicationPaths(root: folder),
@@ -73,7 +74,7 @@ final class WindowTests: XCTestCase {
     func testEveryPageOpensAndEscapeGoesBackThenCloses() async throws {
         window.show()
         await settle()
-        XCTAssertEqual(width, 360)
+        XCTAssertEqual(width, MainWindow.width)
         let front = height
         for (index, page) in ["Pace", "Usage", "Projects", "Output", "This week"].enumerated() {
             let rows = buttons("day") + buttons("line")
@@ -82,7 +83,7 @@ final class WindowTests: XCTestCase {
             await settle()
             XCTAssertTrue(texts().contains(page), page)
             XCTAssertNotEqual(height, front, "\(page) takes the front page's place")
-            XCTAssertEqual(width, 360, page)
+            XCTAssertEqual(width, MainWindow.width, page)
             press(GDK_KEY_Escape)
             await settle()
             XCTAssertEqual(height, front, page)
@@ -103,8 +104,8 @@ final class WindowTests: XCTestCase {
                 if let page { window.open(page) }
                 await settle(milliseconds: 100)
                 var least: gint = 0
-                gtk_widget_measure(gtk_window_get_child(tb_window(window.widget)), GTK_ORIENTATION_VERTICAL, 360, &least, nil, nil, nil)
-                XCTAssertEqual(width, 360, "day \(day), \(String(describing: page))")
+                gtk_widget_measure(gtk_window_get_child(tb_window(window.widget)), GTK_ORIENTATION_VERTICAL, gint(MainWindow.width), &least, nil, nil, nil)
+                XCTAssertEqual(width, MainWindow.width, "day \(day), \(String(describing: page))")
                 let content = gtk_widget_get_height(gtk_window_get_child(tb_window(window.widget)))
                 XCTAssertEqual(content, least, "day \(day), \(String(describing: page))")
             }
@@ -163,12 +164,54 @@ final class WindowTests: XCTestCase {
 
     func testEveryIconTheAppNamesExists() throws {
         let theme = gtk_icon_theme_get_for_display(gdk_display_get_default())
-        let names = Array(Icons.names.values) + (0...TrayGlyph.steps).map(TrayGlyph.dial) + [
-            TrayGlyph.unavailable, BuildInfo.bundleIdentifier, "tokenboard-checklist-symbolic", "tokenboard-clock-symbolic",
-            "dialog-information-symbolic", "dialog-warning-symbolic", "folder-symbolic", "go-next-symbolic",
-            "go-previous-symbolic", "tokenboard-settings-symbolic", "view-refresh-symbolic", "x-office-calendar-symbolic",
-        ]
+        let names = (0...TrayGlyph.steps).map(TrayGlyph.dial) + [TrayGlyph.unavailable, BuildInfo.bundleIdentifier]
         for name in names { XCTAssertNotEqual(gtk_icon_theme_has_icon(theme, name), 0, name) }
+    }
+
+    /// GTK draws nothing for a path it cannot read.
+    func testGTKReadsEveryIcon() {
+        for icon in LookIcon.allCases {
+            for shape in icon.shapes {
+                let data = switch shape {
+                case let .line(data), let .filled(data), let .dots(data, _): data
+                }
+                let path = gsk_path_parse(data)
+                XCTAssertNotNil(path, "\(icon)")
+                if let path { gsk_path_unref(path) }
+            }
+        }
+    }
+
+    /// Another font would do, but the window would not look like the design.
+    func testTheTextsUseTheFontsThatComeWithTheApp() throws {
+        window.show()
+        for (style, family) in [("hero", LookFonts.displayFamily), ("title", LookFonts.textFamily)] {
+            let label = try XCTUnwrap(all(window.widget).first { gtk_widget_has_css_class($0, style) != 0 }, style)
+            let context = gtk_widget_get_pango_context(label)
+            let font = try XCTUnwrap(pango_context_load_font(context, pango_context_get_font_description(context)))
+            defer { g_object_unref(gpointer(font)) }
+            let description = pango_font_describe(font)
+            defer { pango_font_description_free(description) }
+            XCTAssertEqual(String(cString: pango_font_description_get_family(description)), family)
+            XCTAssertEqual(pango_font_description_get_weight(description), PANGO_WEIGHT_SEMIBOLD, style)
+        }
+    }
+
+    func testLargerTextOfTheDesktopMakesTheWindowsTextLarger() async throws {
+        window.show()
+        await settle()
+        let settings = gtk_settings_get_default()
+        defer { tb_use_font(settings, "Cantarell 11") }
+        tb_use_font(settings, "Cantarell 11")
+        await settle()
+        let usual = height
+        XCTAssertEqual(window.theme.textScale, 1, accuracy: 0.01)
+        tb_use_font(settings, "Cantarell 8")
+        XCTAssertEqual(window.theme.textScale, 1, "never smaller than the design")
+        tb_use_font(settings, "Cantarell 14")
+        await settle()
+        XCTAssertEqual(window.theme.textScale, 14.0 / 11, accuracy: 0.01)
+        XCTAssertGreaterThan(height, usual)
     }
 
     // MARK: Popover
@@ -187,7 +230,7 @@ final class WindowTests: XCTestCase {
         await settle()
         XCTAssertNotEqual(height, front)
         XCTAssertEqual(TrayPlacement.position(of: window.widget), place.origin(width: width, height: height))
-        XCTAssertEqual(width, 360)
+        XCTAssertEqual(width, MainWindow.width)
     }
 
     func testAPopoverClosesWhenTheUserGoesElsewhereButNotForADialog() async throws {
@@ -253,7 +296,7 @@ final class WindowTests: XCTestCase {
         window.show()
         requireFirstRun()
         await settle()
-        XCTAssertEqual(width, 360)
+        XCTAssertEqual(width, MainWindow.width)
         XCTAssertTrue(texts().contains("Welcome") && texts().contains("Found 2 tools"), "\(texts())")
         XCTAssertTrue(texts().contains("~/.claude/projects"))
         XCTAssertFalse(texts().contains("Today"), "the day waits")
@@ -303,7 +346,7 @@ final class WindowTests: XCTestCase {
         XCTAssertTrue(texts().contains("Found 8 tools"), "\(texts())")
         XCTAssertGreaterThan(height, empty)
         XCTAssertLessThan(height, 660, "it fits a small laptop's screen")
-        XCTAssertEqual(width, 360)
+        XCTAssertEqual(width, MainWindow.width)
     }
 
     func testDamagedDataTakesTheDaysPlaceAndOffersTheNextStep() async throws {
@@ -313,7 +356,7 @@ final class WindowTests: XCTestCase {
         await settle()
         XCTAssertTrue(texts().contains("Database Recovery") && texts().contains("Your history needs repair"), "\(texts())")
         XCTAssertFalse(texts().contains("Today"))
-        XCTAssertEqual(width, 360)
+        XCTAssertEqual(width, MainWindow.width)
         XCTAssertTrue(buttons("go").isEmpty, "nothing to restore yet")
 
         try await addBackup()
