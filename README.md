@@ -37,7 +37,7 @@
 
 ## Latest release
 
-**Tokenboard 0.12.0** (December 2026) lets you choose what the popover leads with, fills the Discord logo with your day, finds your coding agents on the first run, and counts lines in repositories with thousands of commits. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.12.0).
+**Tokenboard 0.13.0** (December 2026) brings Tokenboard to Linux and Windows, in beta, with the same numbers and the same look as on the Mac. Read the [release notes](https://github.com/Typiqally/tokenboard/releases/tag/v0.13.0).
 
 ## Install
 
@@ -63,7 +63,7 @@ Download `Tokenboard-<version>.zip` from the [latest GitHub release](https://git
 
 ### Linux (beta)
 
-Releases after 0.12.0 include the Linux app. Download the file for your computer from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest): `amd64` for most, `arm64` for Arm.
+Download the file for your computer from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest): `amd64` for most, `arm64` for Arm.
 
 On Ubuntu and Debian, in the folder you downloaded it to:
 
@@ -83,7 +83,7 @@ Tokenboard shows its dial in the tray of KDE, Xfce and others, and on Ubuntu. GN
 
 ### Windows (beta)
 
-Releases after 0.12.0 include the Windows app. Download `Tokenboard-<version>-windows-x64-setup.exe` from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and run it. It installs for you alone and asks for no administrator. Computers with an Arm processor need Windows 11.
+Download `Tokenboard-<version>-windows-x64-setup.exe` from the [latest GitHub release](https://github.com/Typiqally/tokenboard/releases/latest) and run it. It installs for you alone and asks for no administrator. Computers with an Arm processor need Windows 11.
 
 The installer is not signed yet, so Windows warns that it does not know the publisher. Compare the file with the SHA-256 digest GitHub publishes for it first:
 
