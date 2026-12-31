@@ -5,11 +5,6 @@ import TokenboardCore
 /// The window's pictures, from the shared outlines and colours.
 @MainActor
 struct Charts {
-    static let timelineHeight = 56.0
-    static let weekBarHeight = 64.0
-    /// The now marker reaches this far above the highest ridge.
-    private static let markerRise = 4.0
-
     let palette: Palette
     let scheme: DensityColorScheme
 
@@ -23,11 +18,11 @@ struct Charts {
     /// The day's focus as ridges on the hour line, higher where the pace was higher.
     func timeline(_ timeline: WorkdayTimeline) -> View {
         let palette = palette, scheme = scheme
-        let drawing = Drawing(height: Self.timelineHeight + Self.markerRise) { canvas in
+        let drawing = Drawing(height: Look.timelineHeight + Look.markerRise) { canvas in
             let marker = timeline.nowFraction.map { min(canvas.width - 2, canvas.width * $0) }
             // Room on both sides of the marker sets it apart from a block that is still running.
             canvas.leavingOut(marker.map { ($0 - 2)...($0 + 4) }) {
-                canvas.bar(x: 0, y: canvas.height - 1.5, width: canvas.width, height: 1.5, radius: 0.75, palette.dim)
+                canvas.bar(x: 0, y: canvas.height - 1.5, width: canvas.width, height: 1.5, radius: 0.75, palette.hourLine)
                 for block in timeline.blocks { Self.ridge(block, on: canvas, palette, scheme) }
             }
             if let marker { canvas.bar(x: marker, y: 0, width: 2, height: canvas.height, radius: 1, palette.text) }
@@ -45,7 +40,7 @@ struct Charts {
     private static func ridge(_ block: WorkdayTimelineBlock, on canvas: Canvas, _ palette: Palette, _ scheme: DensityColorScheme) {
         let ridge = WorkdayRidge(block: block, width: canvas.width)
         let outline = [tbw_segment(tbw_segment_move, [ridge.start, canvas.height])]
-            + ridge.points.map { tbw_segment(tbw_segment_line, [$0.x, canvas.height - timelineHeight * $0.height]) }
+            + ridge.points.map { tbw_segment(tbw_segment_line, [$0.x, canvas.height - Look.timelineHeight * $0.height]) }
             + [tbw_segment(tbw_segment_line, [ridge.end, canvas.height]), tbw_segment(tbw_segment_close, [])]
         if block.density.isEmpty {
             canvas.fill(outline, palette.project(block.projectIndex))
@@ -56,8 +51,8 @@ struct Charts {
 
     func hours(_ marks: [WorkdayTimelineMark]) -> View {
         let ink = palette.quietText
-        let labels = marks.map { (TextLayout($0.label, .caption), $0.fraction) }
-        return Drawing(height: 16) { canvas in
+        let labels = marks.map { (TextLayout($0.label, .small), $0.fraction) }
+        return Drawing(height: LookText.small.font.lineHeight) { canvas in
             for (index, (label, fraction)) in labels.enumerated() {
                 let share = index == 0 ? 0 : index == labels.count - 1 ? 1 : 0.5
                 canvas.text(label, x: canvas.width * fraction - label.size.width * share, y: 0, ink)
@@ -67,7 +62,9 @@ struct Charts {
 
     func densityBar(_ tier: WorkDensityTier) -> View {
         let ink = palette.density(tier, scheme)
-        return Drawing(height: 4) { $0.bar(x: 0, y: 0, width: $0.width, height: 4, radius: 2, ink) }
+        return Drawing(height: Look.densityBarHeight) {
+            $0.bar(x: 0, y: 0, width: $0.width, height: $0.height, radius: $0.height / 2, ink)
+        }
     }
 
     // MARK: Load
@@ -77,7 +74,7 @@ struct Charts {
         fill: Double, band: ClosedRange<Double>? = nil, usual: Double? = nil, isWarning: Bool, limit: Double
     ) -> View {
         let palette = palette
-        return Drawing(height: 12) { canvas in
+        return Drawing(height: Look.meterHeight) { canvas in
             let width = canvas.width
             @MainActor func bar(_ start: Double, _ length: Double, _ ink: Ink) {
                 canvas.bar(x: start, y: 3, width: length, height: 6, radius: 3, ink)
@@ -85,11 +82,11 @@ struct Charts {
             @MainActor func tick(_ fraction: Double, _ ink: Ink) {
                 canvas.bar(x: min(width - 2, width * fraction), y: 0, width: 2, height: 12, radius: 1, ink)
             }
-            bar(0, width, palette.press)
+            bar(0, width, palette.track)
             if let band { bar(width * band.lowerBound, max(2, width * (band.upperBound - band.lowerBound)), palette.dim) }
-            if fill > 0 { bar(0, max(6, width * fill), isWarning ? palette.warning : palette.quietText) }
+            if fill > 0 { bar(0, max(6, width * fill), isWarning ? palette.warningMark : palette.quietText) }
             if let usual { tick(usual, palette.quietText) }
-            tick(limit, palette.warning)
+            tick(limit, palette.warningMark)
         }
     }
 
@@ -111,14 +108,14 @@ struct Charts {
     /// Only the selected day takes the density colours; the others stay neutral, so the row reads as heights first.
     func weekBar(_ day: WorkdayStripDay) -> View {
         let palette = palette, scheme = scheme
-        return Drawing(height: Self.weekBarHeight) { canvas in
+        return Drawing(height: Look.weekBarHeight) { canvas in
             let height = max(3, canvas.height * day.heightFraction), top = canvas.height - height
             guard day.isSelected, !day.density.isEmpty else {
                 let ink = day.isSelected ? palette.quietText : palette.dim
-                return canvas.bar(x: 0, y: top, width: canvas.width, height: height, radius: 4, ink)
+                return canvas.bar(x: 0, y: top, width: canvas.width, height: height, radius: Look.weekBarRadius, ink)
             }
             canvas.fill(
-                Outline.rounded(width: canvas.width, top: top, bottom: canvas.height, radius: min(4, height / 2)),
+                Outline.rounded(width: canvas.width, top: top, bottom: canvas.height, radius: min(Look.weekBarRadius, height / 2)),
                 palette.gradient(day.density, scheme), from: (0, canvas.height), to: (0, top)
             )
         }
@@ -127,13 +124,13 @@ struct Charts {
     /// Five weekly values, this week's strong and the earlier ones dim; gaps stay empty.
     func sparkline(_ values: [Double?]) -> View {
         let palette = palette
-        return Drawing(width: 44, height: 18) { canvas in
-            let step = canvas.width / Double(max(values.count, 1))
+        let step = 9.0
+        return Drawing(width: max(1, Double(values.count) * step - 2), height: 18) { canvas in
             for (index, value) in values.enumerated() {
                 guard let value else { continue }
                 let height = max(1.5, canvas.height * value)
                 canvas.bar(
-                    x: Double(index) * step + 1, y: canvas.height - height, width: max(1, step - 2), height: height, radius: 1,
+                    x: Double(index) * step, y: canvas.height - height, width: step - 2, height: height, radius: 1,
                     index == values.count - 1 ? palette.text : palette.dim
                 )
             }

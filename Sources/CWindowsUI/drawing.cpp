@@ -59,25 +59,31 @@ Ref<ID2D1PathGeometry> path(const tbw_segment *segments, size_t count, bool even
     return SUCCEEDED(sink->Close()) ? path : Ref<ID2D1PathGeometry>();
 }
 
-bool has_font(const wchar_t *name) {
-    Ref<IDWriteFontCollection> fonts;
-    UINT32 index;
-    BOOL exists = FALSE;
-    return SUCCEEDED(shared.writing->GetSystemFontCollection(fonts.out()))
-        && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists;
+std::vector<std::wstring> font_files;
+
+/// The app's own fonts; empty when one of them cannot be read.
+Ref<IDWriteFontCollection1> own_fonts(IDWriteFactory *writing) {
+    Ref<IDWriteFactory5> factory;
+    Ref<IDWriteFontSetBuilder1> builder;
+    if (font_files.empty() || FAILED(writing->QueryInterface(__uuidof(IDWriteFactory5), factory.out_void()))
+        || FAILED(factory->CreateFontSetBuilder(builder.out()))) return {};
+    for (const std::wstring &path : font_files) {
+        Ref<IDWriteFontFile> file;
+        if (FAILED(writing->CreateFontFileReference(path.c_str(), nullptr, file.out()))
+            || FAILED(builder->AddFontFile(file.get()))) return {};
+    }
+    Ref<IDWriteFontSet> set;
+    Ref<IDWriteFontCollection1> fonts;
+    if (FAILED(builder->CreateFontSet(set.out())) || FAILED(factory->CreateFontCollectionFromFontSet(set.get(), fonts.out()))) {
+        return {};
+    }
+    return fonts;
 }
 
-/// Windows 11's fonts, or what Windows 10 has in their place.
-const wchar_t *family_name(enum tbw_family family) {
-    static const wchar_t *const text = has_font(L"Segoe UI Variable Text") ? L"Segoe UI Variable Text" : L"Segoe UI";
-    static const wchar_t *const display =
-        has_font(L"Segoe UI Variable Display") ? L"Segoe UI Variable Display" : L"Segoe UI";
-    static const wchar_t *const symbols = has_font(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
-    switch (family) {
-    case tbw_family_display: return display;
-    case tbw_family_symbols: return symbols;
-    default: return text;
-    }
+bool has_family(IDWriteFontCollection *fonts, const wchar_t *name) {
+    UINT32 index;
+    BOOL exists = FALSE;
+    return fonts && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists;
 }
 
 } // namespace
@@ -92,14 +98,20 @@ Graphics *graphics() {
         DWriteCreateFactory(
             DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown **>(shared.writing.out())
         );
+        if (shared.writing) shared.fonts = own_fonts(shared.writing.get());
     }
     return shared.drawing && shared.writing ? &shared : nullptr;
 }
 
 void release_graphics() {
     shared.drawing.reset();
+    shared.fonts.reset();
     shared.writing.reset();
 }
+
+void tbw_add_font(const char *path) { font_files.push_back(wide(path)); }
+
+int tbw_has_font(const char *family) { return graphics() && has_family(shared.fonts.get(), wide(family).c_str()); }
 
 void tbw_canvas_fill_rounded(tbw_canvas *canvas, tbw_rect rect, double radius, tbw_color color) {
     auto ink = brush(canvas, color);
@@ -181,10 +193,12 @@ void tbw_canvas_pop_opacity(tbw_canvas *canvas) { canvas->target->PopLayer(); }
 
 tbw_text *tbw_text_create(const char *text, struct tbw_font font, double width, int wraps) {
     if (!graphics()) return nullptr;
+    std::wstring family = wide(font.family);
+    bool is_own = has_family(shared.fonts.get(), family.c_str());
     Ref<IDWriteTextFormat> format;
     if (FAILED(shared.writing->CreateTextFormat(
-        family_name(font.family), nullptr, static_cast<DWRITE_FONT_WEIGHT>(font.weight), DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL, float(font.size), L"en-us", format.out()
+        is_own ? family.c_str() : L"Segoe UI", is_own ? shared.fonts.get() : nullptr,
+        static_cast<DWRITE_FONT_WEIGHT>(font.weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, float(font.size), L"en-us", format.out()
     ))) return nullptr;
     std::wstring content = wide(text);
     UINT32 length = UINT32(content.size());
@@ -194,22 +208,18 @@ tbw_text *tbw_text_create(const char *text, struct tbw_font font, double width, 
         content.data(), length, format.get(), width < 0 ? unlimited : float(width), unlimited, layout.out()
     ))) return nullptr;
     layout->SetWordWrapping(wraps ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    if (font.family != tbw_family_symbols) {
-        // The usual place of the baseline within a line of this height.
-        layout->SetLineSpacing(
-            DWRITE_LINE_SPACING_METHOD_UNIFORM, float(font.line_height), float((font.line_height + font.size * 0.72) / 2)
-        );
-        // Digits of one width, so a changing number does not move what is beside it.
-        Ref<IDWriteTypography> figures;
-        if (SUCCEEDED(shared.writing->CreateTypography(figures.out()))) {
-            figures->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1});
-            figures->AddFontFeature({DWRITE_FONT_FEATURE_TAG_KERNING, 1});
-            layout->SetTypography(figures.get(), {0, length});
-        }
-        Ref<IDWriteTextLayout1> spaced;
-        if (font.tracking != 0 && SUCCEEDED(layout->QueryInterface(__uuidof(IDWriteTextLayout1), spaced.out_void()))) {
-            spaced->SetCharacterSpacing(0, float(font.tracking), 0, {0, length});
-        }
+    layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(font.line_height), float(font.baseline));
+    // Digits of one width, so a changing number does not move what is beside it.
+    Ref<IDWriteTypography> figures;
+    if (SUCCEEDED(shared.writing->CreateTypography(figures.out()))) {
+        for (DWRITE_FONT_FEATURE_TAG feature : {
+            DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_FEATURE_TAG_KERNING, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES
+        }) figures->AddFontFeature({feature, 1});
+        layout->SetTypography(figures.get(), {0, length});
+    }
+    Ref<IDWriteTextLayout1> spaced;
+    if (font.tracking != 0 && SUCCEEDED(layout->QueryInterface(__uuidof(IDWriteTextLayout1), spaced.out_void()))) {
+        spaced->SetCharacterSpacing(0, float(font.tracking), 0, {0, length});
     }
     if (!wraps && width >= 0) {
         Ref<IDWriteInlineObject> ellipsis;
