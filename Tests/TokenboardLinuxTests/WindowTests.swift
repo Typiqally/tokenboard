@@ -526,8 +526,10 @@ final class WindowTests: XCTestCase {
         let paintable = gtk_widget_paintable_new(widget)
         defer { g_object_unref(gpointer(paintable)) }
         let snapshot = gtk_snapshot_new()
+        // With the window's frame, which its width and height leave out.
         gdk_paintable_snapshot(
-            paintable, snapshot, Double(gtk_widget_get_width(widget)), Double(gtk_widget_get_height(widget))
+            paintable, snapshot, Double(gdk_paintable_get_intrinsic_width(paintable)),
+            Double(gdk_paintable_get_intrinsic_height(paintable))
         )
         let node = try XCTUnwrap(gtk_snapshot_free_to_node(snapshot))
         defer { gsk_render_node_unref(node) }

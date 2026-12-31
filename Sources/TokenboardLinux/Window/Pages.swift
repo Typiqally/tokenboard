@@ -324,7 +324,7 @@ final class WeekPage {
 
     private static func peak(_ peak: WorkdayInsightPeak?, _ charts: Charts) -> Widget {
         let value: [Widget] = peak.map { [
-            .label($0.title, style: "stat cell-value"), charts.hoursOfDay($0).styled("cell-hours"),
+            .label($0.title, style: "stat cell-peak"), charts.hoursOfDay($0),
         ] }
             ?? [
                 .label("—", style: "stat cell-value"),

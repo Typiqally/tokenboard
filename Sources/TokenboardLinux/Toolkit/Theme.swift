@@ -116,6 +116,7 @@ final class Theme {
         .tokenboard windowhandle.titlebar { background: none; border: none; box-shadow: none; padding: 0; min-height: 0; }
         .tokenboard .bar { min-height: \(pixels(Look.iconButtonSize)); padding: 12px 12px 8px; }
         .tokenboard .bar .quiet { margin-right: 8px; }
+        .tokenboard .bar .title { padding: 0; }
         .tokenboard .screen { margin-left: 8px; }
         .tokenboard label { font-feature-settings: "tnum"; }
         .tokenboard .title { \(font(.title, scale)) }
@@ -142,7 +143,7 @@ final class Theme {
         .scale-value { margin-top: 1px; }
         .cell-value { margin-top: 4px; }
         .cell-detail { margin-top: 2px; }
-        .cell-hours { margin-top: 6px; }
+        .cell-peak { margin: 4px 0 6px; }
         .tokenboard button { min-height: 0; min-width: 0; padding: 0; border: none; box-shadow: none; outline-offset: -2px;
             background: none; color: inherit; font-weight: inherit; text-shadow: none; -gtk-icon-shadow: none; }
         .tokenboard button:focus-visible { outline: 2px solid \(palette.focus.css); }
