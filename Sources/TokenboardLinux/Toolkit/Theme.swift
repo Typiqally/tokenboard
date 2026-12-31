@@ -135,7 +135,7 @@ final class Theme {
         .changed { text-decoration: underline; }
         .faded { opacity: 0.4; }
         .inset { padding: 0 20px; }
-        .nudge { margin-top: 4px; }
+        .nudge { margin-top: 4px; min-height: \(pixels(Look.pillHeight)); }
         .page { padding: 8px 20px 20px; }
         .topics { margin: 0 10px 10px; }
         .hairline { min-height: 1px; margin: 12px 10px 6px; background: \(palette.line.css); }

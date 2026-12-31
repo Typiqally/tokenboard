@@ -214,6 +214,21 @@ final class WindowTests: XCTestCase {
         XCTAssertGreaterThan(height, usual)
     }
 
+    func testTheHeaderIsAsHighAsInTheDesign() async throws {
+        window.show()
+        for page in [nil, PopoverPage.pace] {
+            window.show(page)
+            await settle()
+            let header = try XCTUnwrap(gtk_window_get_titlebar(tb_window(window.widget)))
+            let parts = all(header).map {
+                "\(String(cString: gtk_widget_get_css_name($0))) \(gtk_widget_get_width($0))x\(gtk_widget_get_height($0))"
+            }
+            XCTAssertEqual(
+                Double(gtk_widget_get_height(header)), Look.headerHeight, parts.joined(separator: ", ")
+            )
+        }
+    }
+
     func testADestroyedWindowNoLongerUpdates() async throws {
         window.show()
         await settle()

@@ -36,7 +36,7 @@ final class FrontPage {
         nudge = Section(.row(spacing: 8, style: "inset nudge")) { Self.nudge($0, perform: performNudge) }
         widget.append(hero.widget)
         widget.append(day)
-        widget.append(nudge.widget.sized(height: Int(Look.pillHeight)))
+        widget.append(nudge.widget)
         let topics = Widget.column([.row(style: "hairline")], style: "topics")
         let icons: [(PopoverPage, LookIcon)] = [
             (.usage, .usage), (.projects, .projects), (.output, .output), (.week, .week),
