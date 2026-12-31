@@ -38,13 +38,21 @@ Measured in a container on an Apple silicon Mac, with 40,000 synthetic records i
 - **git at `/usr/bin/git`.** Line counts look only there, as on macOS. NixOS keeps it elsewhere.
 - **glibc 2.34 or newer** (Ubuntu 22.04, Debian 12, Fedora 35), for closing inherited files in child processes.
 
+## One look for Linux and Windows
+
+`Sources/TokenboardAppLogic/Look` holds what both apps draw with: `Look` the sizes, `LookText` the texts, `LookPalette` the colours, light and dark, and `LookIcon` the icons as path data. They follow the Mac app, which keeps Apple's own font, symbols and controls. Two things differ on purpose: green and orange text is darker, so it stays readable on a highlighted row, and the big number has straight ends.
+
+**Font.** Inter 4.001 under the SIL Open Font License 1.1, cut down by `Scripts/generate-fonts.py` to four files of about 140 KB in `Resources/Fonts`, licence included. They have names of their own, "Tokenboard Sans" and "Tokenboard Display", so an Inter the user installed never takes their place. Only the app sees them; without them, text takes the system's font.
+
+**Still the system's.** Menus, folder pickers, window corners, the larger text setting on Linux, and high contrast on Windows.
+
 ## Linux tray app
 
 ```text
 Sources/TokenboardLinuxSystem/  the tray icon, notifications, screen lock, start at login, online checks; no window
 Sources/TokenboardLinux/        the window, its menu and dialogs, in GTK 4
 Sources/CGtk/                   GTK's C interface for Swift, with the few calls Swift cannot make itself
-Resources/Linux/                the launcher entry and the icons, drawn by Scripts/generate-linux-icons.sh
+Resources/Linux/                the launcher entry, the tray's icons and the app's own, drawn by Scripts/generate-linux-icons.sh
 ```
 
 **Shared logic.** `AppServices` builds the ledger, the import and the price list the same way for both apps. `AppModel` publishes its state; `observeState` redraws the tray and, while it is visible, the window. The texts of every page, menu and tooltip come from `TokenboardAppLogic`.
@@ -102,7 +110,7 @@ Sources/TokenboardWindows/        the views, the popover, the setup window, dial
 Resources/Windows/                the manifest and the installer's script
 ```
 
-**Look.** The same popover as on macOS, in Windows' colours, type and icons, beside the notification icon. A click on the icon opens it, a click elsewhere or Escape closes it. The first start and a damaged ledger have an ordinary window of their own. The menus are Windows' own; dialogs are drawn like the rest.
+**Look.** The same popover as on macOS, in [the look it shares with Linux](#one-look-for-linux-and-windows), beside the notification icon. A click on the icon opens it, a click elsewhere or Escape closes it. The first start and a damaged ledger have an ordinary window of their own. The menus are Windows' own; dialogs are drawn in the same type, with Windows' buttons.
 
 **Views.** `Toolkit` is a small set of views: text, pictures, rows, columns, tables, buttons and scrolling. They are built from the shared presentation and replaced only when it changes. The window keeps what has to last, such as the keyboard's place. Every view a user can read or press is told to screen readers through UI Automation.
 

@@ -99,7 +99,7 @@ The Linux and Windows apps count the same way as the Mac app, with the same code
 
 ### First run
 
-Tokenboard lists the coding agents it finds on your computer, for example Claude Code in `~/.claude/projects` and Codex in `~/.codex/sessions`, all switched on. Switch off what you don't want read, add a folder that is somewhere else, and press Show My Day. Until then it only checks which folders exist; after that it reads the history already there and nothing outside those folders. Add or revoke folders later from ⚙︎ → Log Folders (the menu is ☰ on Linux); see [which tools it supports](#which-coding-agents-does-tokenboard-support).
+Tokenboard lists the coding agents it finds on your computer, for example Claude Code in `~/.claude/projects` and Codex in `~/.codex/sessions`, all switched on. Switch off what you don't want read, add a folder that is somewhere else, and press Show My Day. Until then it only checks which folders exist; after that it reads the history already there and nothing outside those folders. Add or revoke folders later from ⚙︎ → Log Folders; see [which tools it supports](#which-coding-agents-does-tokenboard-support).
 
 <details>
 <summary>Ask a coding agent to install it on a Mac</summary>
@@ -305,7 +305,7 @@ The full release gate (import benchmark, runtime resource limits, entitlement ch
 | [`Sources/TokenboardAppLogic`](Sources/TokenboardAppLogic) | Everything the app does short of drawing it: app model, presentation text, preferences, alerts, Discord |
 | [`Sources/TokenboardApp`](Sources/TokenboardApp) | Native AppKit/SwiftUI app: menu bar, popover, ⚙︎ menu, notifications |
 | [`Sources/TokenboardLinux`](Sources/TokenboardLinux), [`Sources/TokenboardWindows`](Sources/TokenboardWindows) | The same for Linux, in GTK 4, and for Windows, in Direct2D |
-| [`Resources`](Resources) | App metadata, pricing catalog, app icon, Discord mark |
+| [`Resources`](Resources) | App metadata, pricing catalog, app icon, Discord mark, the font of the Linux and Windows apps |
 | [`Tests`](Tests) | Core, lifecycle, presentation, migration, privacy and release-contract tests |
 | [`Scripts`](Scripts) | Build, packaging, benchmarks and runtime gates |
 | [`PRODUCT.md`](PRODUCT.md), [`DESIGN.md`](DESIGN.md) | Product purpose and the exact behaviour of every surface |

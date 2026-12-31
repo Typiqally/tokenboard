@@ -37,7 +37,7 @@ package struct SystemWording: Equatable, Sendable {
     )
 
     package static let linux = SystemWording(
-        settingsMenu: "☰",
+        settingsMenu: "⚙︎",
         statusValue: "Tray Shows",
         launchAtLogin: "Start at Login",
         trackProjects: "Track Projects",

@@ -53,7 +53,7 @@ final class MenuTests: XCTestCase {
     func testOtherSystemsWordsNameNothingFromTheMac() {
         for wording in [SystemWording.linux, .windows] {
             let text = String(describing: SettingsMenu.entries(settings(denied: true), wording: wording, statusValue: wording.statusValue))
-            for word in ["macOS", "Finder", "System Settings", "Menu Bar", "⌘"] + (wording == .linux ? ["⚙︎"] : []) {
+            for word in ["macOS", "Finder", "System Settings", "Menu Bar", "⌘"] {
                 XCTAssertFalse(text.contains(word), "\(word) in \(wording.statusValue)")
             }
         }
