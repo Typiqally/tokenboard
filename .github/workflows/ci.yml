@@ -75,7 +75,7 @@ jobs:
       - name: Verify idle runtime resources
         run: Scripts/verify-runtime-resources.sh ".build/$CONFIGURATION/Tokenboard.app"
 
-  # Everything Linux has, on both processors: tests with a virtual screen, and the packages people install.
+  # Linux on both processors: the tests, with a virtual screen, and the command.
   linux-tests:
     strategy:
       fail-fast: false
@@ -114,37 +114,11 @@ jobs:
           runuser -l builder -c "cd '$PWD' && swift build -c release --product tokenboard"
           runuser -l builder -c "'$PWD/.build/release/tokenboard' --help"
 
-  linux-packages:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    container: swift:6.4-noble
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-      - name: Set up Linux
-        uses: ./.github/actions/set-up-linux
-        with:
-          build: packages
-      - name: Build packages
-        run: |
-          version=$(grep -A1 CFBundleShortVersionString Resources/Info.plist | sed -n 's/.*<string>\(.*\)<.*/\1/p')
-          runuser -l builder -c "cd '$PWD' && TOKENBOARD_DISCORD_APPLICATION_ID='$TOKENBOARD_DISCORD_APPLICATION_ID' Scripts/package-linux.sh $version"
-      - name: Install and start the package
-        run: |
-          apt-get install -y -qq ./.build/artifacts/tokenboard_*.deb
-          runuser -l builder -c "cd '$PWD' && Scripts/verify-linux-package.sh /usr/bin/tokenboard-app"
-      - name: Keep the packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: tokenboard-linux-${{ matrix.runner }}
-          path: .build/artifacts/tokenboard*
-          if-no-files-found: error
+  # What people download for Linux and Windows, built, installed and tried the way a release does it.
+  packages:
+    uses: ./.github/workflows/packages.yml
 
-  # Everything Windows has: the tests, with real windows, and beside them the installer people download.
+  # Windows' own tests, with real windows.
   windows:
     runs-on: windows-2022
     timeout-minutes: 20
@@ -164,58 +138,3 @@ jobs:
         run: |
           swift build -c release --product tokenboard
           & "$(swift build -c release --show-bin-path)\tokenboard.exe" --help
-
-  windows-package:
-    runs-on: windows-2022
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-      - name: Install Swift
-        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
-        with:
-          source: swift.org
-          swift-version: swift-6.4.4-release
-          swift-build: 6.4.4-RELEASE
-          build_arch: amd64
-      - name: Build installer
-        run: |
-          $list = Get-Content -Raw Resources/Info.plist
-          $version = [regex]::Match($list, 'CFBundleShortVersionString</key>\s*<string>([^<]+)').Groups[1].Value
-          Scripts/package-windows.ps1 $version
-      - name: Keep the installer
-        uses: actions/upload-artifact@v7
-        with:
-          name: tokenboard-windows
-          path: .build/artifacts/Tokenboard*
-          include-hidden-files: true
-          if-no-files-found: error
-
-  # The same installer on what people have, Windows 11, and on what looks like Windows 10. GitHub has Windows 11 on Arm
-  # only, which runs the app through its translation.
-  windows-check:
-    needs: windows-package
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-11-arm, windows-2022]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-      - name: Fetch the installer
-        uses: actions/download-artifact@v8
-        with:
-          name: tokenboard-windows
-          path: .build/artifacts
-      - name: Install it, work it and remove it
-        run: Scripts/verify-windows-package.ps1 (Get-Item .build/artifacts/*-setup.exe).FullName
-      - name: Keep what it looked like
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tokenboard-windows-${{ matrix.runner }}
-          path: .build/pictures/
-          include-hidden-files: true
-          if-no-files-found: error

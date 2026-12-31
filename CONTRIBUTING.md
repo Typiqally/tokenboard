@@ -68,7 +68,9 @@ Put code in `TokenboardApp`, `TokenboardLinux` or `TokenboardWindows` only when 
 
 ## Public release packaging
 
-`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact. `Scripts/package-linux.sh <version>` does the same for Linux; CI builds its packages for both processors. `Scripts/package-windows.ps1 <version>` makes the Windows installer, which is not signed.
+`Scripts/package-release.sh <version>` builds the universal app, verifies its entitlements, and publishes a new zip plus SHA-256 sidecar without overwriting an existing artifact. `Scripts/package-linux.sh <version>` does the same for Linux; it makes a `.deb` and a `.tar.gz` for the processor it runs on. `Scripts/package-windows.ps1 <version>` makes the Windows installer, which is not signed.
+
+Pushing a tag `v<version>` builds, checks and publishes all of them as one release. `.github/workflows/packages.yml` builds, installs and tries the Linux and Windows files, and CI runs the same file for every change. `Scripts/verify-release-files.sh` then refuses a release that misses a file, has one too many, or has one that differs from its checksum. Nothing is published unless every system passes, so when GitHub had no machine for a job, run the failed jobs of that release again.
 
 ## Agent-owned release acceptance
 
