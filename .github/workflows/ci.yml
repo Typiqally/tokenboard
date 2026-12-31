@@ -92,7 +92,17 @@ jobs:
         with:
           build: tests
       - name: Run tests
-        run: runuser -l builder -c "cd '$PWD' && Scripts/test-linux.sh"
+        run: |
+          runuser -l builder -c "cd '$PWD' && mkdir -p .build/pictures &&
+            TOKENBOARD_WINDOW_SNAPSHOT_DIR='$PWD/.build/pictures' Scripts/test-linux.sh"
+      - name: Keep the pictures of every page
+        if: matrix.runner == 'ubuntu-24.04'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tokenboard-pages-linux
+          path: .build/pictures/
+          include-hidden-files: true
+          if-no-files-found: error
 
   linux-command:
     strategy:
@@ -133,7 +143,19 @@ jobs:
           swift-build: 6.4.4-RELEASE
           build_arch: amd64
       - name: Run tests
-        run: swift test
+        env:
+          TOKENBOARD_WINDOW_SNAPSHOT_DIR: ${{ github.workspace }}\.build\pictures
+        run: |
+          New-Item -ItemType Directory -Force $env:TOKENBOARD_WINDOW_SNAPSHOT_DIR | Out-Null
+          swift test
+          exit $LASTEXITCODE
+      - name: Keep the pictures of every page
+        uses: actions/upload-artifact@v7
+        with:
+          name: tokenboard-pages-windows
+          path: .build/pictures/
+          include-hidden-files: true
+          if-no-files-found: error
       - name: Build release command
         run: |
           swift build -c release --product tokenboard
